@@ -2,9 +2,11 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.PomodoroSessionEntity
@@ -111,6 +113,16 @@ class StudyPlannerTest {
     composeTestRule.onNodeWithTag("nav_tab_timetable").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("open_csv_import_button").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("nav_tab_analytics").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("analytics_hero_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("analytics_range_1").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule
+      .onNodeWithTag("analytics_lazy_column")
+      .performScrollToNode(hasTestTag("daily_focus_chart_card"))
+    composeTestRule.onNodeWithTag("daily_focus_chart_card").assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("nav_tab_sync").performClick()
     composeTestRule.waitForIdle()

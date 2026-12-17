@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EventAvailable
@@ -40,14 +41,13 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -77,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -89,6 +90,9 @@ import com.example.R
 import com.example.data.local.StudyTaskEntity
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
+import com.example.ui.components.ExpressiveFloatingToolbar
+import com.example.ui.components.ExpressiveMorphingLoader
+import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
@@ -100,6 +104,7 @@ fun ScheduleScreen(
   viewModel: ScheduleViewModel,
   onStartPomodoroForTask: (Long) -> Unit,
   onNavigateToSync: () -> Unit,
+  onNavigateToAnalytics: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -151,6 +156,15 @@ fun ScheduleScreen(
         },
         actions = {
           IconButton(
+            onClick = onNavigateToAnalytics,
+            modifier = Modifier.testTag("open_analytics_shortcut"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.BarChart,
+              contentDescription = "查看學習統計圖表",
+            )
+          }
+          IconButton(
             onClick = { viewModel.toggleShowCompleted() },
             modifier = Modifier.testTag("toggle_completed_button"),
           ) {
@@ -178,10 +192,7 @@ fun ScheduleScreen(
             modifier = Modifier.testTag("quick_sync_button"),
           ) {
             if (uiState.isSyncing) {
-              CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
-              )
+              ExpressiveMorphingLoader(size = 22.dp)
             } else {
               Icon(
                 imageVector = Icons.Default.Sync,
@@ -197,16 +208,38 @@ fun ScheduleScreen(
       )
     },
     floatingActionButton = {
-      FloatingActionButton(
-        onClick = {
-          editingTask = null
-          showTaskSheet = true
-        },
-        modifier = Modifier.testTag("add_task_fab"),
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
+      ExpressiveFloatingToolbar(
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
       ) {
-        Icon(imageVector = Icons.Default.Add, contentDescription = "新增學習排程")
+        IconButton(
+          onClick = onNavigateToAnalytics,
+          modifier = Modifier.testTag("toolbar_analytics_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Default.BarChart,
+            contentDescription = "查看統計圖表",
+            tint = MaterialTheme.colorScheme.primary,
+          )
+        }
+        Button(
+          onClick = {
+            editingTask = null
+            showTaskSheet = true
+          },
+          shape = RoundedCornerShape(24.dp),
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+          contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+          modifier = Modifier.testTag("add_task_fab"),
+        ) {
+          Icon(imageVector = Icons.Default.Add, contentDescription = null)
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("新增排程")
+        }
       }
     },
   ) { innerPadding ->
@@ -223,6 +256,7 @@ fun ScheduleScreen(
           calendarName = uiState.syncPreferences.selectedCalendarName,
           hasPermissions = uiState.hasCalendarPermissions,
           onOpenSyncSettings = onNavigateToSync,
+          onOpenAnalytics = onNavigateToAnalytics,
         )
       }
 
@@ -309,24 +343,47 @@ private fun ScheduleOverviewCard(
   calendarName: String,
   hasPermissions: Boolean,
   onOpenSyncSettings: () -> Unit,
+  onOpenAnalytics: () -> Unit,
 ) {
+  val total = unfinishedCount + completedCount
+  val progress = if (total == 0) 0f else completedCount.toFloat() / total.toFloat()
+  val gradient =
+    Brush.linearGradient(
+      colors =
+        listOf(
+          MaterialTheme.colorScheme.primaryContainer,
+          MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        )
+    )
+
   Card(
-    modifier = Modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.large,
+    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAnalytics),
+    shape = MaterialTheme.shapes.extraLarge,
     colors =
       CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
   ) {
-    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+      modifier = Modifier.fillMaxWidth().background(gradient).padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(
-          text = "學習進度概覽",
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onPrimaryContainer,
-        )
+        Column {
+          Text(
+            text = "學習進度概覽",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+          )
+          Text(
+            text = "點擊查看完整統計圖表",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+          )
+        }
         AssistChip(
           onClick = onOpenSyncSettings,
           label = {
@@ -351,6 +408,12 @@ private fun ScheduleOverviewCard(
           modifier = Modifier.testTag("sync_status_chip"),
         )
       }
+
+      ExpressiveWavyProgressBar(
+        progress = progress,
+        activeColor = MaterialTheme.colorScheme.primary,
+        trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+      )
 
       Row(
         modifier = Modifier.fillMaxWidth(),

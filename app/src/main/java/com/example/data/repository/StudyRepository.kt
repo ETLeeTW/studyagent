@@ -33,6 +33,7 @@ class StudyRepository(
   val activeTasks: Flow<List<StudyTaskEntity>> = taskDao.observeActiveTasks()
   val unfinishedTasks: Flow<List<StudyTaskEntity>> = taskDao.observeUnfinishedTasks()
   val allCourses: Flow<List<CourseScheduleEntity>> = courseDao.observeAllCourses()
+  val allFocusSessions: Flow<List<PomodoroSessionEntity>> = pomodoroDao.observeAllFocusSessions()
   val syncPreferences: Flow<SyncPreferencesState> = preferencesRepository.preferencesFlow
 
   fun observeTodayFocusSessions(dateKey: String = todayDateKey()): Flow<List<PomodoroSessionEntity>> =

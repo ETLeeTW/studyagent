@@ -89,6 +89,11 @@ interface PomodoroSessionDao {
   )
   fun observeTodayFocusSessions(dateKey: String): Flow<List<PomodoroSessionEntity>>
 
+  @Query(
+    "SELECT * FROM pomodoro_sessions WHERE mode = 'FOCUS' ORDER BY completedAtMillis DESC"
+  )
+  fun observeAllFocusSessions(): Flow<List<PomodoroSessionEntity>>
+
   @Query("SELECT * FROM pomodoro_sessions ORDER BY completedAtMillis DESC LIMIT 30")
   fun observeRecentSessions(): Flow<List<PomodoroSessionEntity>>
 

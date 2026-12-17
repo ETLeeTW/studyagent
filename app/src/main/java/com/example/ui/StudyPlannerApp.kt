@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.EventNote
+import androidx.compose.material.icons.automirrored.outlined.EventNote
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.ViewWeek
-import androidx.compose.material.icons.outlined.EventNote
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.ViewWeek
@@ -38,6 +40,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.ui.analytics.AnalyticsScreen
+import com.example.ui.analytics.AnalyticsViewModel
 import com.example.ui.pomodoro.PomodoroScreen
 import com.example.ui.pomodoro.PomodoroViewModel
 import com.example.ui.schedule.ScheduleScreen
@@ -50,6 +54,7 @@ import com.example.ui.timetable.TimetableViewModel
 const val ROUTE_SCHEDULE = "schedule"
 const val ROUTE_POMODORO = "pomodoro"
 const val ROUTE_TIMETABLE = "timetable"
+const val ROUTE_ANALYTICS = "analytics"
 const val ROUTE_SYNC = "sync"
 
 private data class NavTab(
@@ -65,8 +70,8 @@ private val NAV_TABS =
     NavTab(
       route = ROUTE_SCHEDULE,
       label = "時程",
-      selectedIcon = Icons.Filled.EventNote,
-      unselectedIcon = Icons.Outlined.EventNote,
+      selectedIcon = Icons.AutoMirrored.Filled.EventNote,
+      unselectedIcon = Icons.AutoMirrored.Outlined.EventNote,
       testTag = "nav_tab_schedule",
     ),
     NavTab(
@@ -82,6 +87,13 @@ private val NAV_TABS =
       selectedIcon = Icons.Filled.ViewWeek,
       unselectedIcon = Icons.Outlined.ViewWeek,
       testTag = "nav_tab_timetable",
+    ),
+    NavTab(
+      route = ROUTE_ANALYTICS,
+      label = "統計",
+      selectedIcon = Icons.Filled.BarChart,
+      unselectedIcon = Icons.Outlined.BarChart,
+      testTag = "nav_tab_analytics",
     ),
     NavTab(
       route = ROUTE_SYNC,
@@ -101,6 +113,7 @@ fun StudyPlannerApp() {
   val scheduleViewModel: ScheduleViewModel = viewModel()
   val pomodoroViewModel: PomodoroViewModel = viewModel()
   val timetableViewModel: TimetableViewModel = viewModel()
+  val analyticsViewModel: AnalyticsViewModel = viewModel()
   val syncViewModel: SyncViewModel = viewModel()
 
   fun navigateToTab(route: String) {
@@ -142,6 +155,7 @@ fun StudyPlannerApp() {
             scheduleViewModel = scheduleViewModel,
             pomodoroViewModel = pomodoroViewModel,
             timetableViewModel = timetableViewModel,
+            analyticsViewModel = analyticsViewModel,
             syncViewModel = syncViewModel,
             onNavigateToTab = ::navigateToTab,
             modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
@@ -179,6 +193,7 @@ fun StudyPlannerApp() {
           scheduleViewModel = scheduleViewModel,
           pomodoroViewModel = pomodoroViewModel,
           timetableViewModel = timetableViewModel,
+          analyticsViewModel = analyticsViewModel,
           syncViewModel = syncViewModel,
           onNavigateToTab = ::navigateToTab,
           modifier = Modifier.fillMaxSize().padding(innerPadding),
@@ -194,6 +209,7 @@ private fun StudyNavHost(
   scheduleViewModel: ScheduleViewModel,
   pomodoroViewModel: PomodoroViewModel,
   timetableViewModel: TimetableViewModel,
+  analyticsViewModel: AnalyticsViewModel,
   syncViewModel: SyncViewModel,
   onNavigateToTab: (String) -> Unit,
   modifier: Modifier = Modifier,
@@ -211,6 +227,7 @@ private fun StudyNavHost(
           onNavigateToTab(ROUTE_POMODORO)
         },
         onNavigateToSync = { onNavigateToTab(ROUTE_SYNC) },
+        onNavigateToAnalytics = { onNavigateToTab(ROUTE_ANALYTICS) },
       )
     }
     composable(ROUTE_POMODORO) {
@@ -218,6 +235,9 @@ private fun StudyNavHost(
     }
     composable(ROUTE_TIMETABLE) {
       TimetableScreen(viewModel = timetableViewModel)
+    }
+    composable(ROUTE_ANALYTICS) {
+      AnalyticsScreen(viewModel = analyticsViewModel)
     }
     composable(ROUTE_SYNC) {
       SyncScreen(viewModel = syncViewModel)

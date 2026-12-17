@@ -1,6 +1,7 @@
 package com.example.ui.pomodoro
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -42,9 +44,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.PomodoroMode
+import com.example.ui.components.ExpressiveConnectedSegmentedRow
+import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.MonoTimerTextStyle
 import com.example.util.StudyFormatters
@@ -159,22 +160,13 @@ fun PomodoroScreen(
       }
 
       item {
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-          PomodoroMode.entries.forEachIndexed { index, modeItem ->
-            SegmentedButton(
-              selected = uiState.mode == modeItem,
-              onClick = { viewModel.selectMode(modeItem) },
-              shape =
-                SegmentedButtonDefaults.itemShape(
-                  index = index,
-                  count = PomodoroMode.entries.size,
-                ),
-              modifier = Modifier.testTag("pomodoro_mode_${modeItem.name.lowercase()}"),
-            ) {
-              Text(modeItem.label)
-            }
-          }
-        }
+        ExpressiveConnectedSegmentedRow(
+          items = PomodoroMode.entries,
+          selectedItem = uiState.mode,
+          onSelect = viewModel::selectMode,
+          labelOf = { it.label },
+          tagOf = { _, modeItem -> "pomodoro_mode_${modeItem.name.lowercase()}" },
+        )
       }
 
       if (uiState.mode == PomodoroMode.FOCUS) {
@@ -265,8 +257,15 @@ fun PomodoroScreen(
             Text("重設")
           }
 
+          val startCorner by
+            animateDpAsState(
+              targetValue = if (uiState.isRunning) 16.dp else 32.dp,
+              animationSpec = ExpressiveMotion.spatialSpring(),
+              label = "play_morph_corner",
+            )
           Button(
             onClick = { viewModel.startOrPause() },
+            shape = RoundedCornerShape(startCorner),
             colors = ButtonDefaults.buttonColors(containerColor = ringColor),
             contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
             modifier = Modifier.testTag("pomodoro_start_pause_button"),

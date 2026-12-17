@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ConflictStrategy
+import com.example.ui.components.ExpressiveMorphingLoader
 import com.example.util.StudyFormatters
 
 private val AUTO_SYNC_HOURS_OPTIONS = listOf(1, 6, 12, 24)
@@ -371,10 +372,9 @@ fun SyncScreen(
           contentPadding = PaddingValues(vertical = 14.dp),
         ) {
           if (uiState.isSyncing) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(20.dp),
+            ExpressiveMorphingLoader(
+              size = 22.dp,
               color = MaterialTheme.colorScheme.onPrimary,
-              strokeWidth = 2.dp,
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text("正在執行雙向同步…")

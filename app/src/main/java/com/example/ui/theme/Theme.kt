@@ -1,6 +1,8 @@
 package com.example.ui.theme
 
 import android.os.Build
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -64,11 +66,26 @@ private val LightColorScheme =
 
 val StudyShapes =
   Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(36.dp),
   )
+
+object ExpressiveMotion {
+  fun <T> spatialSpring() =
+    spring<T>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+
+  fun <T> fastSpring() =
+    spring<T>(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
+
+  fun <T> effectsSpring() =
+    spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+
+  fun <T> chartSpring() =
+    spring<T>(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow)
+}
 
 @Composable
 fun StudyPlannerTheme(
