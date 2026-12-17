@@ -3,6 +3,7 @@ package com.example.ui.timetable
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.StudyPlannerApplication
@@ -28,6 +29,7 @@ enum class TimetableDisplayMode {
   WEEKLY,
 }
 
+@Immutable
 data class TimetableUiState(
   val courses: List<CourseScheduleEntity> = emptyList(),
   val selectedDayOfWeek: Int = StudyFormatters.todayDayOfWeek(),

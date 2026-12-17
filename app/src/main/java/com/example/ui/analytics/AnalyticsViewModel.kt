@@ -1,6 +1,7 @@
 package com.example.ui.analytics
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.StudyPlannerApplication
@@ -12,10 +13,12 @@ import com.example.util.StudyFormatters
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
 enum class AnalyticsRange(val days: Int, val label: String) {
@@ -24,6 +27,7 @@ enum class AnalyticsRange(val days: Int, val label: String) {
   THIRTY_DAYS(30, "近 30 天"),
 }
 
+@Immutable
 data class DailyFocusStat(
   val dateKey: String,
   val shortLabel: String,
@@ -32,6 +36,7 @@ data class DailyFocusStat(
   val sessionCount: Int,
 )
 
+@Immutable
 data class CategoryStat(
   val category: TaskCategory,
   val totalCount: Int,
@@ -41,6 +46,7 @@ data class CategoryStat(
   val completionRatio: Float get() = if (totalCount == 0) 0f else completedCount.toFloat() / totalCount
 }
 
+@Immutable
 data class WeekdayCourseStat(
   val dayOfWeek: Int,
   val shortLabel: String,
@@ -50,6 +56,7 @@ data class WeekdayCourseStat(
   val hours: Float get() = totalMinutes / 60f
 }
 
+@Immutable
 data class AnalyticsUiState(
   val selectedRange: AnalyticsRange = AnalyticsRange.SEVEN_DAYS,
   val dailyFocusStats: List<DailyFocusStat> = emptyList(),
@@ -79,6 +86,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
       ) { tasks, sessions, courses, range ->
         buildAnalyticsState(tasks, sessions, courses, range)
       }
+      .flowOn(Dispatchers.Default)
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),

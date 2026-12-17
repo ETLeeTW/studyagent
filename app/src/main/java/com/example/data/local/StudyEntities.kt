@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
@@ -7,6 +8,7 @@ import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 
+@Immutable
 @Entity(tableName = "study_tasks")
 data class StudyTaskEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -41,6 +43,7 @@ data class StudyTaskEntity(
   }
 }
 
+@Immutable
 @Entity(tableName = "course_schedules")
 data class CourseScheduleEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -54,6 +57,7 @@ data class CourseScheduleEntity(
   val createdAtMillis: Long = System.currentTimeMillis(),
 )
 
+@Immutable
 @Entity(tableName = "pomodoro_sessions")
 data class PomodoroSessionEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,

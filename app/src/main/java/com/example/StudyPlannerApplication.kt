@@ -1,13 +1,17 @@
 package com.example
 
 import android.app.Application
+import androidx.work.Configuration
 import com.example.data.calendar.CalendarProviderDataSource
 import com.example.data.calendar.CalendarSyncManager
 import com.example.data.local.StudyDatabase
 import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.repository.StudyRepository
 
-class StudyPlannerApplication : Application() {
+class StudyPlannerApplication : Application(), Configuration.Provider {
+  override val workManagerConfiguration: Configuration
+    get() = Configuration.Builder().build()
+
   val database: StudyDatabase by lazy { StudyDatabase.getInstance(this) }
   val preferencesRepository: SyncPreferencesRepository by lazy {
     SyncPreferencesRepository(this)

@@ -10,7 +10,10 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AppThemeMode
+import com.example.data.model.AppThemePalette
 import com.example.data.model.ConflictStrategy
+import com.example.data.model.ScreenOrientationMode
 import com.example.data.model.SyncPreferencesState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -34,6 +37,10 @@ class SyncPreferencesRepository(private val context: Context) {
     val POMODORO_FOCUS_MINUTES = intPreferencesKey("pomodoro_focus_minutes")
     val POMODORO_SHORT_BREAK_MINUTES = intPreferencesKey("pomodoro_short_break_minutes")
     val POMODORO_LONG_BREAK_MINUTES = intPreferencesKey("pomodoro_long_break_minutes")
+    val THEME_MODE = stringPreferencesKey("theme_mode")
+    val THEME_PALETTE = stringPreferencesKey("theme_palette")
+    val DYNAMIC_COLOR_ENABLED = booleanPreferencesKey("dynamic_color_enabled")
+    val SCREEN_ORIENTATION_MODE = stringPreferencesKey("screen_orientation_mode")
   }
 
   val preferencesFlow: Flow<SyncPreferencesState> =
@@ -108,6 +115,22 @@ class SyncPreferencesRepository(private val context: Context) {
     context.studyPlannerDataStore.edit { prefs -> prefs[Keys.POMODORO_FOCUS_MINUTES] = minutes }
   }
 
+  suspend fun setThemeMode(mode: AppThemeMode) {
+    context.studyPlannerDataStore.edit { prefs -> prefs[Keys.THEME_MODE] = mode.name }
+  }
+
+  suspend fun setThemePalette(palette: AppThemePalette) {
+    context.studyPlannerDataStore.edit { prefs -> prefs[Keys.THEME_PALETTE] = palette.name }
+  }
+
+  suspend fun setDynamicColorEnabled(enabled: Boolean) {
+    context.studyPlannerDataStore.edit { prefs -> prefs[Keys.DYNAMIC_COLOR_ENABLED] = enabled }
+  }
+
+  suspend fun setScreenOrientationMode(mode: ScreenOrientationMode) {
+    context.studyPlannerDataStore.edit { prefs -> prefs[Keys.SCREEN_ORIENTATION_MODE] = mode.name }
+  }
+
   private fun Preferences.toSyncPreferencesState(): SyncPreferencesState {
     val strategyName = this[Keys.CONFLICT_STRATEGY]
     val strategy =
@@ -117,6 +140,21 @@ class SyncPreferencesRepository(private val context: Context) {
       } else {
         ConflictStrategy.LATEST_WINS
       }
+
+    val themeMode =
+      this[Keys.THEME_MODE]?.let { name ->
+        runCatching { AppThemeMode.valueOf(name) }.getOrNull()
+      } ?: AppThemeMode.SYSTEM
+
+    val themePalette =
+      this[Keys.THEME_PALETTE]?.let { name ->
+        runCatching { AppThemePalette.valueOf(name) }.getOrNull()
+      } ?: AppThemePalette.OCEAN
+
+    val orientationMode =
+      this[Keys.SCREEN_ORIENTATION_MODE]?.let { name ->
+        runCatching { ScreenOrientationMode.valueOf(name) }.getOrNull()
+      } ?: ScreenOrientationMode.AUTO
 
     return SyncPreferencesState(
       selectedCalendarId = this[Keys.SELECTED_CALENDAR_ID],
@@ -132,6 +170,10 @@ class SyncPreferencesRepository(private val context: Context) {
       pomodoroFocusMinutes = this[Keys.POMODORO_FOCUS_MINUTES] ?: 25,
       pomodoroShortBreakMinutes = this[Keys.POMODORO_SHORT_BREAK_MINUTES] ?: 5,
       pomodoroLongBreakMinutes = this[Keys.POMODORO_LONG_BREAK_MINUTES] ?: 15,
+      themeMode = themeMode,
+      themePalette = themePalette,
+      dynamicColorEnabled = this[Keys.DYNAMIC_COLOR_ENABLED] ?: true,
+      screenOrientationMode = orientationMode,
     )
   }
 }

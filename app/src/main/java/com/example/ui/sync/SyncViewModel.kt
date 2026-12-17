@@ -1,11 +1,15 @@
 package com.example.ui.sync
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.StudyPlannerApplication
+import com.example.data.model.AppThemeMode
+import com.example.data.model.AppThemePalette
 import com.example.data.model.ConflictStrategy
 import com.example.data.model.DeviceCalendarInfo
+import com.example.data.model.ScreenOrientationMode
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.SyncResult
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@Immutable
 data class SyncUiState(
   val hasPermissions: Boolean = false,
   val calendars: List<DeviceCalendarInfo> = emptyList(),
@@ -83,7 +88,6 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
       calendars.value = loaded
       isLoadingCalendars.value = false
 
-      // Auto-select the dedicated app calendar (or first writable) if none is selected yet
       val currentSelected = uiState.value.preferences.selectedCalendarId
       if (currentSelected == null && loaded.isNotEmpty()) {
         val preferred = loaded.firstOrNull { it.isDedicatedAppCalendar } ?: loaded.first()
@@ -106,6 +110,26 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setAutoSync(enabled: Boolean, intervalHours: Int) {
     viewModelScope.launch { repository.setAutoSync(enabled, intervalHours) }
+  }
+
+  fun setThemeMode(mode: AppThemeMode) {
+    viewModelScope.launch { repository.setThemeMode(mode) }
+  }
+
+  fun setThemePalette(palette: AppThemePalette) {
+    viewModelScope.launch { repository.setThemePalette(palette) }
+  }
+
+  fun setDynamicColorEnabled(enabled: Boolean) {
+    viewModelScope.launch { repository.setDynamicColorEnabled(enabled) }
+  }
+
+  fun setScreenOrientationMode(mode: ScreenOrientationMode) {
+    viewModelScope.launch { repository.setScreenOrientationMode(mode) }
+  }
+
+  fun setPomodoroFocusMinutes(minutes: Int) {
+    viewModelScope.launch { repository.setPomodoroFocusMinutes(minutes) }
   }
 
   fun syncNow() {

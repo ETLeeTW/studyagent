@@ -10,10 +10,13 @@ import com.example.data.local.PomodoroSessionDao
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyTaskDao
 import com.example.data.local.StudyTaskEntity
+import com.example.data.model.AppThemeMode
+import com.example.data.model.AppThemePalette
 import com.example.data.model.ConflictStrategy
 import com.example.data.model.DeviceCalendarInfo
 import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.PomodoroMode
+import com.example.data.model.ScreenOrientationMode
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.SyncResult
 import com.example.data.preferences.SyncPreferencesRepository
@@ -221,6 +224,22 @@ class StudyRepository(
 
   suspend fun setPomodoroFocusMinutes(minutes: Int) {
     preferencesRepository.setPomodoroFocusMinutes(minutes)
+  }
+
+  suspend fun setThemeMode(mode: AppThemeMode) {
+    preferencesRepository.setThemeMode(mode)
+  }
+
+  suspend fun setThemePalette(palette: AppThemePalette) {
+    preferencesRepository.setThemePalette(palette)
+  }
+
+  suspend fun setDynamicColorEnabled(enabled: Boolean) {
+    preferencesRepository.setDynamicColorEnabled(enabled)
+  }
+
+  suspend fun setScreenOrientationMode(mode: ScreenOrientationMode) {
+    preferencesRepository.setScreenOrientationMode(mode)
   }
 
   suspend fun syncWithLocalCalendar(): SyncResult = syncManager.syncNow()

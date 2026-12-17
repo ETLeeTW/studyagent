@@ -3,6 +3,7 @@ package com.example.ui.analytics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -67,51 +68,96 @@ fun AnalyticsScreen(
       )
     },
   ) { innerPadding ->
-    LazyColumn(
-      modifier = Modifier.fillMaxSize().padding(innerPadding).testTag("analytics_lazy_column"),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      item {
-        ExpressiveHeroAnalyticsCard(uiState = uiState)
-      }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+      val isWide = maxWidth >= 600.dp
 
-      item {
-        ExpressiveConnectedSegmentedRow(
-          items = AnalyticsRange.entries,
-          selectedItem = uiState.selectedRange,
-          onSelect = viewModel::selectRange,
-          labelOf = { it.label },
-          tagPrefix = "analytics_range",
-        )
-      }
+      LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("analytics_lazy_column"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+      ) {
+        item(key = "analytics_hero") {
+          ExpressiveHeroAnalyticsCard(uiState = uiState)
+        }
 
-      item {
-        DailyFocusBarChartCard(
-          stats = uiState.dailyFocusStats,
-          averageMinutes = uiState.averageDailyFocusMinutes,
-          totalMinutes = uiState.totalFocusMinutesInRange,
-          totalSessions = uiState.totalFocusSessionsInRange,
-        )
-      }
+        item(key = "analytics_range_selector") {
+          ExpressiveConnectedSegmentedRow(
+            items = AnalyticsRange.entries,
+            selectedItem = uiState.selectedRange,
+            onSelect = viewModel::selectRange,
+            labelOf = { it.label },
+            tagPrefix = "analytics_range",
+          )
+        }
 
-      item {
-        CategoryDonutChartCard(
-          categoryStats = uiState.categoryStats,
-          totalTasks = uiState.totalTasks,
-          completedTasks = uiState.completedTasks,
-        )
-      }
+        if (isWide) {
+          item(key = "analytics_wide_row_1") {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(16.dp),
+              verticalAlignment = Alignment.Top,
+            ) {
+              DailyFocusBarChartCard(
+                stats = uiState.dailyFocusStats,
+                averageMinutes = uiState.averageDailyFocusMinutes,
+                totalMinutes = uiState.totalFocusMinutesInRange,
+                totalSessions = uiState.totalFocusSessionsInRange,
+                modifier = Modifier.weight(1f),
+              )
+              CategoryDonutChartCard(
+                categoryStats = uiState.categoryStats,
+                totalTasks = uiState.totalTasks,
+                completedTasks = uiState.completedTasks,
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+          item(key = "analytics_wide_row_2") {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(16.dp),
+              verticalAlignment = Alignment.Top,
+            ) {
+              CategoryCompletionChartCard(
+                categoryStats = uiState.categoryStats,
+                modifier = Modifier.weight(1f),
+              )
+              WeeklyCourseLoadChartCard(
+                weeklyStats = uiState.weeklyCourseStats,
+                totalWeeklyMinutes = uiState.totalWeeklyCourseMinutes,
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+        } else {
+          item(key = "analytics_daily_focus") {
+            DailyFocusBarChartCard(
+              stats = uiState.dailyFocusStats,
+              averageMinutes = uiState.averageDailyFocusMinutes,
+              totalMinutes = uiState.totalFocusMinutesInRange,
+              totalSessions = uiState.totalFocusSessionsInRange,
+            )
+          }
 
-      item {
-        CategoryCompletionChartCard(categoryStats = uiState.categoryStats)
-      }
+          item(key = "analytics_category_donut") {
+            CategoryDonutChartCard(
+              categoryStats = uiState.categoryStats,
+              totalTasks = uiState.totalTasks,
+              completedTasks = uiState.completedTasks,
+            )
+          }
 
-      item {
-        WeeklyCourseLoadChartCard(
-          weeklyStats = uiState.weeklyCourseStats,
-          totalWeeklyMinutes = uiState.totalWeeklyCourseMinutes,
-        )
+          item(key = "analytics_category_completion") {
+            CategoryCompletionChartCard(categoryStats = uiState.categoryStats)
+          }
+
+          item(key = "analytics_weekly_course") {
+            WeeklyCourseLoadChartCard(
+              weeklyStats = uiState.weeklyCourseStats,
+              totalWeeklyMinutes = uiState.totalWeeklyCourseMinutes,
+            )
+          }
+        }
       }
     }
   }

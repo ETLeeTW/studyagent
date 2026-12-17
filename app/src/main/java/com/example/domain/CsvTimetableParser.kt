@@ -1,8 +1,10 @@
 package com.example.domain
 
+import androidx.compose.runtime.Immutable
 import com.example.data.local.CourseScheduleEntity
 import kotlin.math.abs
 
+@Immutable
 data class CsvParseResult(
   val courses: List<CourseScheduleEntity>,
   val errors: List<String>,

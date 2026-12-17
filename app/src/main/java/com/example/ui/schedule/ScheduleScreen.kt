@@ -3,17 +3,27 @@ package com.example.ui.schedule
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,9 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
@@ -38,39 +46,27 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -81,6 +77,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,15 +86,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.StudyTaskEntity
 import com.example.data.model.TaskCategory
-import com.example.data.model.TaskPriority
+import com.example.domain.NotesChecklistCodec
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.components.ExpressiveFloatingToolbar
 import com.example.ui.components.ExpressiveMorphingLoader
 import com.example.ui.components.ExpressiveWavyProgressBar
+import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
-import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -245,104 +242,139 @@ fun ScheduleScreen(
       }
     },
   ) { innerPadding ->
-    LazyColumn(
-      modifier = Modifier.fillMaxSize().padding(innerPadding),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      item {
-        ExpressiveConnectedSegmentedRow(
-          items = ScheduleViewMode.entries,
-          selectedItem = uiState.viewMode,
-          onSelect = viewModel::setViewMode,
-          labelOf = { it.label },
-          tagOf = { _, mode -> "schedule_view_${mode.name.lowercase()}" },
-        )
-      }
+    Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+      ExpressiveConnectedSegmentedRow(
+        items = ScheduleViewMode.entries,
+        selectedItem = uiState.viewMode,
+        onSelect = viewModel::setViewMode,
+        labelOf = { it.label },
+        tagOf = { _, mode -> "schedule_view_${mode.name.lowercase()}" },
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+      )
 
-      if (uiState.viewMode == ScheduleViewMode.LIST) {
-        item {
-          ScheduleOverviewCard(
-            unfinishedCount = uiState.unfinishedCount,
-            completedCount = uiState.completedCount,
-            overdueCount = uiState.overdueCount,
-            calendarName = uiState.syncPreferences.selectedCalendarName,
-            hasPermissions = uiState.hasCalendarPermissions,
-            onOpenSyncSettings = onNavigateToSync,
-            onOpenAnalytics = onNavigateToAnalytics,
-          )
-        }
+      AnimatedContent(
+        targetState = uiState.viewMode,
+        transitionSpec = {
+          (fadeIn(animationSpec = tween(220)) +
+            slideInVertically(animationSpec = ExpressiveMotion.spatialSpring()) { it / 18 })
+            .togetherWith(fadeOut(animationSpec = tween(150)))
+        },
+        label = "schedule_view_mode_transition",
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+      ) { viewMode ->
+        LazyColumn(
+          modifier = Modifier.fillMaxSize().testTag("schedule_lazy_column"),
+          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          when (viewMode) {
+            ScheduleViewMode.LIST -> {
+              item(key = "list_overview") {
+                ScheduleOverviewCard(
+                  unfinishedCount = uiState.unfinishedCount,
+                  completedCount = uiState.completedCount,
+                  overdueCount = uiState.overdueCount,
+                  calendarName = uiState.syncPreferences.selectedCalendarName,
+                  hasPermissions = uiState.hasCalendarPermissions,
+                  onOpenSyncSettings = onNavigateToSync,
+                  onOpenAnalytics = onNavigateToAnalytics,
+                )
+              }
 
-        item {
-          Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            FilterChip(
-              selected = uiState.selectedCategory == null,
-              onClick = { viewModel.setCategoryFilter(null) },
-              label = { Text("全部") },
-              modifier = Modifier.testTag("filter_all"),
-            )
-            TaskCategory.entries.forEach { category ->
-              FilterChip(
-                selected = uiState.selectedCategory == category,
-                onClick = {
-                  val next = if (uiState.selectedCategory == category) null else category
-                  viewModel.setCategoryFilter(next)
+              item(key = "list_filters") {
+                Row(
+                  modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  FilterChip(
+                    selected = uiState.selectedCategory == null,
+                    onClick = { viewModel.setCategoryFilter(null) },
+                    label = { Text("全部") },
+                    modifier = Modifier.testTag("filter_all"),
+                  )
+                  TaskCategory.entries.forEach { category ->
+                    FilterChip(
+                      selected = uiState.selectedCategory == category,
+                      onClick = {
+                        val next = if (uiState.selectedCategory == category) null else category
+                        viewModel.setCategoryFilter(next)
+                      },
+                      label = { Text(category.label) },
+                      modifier = Modifier.testTag("filter_${category.name.lowercase()}"),
+                    )
+                  }
+                }
+              }
+
+              if (uiState.tasks.isEmpty()) {
+                item(key = "list_empty") {
+                  ScheduleEmptyStateCard(
+                    hasFilter = uiState.selectedCategory != null,
+                    onAddTask = {
+                      editingTask = null
+                      showTaskSheet = true
+                    },
+                  )
+                }
+              } else {
+                items(uiState.tasks, key = { it.id }) { task ->
+                  StudyTaskCard(
+                    task = task,
+                    onToggleComplete = { viewModel.toggleTaskCompleted(task) },
+                    onToggleChecklistItem = { itemIdx -> viewModel.toggleChecklistItem(task, itemIdx) },
+                    onClick = {
+                      editingTask = task
+                      showTaskSheet = true
+                    },
+                    onStartPomodoro = { onStartPomodoroForTask(task.id) },
+                    onDelete = { viewModel.deleteTask(task) },
+                    modifier = Modifier.animateItem(),
+                  )
+                }
+              }
+            }
+            ScheduleViewMode.CALENDAR -> {
+              calendarViewItems(
+                uiState = uiState,
+                onPreviousMonth = viewModel::previousMonth,
+                onNextMonth = viewModel::nextMonth,
+                onJumpToToday = viewModel::jumpToToday,
+                onSelectDate = viewModel::selectDate,
+                onOpenCalendarFilter = { showCalendarFilterSheet = true },
+                onRequestCalendarPermission = {
+                  permissionLauncher.launch(
+                    arrayOf(
+                      Manifest.permission.READ_CALENDAR,
+                      Manifest.permission.WRITE_CALENDAR,
+                    )
+                  )
                 },
-                label = { Text(category.label) },
-                modifier = Modifier.testTag("filter_${category.name.lowercase()}"),
+                onTaskClick = { task ->
+                  editingTask = task
+                  showTaskSheet = true
+                },
+              )
+            }
+            ScheduleViewMode.GANTT -> {
+              ganttViewItems(
+                uiState = uiState,
+                onSelectZoom = viewModel::setGanttZoomRange,
+                onShiftWindow = viewModel::shiftGanttWindow,
+                onJumpToToday = viewModel::jumpGanttToToday,
+                onJumpToTask = viewModel::jumpGanttToTask,
+                onSelectCategory = viewModel::setCategoryFilter,
+                onTaskClick = { task ->
+                  editingTask = task
+                  showTaskSheet = true
+                },
+                onAddTask = {
+                  editingTask = null
+                  showTaskSheet = true
+                },
               )
             }
           }
         }
-
-        if (uiState.tasks.isEmpty()) {
-          item {
-            ScheduleEmptyStateCard(
-              hasFilter = uiState.selectedCategory != null,
-              onAddTask = {
-                editingTask = null
-                showTaskSheet = true
-              },
-            )
-          }
-        } else {
-          items(uiState.tasks, key = { it.id }) { task ->
-            StudyTaskCard(
-              task = task,
-              onToggleComplete = { viewModel.toggleTaskCompleted(task) },
-              onClick = {
-                editingTask = task
-                showTaskSheet = true
-              },
-              onStartPomodoro = { onStartPomodoroForTask(task.id) },
-              onDelete = { viewModel.deleteTask(task) },
-            )
-          }
-        }
-      } else {
-        calendarViewItems(
-          uiState = uiState,
-          onPreviousMonth = viewModel::previousMonth,
-          onNextMonth = viewModel::nextMonth,
-          onJumpToToday = viewModel::jumpToToday,
-          onSelectDate = viewModel::selectDate,
-          onOpenCalendarFilter = { showCalendarFilterSheet = true },
-          onRequestCalendarPermission = {
-            permissionLauncher.launch(
-              arrayOf(
-                Manifest.permission.READ_CALENDAR,
-                Manifest.permission.WRITE_CALENDAR,
-              )
-            )
-          },
-          onTaskClick = { task ->
-            editingTask = task
-            showTaskSheet = true
-          },
-        )
       }
     }
   }
@@ -522,21 +554,26 @@ private fun OverviewMetricPill(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StudyTaskCard(
   task: StudyTaskEntity,
   onToggleComplete: () -> Unit,
+  onToggleChecklistItem: (Int) -> Unit,
   onClick: () -> Unit,
   onStartPomodoro: () -> Unit,
   onDelete: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val catColor = StudySemanticColors.categoryColor(task.category)
   val prioColor = StudySemanticColors.priorityColor(task.priority)
   val isOverdue = !task.isCompleted && task.dueTimeMillis < System.currentTimeMillis()
+  val parsedNotes = remember(task.notes) { NotesChecklistCodec.parse(task.notes) }
 
   Card(
     modifier =
-      Modifier.fillMaxWidth()
+      modifier.fillMaxWidth()
+        .animateContentSize(animationSpec = ExpressiveMotion.spatialSpring())
         .clip(MaterialTheme.shapes.medium)
         .clickable(onClick = onClick)
         .testTag("task_card_${task.id}"),
@@ -578,8 +615,8 @@ private fun StudyTaskCard(
         modifier = Modifier.weight(1f).padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
+          verticalArrangement = Arrangement.spacedBy(4.dp),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Surface(
@@ -606,6 +643,20 @@ private fun StudyTaskCard(
             )
           }
 
+          if (parsedNotes.totalCount > 0) {
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+            ) {
+              Text(
+                text = "待辦 ${parsedNotes.completedCount}/${parsedNotes.totalCount}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+          }
+
           if (task.courseName.isNotBlank()) {
             Text(
               text = task.courseName,
@@ -626,9 +677,53 @@ private fun StudyTaskCard(
             else MaterialTheme.colorScheme.onSurface,
         )
 
-        if (task.notes.isNotBlank()) {
+        if (parsedNotes.checklist.isNotEmpty()) {
+          Column(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+          ) {
+            parsedNotes.checklist.forEachIndexed { idx, item ->
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .toggleable(
+                      value = item.isChecked,
+                      role = Role.Checkbox,
+                      onValueChange = { onToggleChecklistItem(idx) },
+                    )
+                    .testTag("task_${task.id}_checklist_row_$idx"),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Checkbox(
+                  checked = item.isChecked,
+                  onCheckedChange = null,
+                  modifier = Modifier.padding(horizontal = 8.dp).testTag("task_${task.id}_checklist_box_$idx"),
+                )
+                Text(
+                  text = item.text,
+                  style = MaterialTheme.typography.bodyMedium,
+                  textDecoration =
+                    if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None,
+                  color =
+                    if (item.isChecked) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f).padding(end = 6.dp),
+                )
+              }
+            }
+          }
+        }
+
+        if (parsedNotes.plainNotes.isNotBlank()) {
           Text(
-            text = task.notes,
+            text = parsedNotes.plainNotes,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
@@ -718,7 +813,7 @@ private fun ScheduleEmptyStateCard(hasFilter: Boolean, onAddTask: () -> Unit) {
         fontWeight = FontWeight.Bold,
       )
       Text(
-        text = "新增作業、簡報、專案或考試截止時間，並可在同步分頁與本機日曆進行雙向同步。",
+        text = "新增作業、簡報、專案或考試截止時間，並可在設定分頁與本機日曆進行雙向同步。",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -732,288 +827,4 @@ private fun ScheduleEmptyStateCard(hasFilter: Boolean, onAddTask: () -> Unit) {
       }
     }
   }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TaskEditorBottomSheet(
-  existingTask: StudyTaskEntity?,
-  courseSuggestions: List<String>,
-  onDismiss: () -> Unit,
-  onSave: (
-    title: String,
-    courseName: String,
-    category: TaskCategory,
-    priority: TaskPriority,
-    notes: String,
-    startMillis: Long,
-    dueMillis: Long,
-    syncEnabled: Boolean,
-  ) -> Unit,
-) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  val now = remember { System.currentTimeMillis() }
-
-  var title by remember(existingTask) { mutableStateOf(existingTask?.title ?: "") }
-  var courseName by remember(existingTask) { mutableStateOf(existingTask?.courseName ?: "") }
-  var category by remember(existingTask) {
-    mutableStateOf(existingTask?.category ?: TaskCategory.HOMEWORK)
-  }
-  var priority by remember(existingTask) {
-    mutableStateOf(existingTask?.priority ?: TaskPriority.MEDIUM)
-  }
-  var notes by remember(existingTask) { mutableStateOf(existingTask?.notes ?: "") }
-  var startMillis by remember(existingTask) {
-    mutableLongStateOf(existingTask?.startTimeMillis ?: (now + 60 * 60 * 1000L))
-  }
-  var dueMillis by remember(existingTask) {
-    mutableLongStateOf(existingTask?.dueTimeMillis ?: (now + 2 * 60 * 60 * 1000L))
-  }
-  var syncEnabled by remember(existingTask) { mutableStateOf(existingTask?.syncEnabled ?: true) }
-
-  var pickingStart by remember { mutableStateOf<Boolean?>(null) }
-  var pickingTimeForStart by remember { mutableStateOf<Boolean?>(null) }
-
-  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-    Column(
-      modifier =
-        Modifier.fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 20.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Text(
-        text = if (existingTask == null) "新增學習排程" else "編輯學習排程",
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-      )
-
-      OutlinedTextField(
-        value = title,
-        onValueChange = { title = it },
-        label = { Text("任務標題（例如：演算法期末簡報）") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().testTag("task_title_input"),
-      )
-
-      OutlinedTextField(
-        value = courseName,
-        onValueChange = { courseName = it },
-        label = { Text("所屬課程 / 地點（選填）") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().testTag("task_course_input"),
-      )
-
-      AnimatedVisibility(visible = courseSuggestions.isNotEmpty()) {
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          courseSuggestions.forEach { suggested ->
-            AssistChip(
-              onClick = { courseName = suggested },
-              label = { Text(suggested) },
-            )
-          }
-        }
-      }
-
-      Text("類型", style = MaterialTheme.typography.labelLarge)
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        TaskCategory.entries.forEach { item ->
-          FilterChip(
-            selected = category == item,
-            onClick = { category = item },
-            label = { Text(item.label) },
-          )
-        }
-      }
-
-      Text("優先順序", style = MaterialTheme.typography.labelLarge)
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TaskPriority.entries.forEach { item ->
-          FilterChip(
-            selected = priority == item,
-            onClick = { priority = item },
-            label = { Text(item.label) },
-          )
-        }
-      }
-
-      Text("時程時間", style = MaterialTheme.typography.labelLarge)
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        OutlinedButton(
-          onClick = { pickingStart = true },
-          modifier = Modifier.weight(1f).testTag("pick_start_time_button"),
-        ) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("開始", style = MaterialTheme.typography.labelSmall)
-            Text(
-              StudyFormatters.formatDateTime(startMillis),
-              style = MaterialTheme.typography.labelMedium,
-            )
-          }
-        }
-        OutlinedButton(
-          onClick = { pickingStart = false },
-          modifier = Modifier.weight(1f).testTag("pick_due_time_button"),
-        ) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("結束 / 截止", style = MaterialTheme.typography.labelSmall)
-            Text(
-              StudyFormatters.formatDateTime(dueMillis),
-              style = MaterialTheme.typography.labelMedium,
-            )
-          }
-        }
-      }
-
-      OutlinedTextField(
-        value = notes,
-        onValueChange = { notes = it },
-        label = { Text("備註 / 進度清單") },
-        minLines = 2,
-        maxLines = 4,
-        modifier = Modifier.fillMaxWidth().testTag("task_notes_input"),
-      )
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text("同步至本機日曆", style = MaterialTheme.typography.titleMedium)
-          Text(
-            "執行雙向同步時自動寫入與更新系統日曆事件",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        Switch(
-          checked = syncEnabled,
-          onCheckedChange = { syncEnabled = it },
-          modifier = Modifier.testTag("task_sync_switch"),
-        )
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-          Text("取消")
-        }
-        Button(
-          onClick = {
-            onSave(title, courseName, category, priority, notes, startMillis, dueMillis, syncEnabled)
-          },
-          enabled = title.isNotBlank(),
-          modifier = Modifier.weight(1f).testTag("save_task_button"),
-        ) {
-          Text("儲存排程")
-        }
-      }
-    }
-  }
-
-  val activeDateTarget = pickingStart
-  if (activeDateTarget != null) {
-    val currentTargetMillis = if (activeDateTarget) startMillis else dueMillis
-    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = currentTargetMillis)
-    DatePickerDialog(
-      onDismissRequest = { pickingStart = null },
-      confirmButton = {
-        TextButton(
-          onClick = {
-            val selectedDate = datePickerState.selectedDateMillis ?: currentTargetMillis
-            val updated = mergeDateKeepTime(selectedDate, currentTargetMillis)
-            if (activeDateTarget) {
-              startMillis = updated
-              if (dueMillis <= startMillis) {
-                dueMillis = startMillis + 60 * 60 * 1000L
-              }
-            } else {
-              dueMillis = updated
-            }
-            pickingStart = null
-            pickingTimeForStart = activeDateTarget
-          }
-        ) {
-          Text("下一步選時間")
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { pickingStart = null }) { Text("取消") }
-      },
-    ) {
-      DatePicker(state = datePickerState)
-    }
-  }
-
-  val activeTimeTarget = pickingTimeForStart
-  if (activeTimeTarget != null) {
-    val targetMillis = if (activeTimeTarget) startMillis else dueMillis
-    val cal = remember(targetMillis) {
-      Calendar.getInstance().apply { timeInMillis = targetMillis }
-    }
-    val timePickerState =
-      rememberTimePickerState(
-        initialHour = cal.get(Calendar.HOUR_OF_DAY),
-        initialMinute = cal.get(Calendar.MINUTE),
-        is24Hour = true,
-      )
-    AlertDialog(
-      onDismissRequest = { pickingTimeForStart = null },
-      title = { Text(if (activeTimeTarget) "設定開始時間" else "設定結束 / 截止時間") },
-      text = { TimePicker(state = timePickerState) },
-      confirmButton = {
-        TextButton(
-          onClick = {
-            val updatedCal =
-              Calendar.getInstance().apply {
-                timeInMillis = targetMillis
-                set(Calendar.HOUR_OF_DAY, timePickerState.hour)
-                set(Calendar.MINUTE, timePickerState.minute)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-              }
-            if (activeTimeTarget) {
-              startMillis = updatedCal.timeInMillis
-              if (dueMillis <= startMillis) {
-                dueMillis = startMillis + 60 * 60 * 1000L
-              }
-            } else {
-              dueMillis = updatedCal.timeInMillis
-            }
-            pickingTimeForStart = null
-          }
-        ) {
-          Text("確定")
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { pickingTimeForStart = null }) { Text("取消") }
-      },
-    )
-  }
-}
-
-private fun mergeDateKeepTime(utcDateMillis: Long, originalLocalMillis: Long): Long {
-  val utcCal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
-    timeInMillis = utcDateMillis
-  }
-  val localCal = Calendar.getInstance().apply {
-    timeInMillis = originalLocalMillis
-    set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
-    set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
-    set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
-  }
-  return localCal.timeInMillis
 }

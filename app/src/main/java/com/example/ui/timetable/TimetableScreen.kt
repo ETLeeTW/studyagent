@@ -186,7 +186,10 @@ fun TimetableScreen(
           modifier = Modifier.padding(16.dp),
         )
       } else if (uiState.displayMode == TimetableDisplayMode.DAILY) {
-        val dayCourses = uiState.courses.filter { it.dayOfWeek == uiState.selectedDayOfWeek }
+        val dayCourses =
+          remember(uiState.courses, uiState.selectedDayOfWeek) {
+            uiState.courses.filter { it.dayOfWeek == uiState.selectedDayOfWeek }
+          }
         if (dayCourses.isEmpty()) {
           Box(
             modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -205,7 +208,11 @@ fun TimetableScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             items(dayCourses, key = { it.id }) { course ->
-              CourseCard(course = course, onDelete = { viewModel.deleteCourse(course) })
+              CourseCard(
+                course = course,
+                onDelete = { viewModel.deleteCourse(course) },
+                modifier = Modifier.animateItem(),
+              )
             }
           }
         }
@@ -262,6 +269,7 @@ private fun DaySelectorRow(
   onSelectDay: (Int) -> Unit,
 ) {
   val today = remember { StudyFormatters.todayDayOfWeek() }
+  val coursesByDay = remember(courses) { courses.groupBy { it.dayOfWeek } }
   Row(
     modifier =
       Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -269,7 +277,7 @@ private fun DaySelectorRow(
   ) {
     (1..7).forEach { day ->
       val isSelected = selectedDay == day
-      val hasCourses = courses.any { it.dayOfWeek == day }
+      val hasCourses = !coursesByDay[day].isNullOrEmpty()
       Surface(
         modifier =
           Modifier.weight(1f)
@@ -317,10 +325,11 @@ private fun DaySelectorRow(
 private fun CourseCard(
   course: CourseScheduleEntity,
   onDelete: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val accentColor = StudySemanticColors.courseColor(course.colorIndex)
   Card(
-    modifier = Modifier.fillMaxWidth().testTag("course_card_${course.id}"),
+    modifier = modifier.fillMaxWidth().testTag("course_card_${course.id}"),
     shape = MaterialTheme.shapes.medium,
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -407,6 +416,7 @@ private fun WeeklyGridOverview(
   courses: List<CourseScheduleEntity>,
   onSelectDay: (Int) -> Unit,
 ) {
+  val coursesByDay = remember(courses) { courses.groupBy { it.dayOfWeek } }
   Row(
     modifier =
       Modifier.fillMaxSize()
@@ -415,7 +425,7 @@ private fun WeeklyGridOverview(
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     (1..7).forEach { day ->
-      val dayCourses = courses.filter { it.dayOfWeek == day }
+      val dayCourses = coursesByDay[day].orEmpty()
       Column(
         modifier =
           Modifier.width(156.dp)

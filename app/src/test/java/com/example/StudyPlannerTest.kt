@@ -3,11 +3,18 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.PomodoroSessionEntity
@@ -18,7 +25,9 @@ import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.repository.StudyRepository
+import com.example.domain.ChecklistItem
 import com.example.domain.CsvTimetableParser
+import com.example.domain.NotesChecklistCodec
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -122,15 +131,72 @@ class StudyPlannerTest {
   }
 
   @Test
-  fun `bottom navigation switches across all tabs including calendar view and 100 percent analytics`() {
+  fun `notes checklist codec parses toggles and encodes subtasks cleanly`() {
+    val encoded =
+      NotesChecklistCodec.encode(
+        checklist =
+          listOf(
+            ChecklistItem("1", "整理實驗數據", false),
+            ChecklistItem("2", "製作簡報圖表", true),
+          ),
+        plainNotes = "週五前找助教討論",
+      )
+    val parsed = NotesChecklistCodec.parse(encoded)
+    assertEquals(2, parsed.checklist.size)
+    assertEquals(1, parsed.completedCount)
+    assertEquals("整理實驗數據", parsed.checklist[0].text)
+    assertFalse(parsed.checklist[0].isChecked)
+    assertTrue(parsed.checklist[1].isChecked)
+    assertEquals("週五前找助教討論", parsed.plainNotes)
+
+    val toggled = NotesChecklistCodec.toggleItemAt(encoded, 0)
+    val afterToggle = NotesChecklistCodec.parse(toggled)
+    assertEquals(2, afterToggle.completedCount)
+    assertTrue(afterToggle.checklist[0].isChecked)
+  }
+
+  @Test
+  fun `bottom navigation switches across all tabs including checklist gantt and calendar view`() {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("add_task_fab").assertIsDisplayed()
 
-    // Create and complete a task to verify 100% completion rate charts don't crash on spring overshoot
+    // Create task with checklist sub-items
     composeTestRule.onNodeWithTag("add_task_fab").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("task_title_input").performTextInput("測試任務")
-    composeTestRule.onNodeWithTag("save_task_button").performClick()
+    composeTestRule.onNodeWithTag("new_checklist_item_input").performScrollTo().performTextInput("確認題目範圍")
+    composeTestRule.onNodeWithTag("add_checklist_item_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("new_checklist_item_input").performScrollTo().performTextInput("完成初稿")
+    composeTestRule.onNodeWithTag("add_checklist_item_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("save_task_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    // Wait for Room Flow emission (empty state disappears) and scroll task card well above the floating toolbar
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("empty_add_task_button").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule.onNodeWithTag("schedule_lazy_column").performScrollToNode(hasTestTag("task_card_1"))
+    composeTestRule.onNodeWithTag("schedule_lazy_column").performTouchInput {
+      swipeUp(startY = bottom * 0.8f, endY = top + 20f)
+    }
+    composeTestRule.waitForIdle()
+
+    // Verify checklist items render on card and can be toggled inline
+    composeTestRule.onNodeWithTag("task_1_checklist_row_0").assertIsDisplayed().performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithText("待辦 1/2").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("schedule_lazy_column").performScrollToNode(hasText("待辦 1/2"))
+    composeTestRule.onNodeWithText("待辦 1/2").assertIsDisplayed()
+
+    // Switch to Gantt View and test zoom range switching
+    composeTestRule.onNodeWithTag("schedule_view_gantt").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("gantt_controls_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("gantt_chart_board").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("gantt_zoom_7").performClick()
+    composeTestRule.onNodeWithTag("gantt_zoom_30").performClick()
+    composeTestRule.onNodeWithTag("gantt_today_button").performClick()
     composeTestRule.waitForIdle()
 
     // Switch to Calendar View in Schedule tab and open Calendar Visibility Filter sheet
@@ -163,8 +229,34 @@ class StudyPlannerTest {
       .performScrollToNode(hasTestTag("category_completion_chart_card"))
     composeTestRule.onNodeWithTag("category_completion_chart_card").assertIsDisplayed()
 
-    composeTestRule.onNodeWithTag("nav_tab_sync").performClick()
+    // Navigate to Settings tab (formerly Sync) and test theme, orientation, and dropdown controls
+    composeTestRule.onNodeWithTag("nav_tab_settings").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("settings_screen_title").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("theme_mode_dark").performClick()
+    composeTestRule.onNodeWithTag("theme_palette_dropdown").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("palette_option_terracotta").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("orientation_landscape").performClick()
+    composeTestRule.onNodeWithTag("orientation_auto").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule
+      .onNodeWithTag("settings_lazy_column")
+      .performScrollToNode(hasTestTag("grant_calendar_permission_button"))
     composeTestRule.onNodeWithTag("grant_calendar_permission_button").assertIsDisplayed()
+    composeTestRule
+      .onNodeWithTag("settings_lazy_column")
+      .performScrollToNode(hasTestTag("conflict_strategy_dropdown"))
+    composeTestRule.onNodeWithTag("conflict_strategy_dropdown").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("strategy_app_wins").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("auto_sync_switch").performScrollTo().assertIsDisplayed().performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("auto_sync_interval_dropdown").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("auto_sync_interval_dropdown").performScrollTo().assertIsDisplayed()
   }
 }

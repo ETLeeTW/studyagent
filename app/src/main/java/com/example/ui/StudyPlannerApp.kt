@@ -1,22 +1,29 @@
 package com.example.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.ViewWeek
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material3.Icon
@@ -48,6 +55,7 @@ import com.example.ui.schedule.ScheduleScreen
 import com.example.ui.schedule.ScheduleViewModel
 import com.example.ui.sync.SyncScreen
 import com.example.ui.sync.SyncViewModel
+import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.timetable.TimetableScreen
 import com.example.ui.timetable.TimetableViewModel
 
@@ -55,7 +63,7 @@ const val ROUTE_SCHEDULE = "schedule"
 const val ROUTE_POMODORO = "pomodoro"
 const val ROUTE_TIMETABLE = "timetable"
 const val ROUTE_ANALYTICS = "analytics"
-const val ROUTE_SYNC = "sync"
+const val ROUTE_SETTINGS = "settings"
 
 private data class NavTab(
   val route: String,
@@ -96,11 +104,11 @@ private val NAV_TABS =
       testTag = "nav_tab_analytics",
     ),
     NavTab(
-      route = ROUTE_SYNC,
-      label = "同步",
-      selectedIcon = Icons.Filled.Sync,
-      unselectedIcon = Icons.Outlined.Sync,
-      testTag = "nav_tab_sync",
+      route = ROUTE_SETTINGS,
+      label = "設定",
+      selectedIcon = Icons.Filled.Settings,
+      unselectedIcon = Icons.Outlined.Settings,
+      testTag = "nav_tab_settings",
     ),
   )
 
@@ -130,6 +138,8 @@ fun StudyPlannerApp() {
     if (useRail) {
       Row(modifier = Modifier.fillMaxSize()) {
         NavigationRail(
+          windowInsets =
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
           containerColor = MaterialTheme.colorScheme.surface,
         ) {
           NAV_TABS.forEach { tab ->
@@ -158,7 +168,7 @@ fun StudyPlannerApp() {
             analyticsViewModel = analyticsViewModel,
             syncViewModel = syncViewModel,
             onNavigateToTab = ::navigateToTab,
-            modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
+            modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize(),
           )
         }
       }
@@ -218,6 +228,22 @@ private fun StudyNavHost(
     navController = navController,
     startDestination = ROUTE_SCHEDULE,
     modifier = modifier,
+    enterTransition = {
+      fadeIn(animationSpec = tween(durationMillis = 240)) +
+        scaleIn(
+          initialScale = 0.96f,
+          animationSpec = ExpressiveMotion.spatialSpring(),
+        )
+    },
+    exitTransition = { fadeOut(animationSpec = tween(durationMillis = 170)) },
+    popEnterTransition = {
+      fadeIn(animationSpec = tween(durationMillis = 240)) +
+        scaleIn(
+          initialScale = 0.96f,
+          animationSpec = ExpressiveMotion.spatialSpring(),
+        )
+    },
+    popExitTransition = { fadeOut(animationSpec = tween(durationMillis = 170)) },
   ) {
     composable(ROUTE_SCHEDULE) {
       ScheduleScreen(
@@ -226,7 +252,7 @@ private fun StudyNavHost(
           pomodoroViewModel.bindTaskById(taskId)
           onNavigateToTab(ROUTE_POMODORO)
         },
-        onNavigateToSync = { onNavigateToTab(ROUTE_SYNC) },
+        onNavigateToSync = { onNavigateToTab(ROUTE_SETTINGS) },
         onNavigateToAnalytics = { onNavigateToTab(ROUTE_ANALYTICS) },
       )
     }
@@ -239,7 +265,7 @@ private fun StudyNavHost(
     composable(ROUTE_ANALYTICS) {
       AnalyticsScreen(viewModel = analyticsViewModel)
     }
-    composable(ROUTE_SYNC) {
+    composable(ROUTE_SETTINGS) {
       SyncScreen(viewModel = syncViewModel)
     }
   }

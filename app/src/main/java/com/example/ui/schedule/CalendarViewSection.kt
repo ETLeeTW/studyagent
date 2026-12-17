@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -60,10 +62,7 @@ import com.example.ui.components.ExpressiveMorphingLoader
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 private val WEEKDAY_HEADERS = listOf("日", "一", "二", "三", "四", "五", "六")
 
@@ -195,10 +194,14 @@ fun LazyListScope.calendarViewItems(
       dayEvents,
       key = { index, event -> "cal_event_${index}_${event.calendarId}_${event.id}" },
     ) { _, event ->
-      LocalCalendarEventCard(event = event)
+      LocalCalendarEventCard(event = event, modifier = Modifier.animateItem())
     }
     items(dayTasks, key = { "cal_task_${it.id}" }) { task ->
-      CalendarTaskAgendaCard(task = task, onClick = { onTaskClick(task) })
+      CalendarTaskAgendaCard(
+        task = task,
+        onClick = { onTaskClick(task) },
+        modifier = Modifier.animateItem(),
+      )
     }
   }
 }
@@ -219,7 +222,7 @@ private fun MonthlyCalendarCard(
   onSelectDate: (String) -> Unit,
   onOpenCalendarFilter: () -> Unit,
 ) {
-  val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+  val todayKey = remember { StudyFormatters.formatDateKey(System.currentTimeMillis()) }
   val cells = remember(year, month) { buildMonthCells(year, month) }
 
   val dotsByDate =
@@ -393,13 +396,16 @@ private fun MonthlyCalendarCard(
 }
 
 @Composable
-private fun LocalCalendarEventCard(event: LocalCalendarEvent) {
+private fun LocalCalendarEventCard(
+  event: LocalCalendarEvent,
+  modifier: Modifier = Modifier,
+) {
   val dotColor =
     if (event.calendarColor != 0) Color(event.calendarColor or 0xFF000000.toInt())
     else MaterialTheme.colorScheme.primary
 
   Card(
-    modifier = Modifier.fillMaxWidth().testTag("local_cal_event_${event.id}"),
+    modifier = modifier.fillMaxWidth().testTag("local_cal_event_${event.id}"),
     shape = MaterialTheme.shapes.medium,
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -471,15 +477,18 @@ private fun LocalCalendarEventCard(event: LocalCalendarEvent) {
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CalendarTaskAgendaCard(
   task: StudyTaskEntity,
   onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   val catColor = StudySemanticColors.categoryColor(task.category)
+  val parsedNotes = remember(task.notes) { com.example.domain.NotesChecklistCodec.parse(task.notes) }
   Card(
     modifier =
-      Modifier.fillMaxWidth()
+      modifier.fillMaxWidth()
         .clip(MaterialTheme.shapes.medium)
         .clickable(onClick = onClick),
     shape = MaterialTheme.shapes.medium,
@@ -498,7 +507,10 @@ private fun CalendarTaskAgendaCard(
             .background(catColor)
       )
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
           Surface(shape = RoundedCornerShape(8.dp), color = catColor.copy(alpha = 0.14f)) {
             Text(
               text = "學習排程・${task.category.label}",
@@ -506,6 +518,19 @@ private fun CalendarTaskAgendaCard(
               color = catColor,
               modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
+          }
+          if (parsedNotes.totalCount > 0) {
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+            ) {
+              Text(
+                text = "待辦 ${parsedNotes.completedCount}/${parsedNotes.totalCount}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
           }
           Text(
             text =
@@ -519,6 +544,15 @@ private fun CalendarTaskAgendaCard(
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.SemiBold,
         )
+        if (parsedNotes.plainNotes.isNotBlank()) {
+          Text(
+            text = parsedNotes.plainNotes,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
     }
   }
@@ -665,17 +699,16 @@ fun CalendarVisibilityFilterSheet(
 }
 
 private fun buildMonthCells(year: Int, month: Int): List<MonthCell> {
-  val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
   val cal = Calendar.getInstance().apply { set(year, month, 1, 12, 0, 0) }
   val firstDayOfWeek = cal.get(Calendar.DAY_OF_WEEK) // 1=Sun .. 7=Sat
   val leadingDays = firstDayOfWeek - Calendar.SUNDAY
   cal.add(Calendar.DAY_OF_MONTH, -leadingDays)
 
-  val result = mutableListOf<MonthCell>()
+  val result = ArrayList<MonthCell>(42)
   repeat(42) {
     result.add(
       MonthCell(
-        dateKey = fmt.format(cal.time),
+        dateKey = StudyFormatters.formatDateKey(cal.timeInMillis),
         dayOfMonth = cal.get(Calendar.DAY_OF_MONTH),
         inCurrentMonth = cal.get(Calendar.MONTH) == month,
       )
@@ -685,10 +718,7 @@ private fun buildMonthCells(year: Int, month: Int): List<MonthCell> {
   return result
 }
 
-private fun dateKeyOfMillis(millis: Long): String {
-  val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-  return fmt.format(Date(millis))
-}
+private fun dateKeyOfMillis(millis: Long): String = StudyFormatters.formatDateKey(millis)
 
 private fun eventFallsOnDate(event: LocalCalendarEvent, dateKey: String): Boolean {
   val startKey = dateKeyOfMillis(event.startTimeMillis)

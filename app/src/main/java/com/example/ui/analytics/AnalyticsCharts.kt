@@ -43,7 +43,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -70,7 +72,7 @@ fun DailyFocusBarChartCard(
   var revealStarted by remember(stats) { mutableStateOf(false) }
   LaunchedEffect(stats) { revealStarted = true }
 
-  val revealProgress by
+  val revealProgressState =
     animateFloatAsState(
       targetValue = if (revealStarted) 1f else 0f,
       animationSpec = ExpressiveMotion.chartSpring(),
@@ -201,9 +203,10 @@ fun DailyFocusBarChartCard(
             )
           }
 
+          val currentReveal = revealProgressState.value
           stats.forEachIndexed { idx, stat ->
             val ratio = (stat.minutes.toFloat() / maxMinutes.toFloat()).coerceIn(0f, 1f)
-            val animatedHeight = (chartHeight * ratio * revealProgress).coerceIn(0f, chartHeight)
+            val animatedHeight = (chartHeight * ratio * currentReveal).coerceIn(0f, chartHeight)
             val left = idx * slotWidth + (slotWidth - barWidth) / 2f
             val top = chartBottom - animatedHeight
             val isSelected = selectedIndex == idx
@@ -274,7 +277,7 @@ fun CategoryDonutChartCard(
   var revealStarted by remember(categoryStats) { mutableStateOf(false) }
   LaunchedEffect(categoryStats) { revealStarted = true }
 
-  val sweepReveal by
+  val sweepRevealState =
     animateFloatAsState(
       targetValue = if (revealStarted) 1f else 0f,
       animationSpec = ExpressiveMotion.chartSpring(),
@@ -325,9 +328,10 @@ fun CategoryDonutChartCard(
             val totalFloat = nonEmpty.sumOf { it.totalCount }.toFloat().coerceAtLeast(1f)
 
             Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+              val currentSweepReveal = sweepRevealState.value
               var currentAngle = -90f
               nonEmpty.forEach { stat ->
-                val sliceSweep = (stat.totalCount / totalFloat) * usableDegrees * sweepReveal
+                val sliceSweep = (stat.totalCount / totalFloat) * usableDegrees * currentSweepReveal
                 val isHighlighted = highlightedCategory == stat.category
                 val strokePx = if (isHighlighted) 24.dp.toPx() else 18.dp.toPx()
                 val inset = strokePx / 2f
@@ -440,7 +444,7 @@ fun CategoryCompletionChartCard(
       } else {
         nonEmpty.forEach { stat ->
           val barColor = StudySemanticColors.categoryColor(stat.category)
-          val animatedRatio by
+          val animatedRatioState =
             animateFloatAsState(
               targetValue = stat.completionRatio,
               animationSpec = ExpressiveMotion.chartSpring(),
@@ -469,12 +473,14 @@ fun CategoryCompletionChartCard(
                   .clip(CircleShape)
                   .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
             ) {
-              val safeFraction =
-                animatedRatio.coerceIn(if (stat.completedCount > 0) 0.04f else 0f, 1f)
+              val minVisibleFraction = if (stat.completedCount > 0) 0.04f else 0f
               Box(
                 modifier =
-                  Modifier.fillMaxWidth(safeFraction)
-                    .height(12.dp)
+                  Modifier.fillMaxSize()
+                    .graphicsLayer {
+                      scaleX = animatedRatioState.value.coerceIn(minVisibleFraction, 1f)
+                      transformOrigin = TransformOrigin(0f, 0.5f)
+                    }
                     .clip(CircleShape)
                     .background(barColor)
               )
@@ -498,7 +504,7 @@ fun WeeklyCourseLoadChartCard(
 
   var revealStarted by remember(weeklyStats) { mutableStateOf(false) }
   LaunchedEffect(weeklyStats) { revealStarted = true }
-  val revealProgress by
+  val revealProgressState =
     animateFloatAsState(
       targetValue = if (revealStarted) 1f else 0f,
       animationSpec = ExpressiveMotion.chartSpring(),
@@ -587,7 +593,11 @@ fun WeeklyCourseLoadChartCard(
                 Box(
                   modifier =
                     Modifier.fillMaxWidth()
-                      .height((96f * ratio * revealProgress).coerceIn(0f, 96f).dp)
+                      .height(96.dp)
+                      .graphicsLayer {
+                        scaleY = (ratio * revealProgressState.value).coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                      }
                       .clip(RoundedCornerShape(12.dp))
                       .background(barColor)
                 )

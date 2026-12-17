@@ -6,6 +6,16 @@ import java.util.Date
 import java.util.Locale
 
 object StudyFormatters {
+  private val dateTimeFormatter =
+    ThreadLocal.withInitial { SimpleDateFormat("MM/dd (E) HH:mm", Locale.TRADITIONAL_CHINESE) }
+  private val dateOnlyFormatter =
+    ThreadLocal.withInitial { SimpleDateFormat("yyyy/MM/dd (E)", Locale.TRADITIONAL_CHINESE) }
+  private val timeOnlyFormatter =
+    ThreadLocal.withInitial { SimpleDateFormat("HH:mm", Locale.US) }
+  private val dateKeyFormatter =
+    ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+  private val monthDayFormatter =
+    ThreadLocal.withInitial { SimpleDateFormat("MM/dd", Locale.US) }
 
   fun formatMinuteOfDay(minutes: Int): String {
     val clamped = minutes.coerceIn(0, 23 * 60 + 59)
@@ -70,18 +80,18 @@ object StudyFormatters {
     }
   }
 
-  fun formatDateTime(millis: Long): String {
-    val sdf = SimpleDateFormat("MM/dd (E) HH:mm", Locale.TRADITIONAL_CHINESE)
-    return sdf.format(Date(millis))
-  }
+  fun formatDateTime(millis: Long): String =
+    dateTimeFormatter.get()!!.format(Date(millis))
 
-  fun formatDateOnly(millis: Long): String {
-    val sdf = SimpleDateFormat("yyyy/MM/dd (E)", Locale.TRADITIONAL_CHINESE)
-    return sdf.format(Date(millis))
-  }
+  fun formatDateOnly(millis: Long): String =
+    dateOnlyFormatter.get()!!.format(Date(millis))
 
-  fun formatTimeOnly(millis: Long): String {
-    val sdf = SimpleDateFormat("HH:mm", Locale.US)
-    return sdf.format(Date(millis))
-  }
+  fun formatTimeOnly(millis: Long): String =
+    timeOnlyFormatter.get()!!.format(Date(millis))
+
+  fun formatDateKey(millis: Long): String =
+    dateKeyFormatter.get()!!.format(Date(millis))
+
+  fun formatMonthDay(millis: Long): String =
+    monthDayFormatter.get()!!.format(Date(millis))
 }

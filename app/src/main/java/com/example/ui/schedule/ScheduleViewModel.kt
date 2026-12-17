@@ -1,6 +1,7 @@
 package com.example.ui.schedule
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.StudyPlannerApplication
@@ -10,22 +11,33 @@ import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
+import com.example.domain.NotesChecklistCodec
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class ScheduleViewMode(val label: String) {
   LIST("清單"),
   CALENDAR("日曆"),
+  GANTT("甘特圖"),
 }
 
+enum class GanttZoomRange(val days: Int, val label: String) {
+  WEEK(7, "7 天"),
+  TWO_WEEKS(14, "14 天"),
+  MONTH(30, "30 天"),
+}
+
+@Immutable
 data class ScheduleUiState(
   val viewMode: ScheduleViewMode = ScheduleViewMode.LIST,
   val tasks: List<StudyTaskEntity> = emptyList(),
@@ -46,6 +58,8 @@ data class ScheduleUiState(
   val allDeviceCalendars: List<DeviceCalendarInfo> = emptyList(),
   val calendarEvents: List<LocalCalendarEvent> = emptyList(),
   val isLoadingCalendarEvents: Boolean = false,
+  val ganttWindowStartMillis: Long = defaultGanttStartMillis(),
+  val ganttZoomRange: GanttZoomRange = GanttZoomRange.TWO_WEEKS,
 )
 
 class ScheduleViewModel(application: Application) : AndroidViewModel(application) {
@@ -65,6 +79,8 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   private val allDeviceCalendars = MutableStateFlow<List<DeviceCalendarInfo>>(emptyList())
   private val calendarEvents = MutableStateFlow<List<LocalCalendarEvent>>(emptyList())
   private val isLoadingCalendarEvents = MutableStateFlow(false)
+  private val ganttWindowStartMillis = MutableStateFlow(defaultGanttStartMillis())
+  private val ganttZoomRange = MutableStateFlow(GanttZoomRange.TWO_WEEKS)
 
   private val _snackbarMessage = MutableStateFlow<String?>(null)
   val snackbarMessage: StateFlow<String?> = _snackbarMessage
@@ -77,6 +93,8 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
       allDeviceCalendars,
       calendarEvents,
       isLoadingCalendarEvents,
+      ganttWindowStartMillis,
+      ganttZoomRange,
     ) { values ->
       val mode = values[0] as ScheduleViewMode
       @Suppress("UNCHECKED_CAST")
@@ -87,7 +105,9 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
       @Suppress("UNCHECKED_CAST")
       val events = values[4] as List<LocalCalendarEvent>
       val loading = values[5] as Boolean
-      CalendarDisplayState(mode, ym.first, ym.second, selDate, cals, events, loading)
+      val ganttStart = values[6] as Long
+      val ganttRange = values[7] as GanttZoomRange
+      CalendarDisplayState(mode, ym.first, ym.second, selDate, cals, events, loading, ganttStart, ganttRange)
     }
 
   val uiState: StateFlow<ScheduleUiState> =
@@ -143,8 +163,11 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           allDeviceCalendars = calState.calendars,
           calendarEvents = calState.events,
           isLoadingCalendarEvents = calState.isLoading,
+          ganttWindowStartMillis = calState.ganttStartMillis,
+          ganttZoomRange = calState.ganttZoomRange,
         )
       }
+      .flowOn(Dispatchers.Default)
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -201,6 +224,32 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
       repository.showAllCalendars()
       loadEventsForDisplayedMonth()
     }
+  }
+
+  fun setGanttZoomRange(range: GanttZoomRange) {
+    ganttZoomRange.value = range
+  }
+
+  fun shiftGanttWindow(deltaDays: Int) {
+    val cal =
+      Calendar.getInstance().apply {
+        timeInMillis = ganttWindowStartMillis.value
+        add(Calendar.DAY_OF_YEAR, deltaDays)
+      }
+    ganttWindowStartMillis.value = startOfDayMillis(cal.timeInMillis)
+  }
+
+  fun jumpGanttToToday() {
+    ganttWindowStartMillis.value = defaultGanttStartMillis()
+  }
+
+  fun jumpGanttToTask(task: StudyTaskEntity) {
+    val cal =
+      Calendar.getInstance().apply {
+        timeInMillis = task.startTimeMillis
+        add(Calendar.DAY_OF_YEAR, -1)
+      }
+    ganttWindowStartMillis.value = startOfDayMillis(cal.timeInMillis)
   }
 
   fun setCategoryFilter(category: TaskCategory?) {
@@ -326,6 +375,15 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  fun toggleChecklistItem(task: StudyTaskEntity, itemIndex: Int) {
+    viewModelScope.launch {
+      val updatedNotes = NotesChecklistCodec.toggleItemAt(task.notes, itemIndex)
+      if (updatedNotes != task.notes) {
+        repository.saveTask(task.copy(notes = updatedNotes))
+      }
+    }
+  }
+
   fun deleteTask(task: StudyTaskEntity) {
     viewModelScope.launch {
       repository.deleteTask(task.id)
@@ -357,5 +415,25 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     val calendars: List<DeviceCalendarInfo>,
     val events: List<LocalCalendarEvent>,
     val isLoading: Boolean,
+    val ganttStartMillis: Long,
+    val ganttZoomRange: GanttZoomRange,
   )
+}
+
+private fun defaultGanttStartMillis(): Long {
+  val cal = Calendar.getInstance()
+  cal.add(Calendar.DAY_OF_YEAR, -1)
+  return startOfDayMillis(cal.timeInMillis)
+}
+
+private fun startOfDayMillis(millis: Long): Long {
+  val cal =
+    Calendar.getInstance().apply {
+      timeInMillis = millis
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+  return cal.timeInMillis
 }
