@@ -114,10 +114,10 @@ fun <T> ExpressiveConnectedSegmentedRow(
 
       val shape =
         RoundedCornerShape(
-          topStart = startCorner,
-          bottomStart = startCorner,
-          topEnd = endCorner,
-          bottomEnd = endCorner,
+          topStart = startCorner.coerceAtLeast(0.dp),
+          bottomStart = startCorner.coerceAtLeast(0.dp),
+          topEnd = endCorner.coerceAtLeast(0.dp),
+          bottomEnd = endCorner.coerceAtLeast(0.dp),
         )
 
       Surface(
@@ -190,16 +190,17 @@ fun ExpressiveWavyProgressBar(
     )
 
   Canvas(modifier = modifier.fillMaxWidth().height(18.dp)) {
+    val safeProgress = animatedProgress.coerceIn(0f, 1f)
     val strokePx = strokeWidth.toPx()
     val ampPx = amplitude.toPx()
     val centerY = size.height / 2f
     val usableWidth = (size.width - strokePx).coerceAtLeast(1f)
     val startX = strokePx / 2f
-    val activeEndX = startX + usableWidth * animatedProgress
+    val activeEndX = startX + usableWidth * safeProgress
 
     // Background track
     if (activeEndX < startX + usableWidth) {
-      val trackStart = if (animatedProgress > 0.02f) activeEndX + strokePx else startX
+      val trackStart = if (safeProgress > 0.02f) activeEndX + strokePx else startX
       if (trackStart < startX + usableWidth) {
         drawLine(
           color = trackColor,
@@ -211,7 +212,7 @@ fun ExpressiveWavyProgressBar(
       }
     }
 
-    if (animatedProgress > 0.01f) {
+    if (safeProgress > 0.01f) {
       val path = Path()
       val wavelength = 28.dp.toPx()
       val steps = ((activeEndX - startX) / 3f).toInt().coerceAtLeast(8)

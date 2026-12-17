@@ -193,6 +193,30 @@ fun SyncScreen(
               )
             }
 
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "新增項目自動放入獨立新日曆",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                  text = "建立專屬的「學程規劃」本機日曆，所有後來新增的排程都會放進此獨立日曆",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = uiState.preferences.useDedicatedCalendarForNewTasks,
+                onCheckedChange = viewModel::setUseDedicatedCalendarForNewTasks,
+                modifier = Modifier.testTag("dedicated_calendar_switch"),
+              )
+            }
+
             if (!uiState.hasPermissions) {
               Text(
                 text = "授權日曆權限後將顯示可用的裝置日曆清單。",
@@ -233,7 +257,7 @@ fun SyncScreen(
                       modifier =
                         Modifier.size(12.dp)
                           .clip(CircleShape)
-                          .background(Color(cal.color))
+                          .background(Color(cal.color or 0xFF000000.toInt()))
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {

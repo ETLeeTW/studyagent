@@ -90,6 +90,7 @@ import com.example.R
 import com.example.data.local.StudyTaskEntity
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
+import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.components.ExpressiveFloatingToolbar
 import com.example.ui.components.ExpressiveMorphingLoader
 import com.example.ui.components.ExpressiveWavyProgressBar
@@ -113,6 +114,7 @@ fun ScheduleScreen(
 
   var showTaskSheet by remember { mutableStateOf(false) }
   var editingTask by remember { mutableStateOf<StudyTaskEntity?>(null) }
+  var showCalendarFilterSheet by remember { mutableStateOf(false) }
 
   val permissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -120,10 +122,10 @@ fun ScheduleScreen(
       if (it[Manifest.permission.READ_CALENDAR] == true &&
         it[Manifest.permission.WRITE_CALENDAR] == true
       ) {
-        if (uiState.syncPreferences.selectedCalendarId != null) {
+        if (uiState.viewMode != ScheduleViewMode.CALENDAR &&
+          uiState.syncPreferences.selectedCalendarId != null
+        ) {
           viewModel.syncNow()
-        } else {
-          onNavigateToSync()
         }
       }
     }
@@ -249,67 +251,110 @@ fun ScheduleScreen(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       item {
-        ScheduleOverviewCard(
-          unfinishedCount = uiState.unfinishedCount,
-          completedCount = uiState.completedCount,
-          overdueCount = uiState.overdueCount,
-          calendarName = uiState.syncPreferences.selectedCalendarName,
-          hasPermissions = uiState.hasCalendarPermissions,
-          onOpenSyncSettings = onNavigateToSync,
-          onOpenAnalytics = onNavigateToAnalytics,
+        ExpressiveConnectedSegmentedRow(
+          items = ScheduleViewMode.entries,
+          selectedItem = uiState.viewMode,
+          onSelect = viewModel::setViewMode,
+          labelOf = { it.label },
+          tagOf = { _, mode -> "schedule_view_${mode.name.lowercase()}" },
         )
       }
 
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          FilterChip(
-            selected = uiState.selectedCategory == null,
-            onClick = { viewModel.setCategoryFilter(null) },
-            label = { Text("全部") },
-            modifier = Modifier.testTag("filter_all"),
+      if (uiState.viewMode == ScheduleViewMode.LIST) {
+        item {
+          ScheduleOverviewCard(
+            unfinishedCount = uiState.unfinishedCount,
+            completedCount = uiState.completedCount,
+            overdueCount = uiState.overdueCount,
+            calendarName = uiState.syncPreferences.selectedCalendarName,
+            hasPermissions = uiState.hasCalendarPermissions,
+            onOpenSyncSettings = onNavigateToSync,
+            onOpenAnalytics = onNavigateToAnalytics,
           )
-          TaskCategory.entries.forEach { category ->
+        }
+
+        item {
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
             FilterChip(
-              selected = uiState.selectedCategory == category,
-              onClick = {
-                val next = if (uiState.selectedCategory == category) null else category
-                viewModel.setCategoryFilter(next)
+              selected = uiState.selectedCategory == null,
+              onClick = { viewModel.setCategoryFilter(null) },
+              label = { Text("全部") },
+              modifier = Modifier.testTag("filter_all"),
+            )
+            TaskCategory.entries.forEach { category ->
+              FilterChip(
+                selected = uiState.selectedCategory == category,
+                onClick = {
+                  val next = if (uiState.selectedCategory == category) null else category
+                  viewModel.setCategoryFilter(next)
+                },
+                label = { Text(category.label) },
+                modifier = Modifier.testTag("filter_${category.name.lowercase()}"),
+              )
+            }
+          }
+        }
+
+        if (uiState.tasks.isEmpty()) {
+          item {
+            ScheduleEmptyStateCard(
+              hasFilter = uiState.selectedCategory != null,
+              onAddTask = {
+                editingTask = null
+                showTaskSheet = true
               },
-              label = { Text(category.label) },
-              modifier = Modifier.testTag("filter_${category.name.lowercase()}"),
+            )
+          }
+        } else {
+          items(uiState.tasks, key = { it.id }) { task ->
+            StudyTaskCard(
+              task = task,
+              onToggleComplete = { viewModel.toggleTaskCompleted(task) },
+              onClick = {
+                editingTask = task
+                showTaskSheet = true
+              },
+              onStartPomodoro = { onStartPomodoroForTask(task.id) },
+              onDelete = { viewModel.deleteTask(task) },
             )
           }
         }
-      }
-
-      if (uiState.tasks.isEmpty()) {
-        item {
-          ScheduleEmptyStateCard(
-            hasFilter = uiState.selectedCategory != null,
-            onAddTask = {
-              editingTask = null
-              showTaskSheet = true
-            },
-          )
-        }
       } else {
-        items(uiState.tasks, key = { it.id }) { task ->
-          StudyTaskCard(
-            task = task,
-            onToggleComplete = { viewModel.toggleTaskCompleted(task) },
-            onClick = {
-              editingTask = task
-              showTaskSheet = true
-            },
-            onStartPomodoro = { onStartPomodoroForTask(task.id) },
-            onDelete = { viewModel.deleteTask(task) },
-          )
-        }
+        calendarViewItems(
+          uiState = uiState,
+          onPreviousMonth = viewModel::previousMonth,
+          onNextMonth = viewModel::nextMonth,
+          onJumpToToday = viewModel::jumpToToday,
+          onSelectDate = viewModel::selectDate,
+          onOpenCalendarFilter = { showCalendarFilterSheet = true },
+          onRequestCalendarPermission = {
+            permissionLauncher.launch(
+              arrayOf(
+                Manifest.permission.READ_CALENDAR,
+                Manifest.permission.WRITE_CALENDAR,
+              )
+            )
+          },
+          onTaskClick = { task ->
+            editingTask = task
+            showTaskSheet = true
+          },
+        )
       }
     }
+  }
+
+  if (showCalendarFilterSheet) {
+    CalendarVisibilityFilterSheet(
+      allCalendars = uiState.allDeviceCalendars,
+      hiddenCalendarIds = uiState.syncPreferences.hiddenCalendarIds,
+      onToggleCalendar = viewModel::setCalendarVisible,
+      onShowAllCalendars = viewModel::showAllCalendars,
+      onDismiss = { showCalendarFilterSheet = false },
+    )
   }
 
   if (showTaskSheet) {

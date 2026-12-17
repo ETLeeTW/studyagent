@@ -1,0 +1,697 @@
+package com.example.ui.schedule
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.local.StudyTaskEntity
+import com.example.data.model.DeviceCalendarInfo
+import com.example.data.model.LocalCalendarEvent
+import com.example.ui.components.ExpressiveMorphingLoader
+import com.example.ui.theme.MonoBadgeTextStyle
+import com.example.ui.theme.StudySemanticColors
+import com.example.util.StudyFormatters
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private val WEEKDAY_HEADERS = listOf("日", "一", "二", "三", "四", "五", "六")
+
+private data class MonthCell(
+  val dateKey: String,
+  val dayOfMonth: Int,
+  val inCurrentMonth: Boolean,
+)
+
+fun LazyListScope.calendarViewItems(
+  uiState: ScheduleUiState,
+  onPreviousMonth: () -> Unit,
+  onNextMonth: () -> Unit,
+  onJumpToToday: () -> Unit,
+  onSelectDate: (String) -> Unit,
+  onOpenCalendarFilter: () -> Unit,
+  onRequestCalendarPermission: () -> Unit,
+  onTaskClick: (StudyTaskEntity) -> Unit,
+) {
+  if (!uiState.hasReadCalendarPermission) {
+    item(key = "cal_perm_banner") {
+      Card(
+        modifier = Modifier.fillMaxWidth().testTag("calendar_view_permission_card"),
+        shape = MaterialTheme.shapes.large,
+        colors =
+          CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
+          ),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Default.Security,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "顯示所有本機日曆行程",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+              text = "授權讀取本機日曆後將自動匯總全部本機日曆，亦可個別選擇隱藏不需要顯示的日曆。",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+          }
+          Button(
+            onClick = onRequestCalendarPermission,
+            modifier = Modifier.testTag("calendar_view_grant_permission"),
+          ) {
+            Text("授權")
+          }
+        }
+      }
+    }
+  }
+
+  item(key = "cal_month_grid") {
+    MonthlyCalendarCard(
+      year = uiState.displayedYear,
+      month = uiState.displayedMonth,
+      selectedDateKey = uiState.selectedDateKey,
+      allCalendars = uiState.allDeviceCalendars,
+      hiddenCalendarIds = uiState.syncPreferences.hiddenCalendarIds,
+      calendarEvents = uiState.calendarEvents,
+      tasks = uiState.allActiveTasks,
+      isLoadingEvents = uiState.isLoadingCalendarEvents,
+      onPreviousMonth = onPreviousMonth,
+      onNextMonth = onNextMonth,
+      onJumpToToday = onJumpToToday,
+      onSelectDate = onSelectDate,
+      onOpenCalendarFilter = onOpenCalendarFilter,
+    )
+  }
+
+  val dayEvents =
+    uiState.calendarEvents
+      .filter { event -> eventFallsOnDate(event, uiState.selectedDateKey) }
+      .distinctBy { Triple(it.calendarId, it.id, it.startTimeMillis) }
+  val linkedEventIds = dayEvents.map { it.id }.toSet()
+  val dayTasks =
+    uiState.allActiveTasks.filter { task ->
+      dateKeyOfMillis(task.startTimeMillis) == uiState.selectedDateKey &&
+        (task.calendarEventId == null || task.calendarEventId !in linkedEventIds)
+    }
+
+  item(key = "cal_selected_day_header") {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = "${uiState.selectedDateKey} 行程與學習任務",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+      )
+      Text(
+        text = "共 ${dayEvents.size + dayTasks.size} 項",
+        style = MonoBadgeTextStyle,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+
+  if (dayEvents.isEmpty() && dayTasks.isEmpty()) {
+    item(key = "cal_day_empty") {
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+      ) {
+        Text(
+          text = "這一天目前沒有排定的行程或學習任務",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(20.dp),
+        )
+      }
+    }
+  } else {
+    itemsIndexed(
+      dayEvents,
+      key = { index, event -> "cal_event_${index}_${event.calendarId}_${event.id}" },
+    ) { _, event ->
+      LocalCalendarEventCard(event = event)
+    }
+    items(dayTasks, key = { "cal_task_${it.id}" }) { task ->
+      CalendarTaskAgendaCard(task = task, onClick = { onTaskClick(task) })
+    }
+  }
+}
+
+@Composable
+private fun MonthlyCalendarCard(
+  year: Int,
+  month: Int,
+  selectedDateKey: String,
+  allCalendars: List<DeviceCalendarInfo>,
+  hiddenCalendarIds: Set<String>,
+  calendarEvents: List<LocalCalendarEvent>,
+  tasks: List<StudyTaskEntity>,
+  isLoadingEvents: Boolean,
+  onPreviousMonth: () -> Unit,
+  onNextMonth: () -> Unit,
+  onJumpToToday: () -> Unit,
+  onSelectDate: (String) -> Unit,
+  onOpenCalendarFilter: () -> Unit,
+) {
+  val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+  val cells = remember(year, month) { buildMonthCells(year, month) }
+
+  val dotsByDate =
+    remember(calendarEvents, tasks) {
+      val map = mutableMapOf<String, MutableList<Color>>()
+      calendarEvents.forEach { ev ->
+        val key = dateKeyOfMillis(ev.startTimeMillis)
+        val color =
+          if (ev.calendarColor != 0) Color(ev.calendarColor or 0xFF000000.toInt())
+          else Color(0xFF1B4965)
+        map.getOrPut(key) { mutableListOf() }.add(color)
+      }
+      tasks.forEach { task ->
+        val key = dateKeyOfMillis(task.startTimeMillis)
+        map.getOrPut(key) { mutableListOf() }.add(StudySemanticColors.categoryColor(task.category))
+      }
+      map
+    }
+
+  val visibleCount = allCalendars.count { it.id.toString() !in hiddenCalendarIds }
+
+  Card(
+    modifier = Modifier.fillMaxWidth().testTag("monthly_calendar_card"),
+    shape = MaterialTheme.shapes.large,
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+  ) {
+    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          IconButton(
+            onClick = onPreviousMonth,
+            modifier = Modifier.testTag("cal_prev_month_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+              contentDescription = "上個月",
+            )
+          }
+          Text(
+            text = "${year} 年 ${month + 1} 月",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+          )
+          IconButton(
+            onClick = onNextMonth,
+            modifier = Modifier.testTag("cal_next_month_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+              contentDescription = "下個月",
+            )
+          }
+          if (isLoadingEvents) {
+            ExpressiveMorphingLoader(size = 18.dp)
+          }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          TextButton(
+            onClick = onJumpToToday,
+            modifier = Modifier.testTag("cal_today_button"),
+          ) {
+            Text("今天")
+          }
+          FilledTonalButton(
+            onClick = onOpenCalendarFilter,
+            modifier = Modifier.testTag("open_calendar_filter_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.FilterList,
+              contentDescription = null,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              if (allCalendars.isEmpty()) "日曆篩選"
+              else "日曆 ($visibleCount/${allCalendars.size})"
+            )
+          }
+        }
+      }
+
+      Row(modifier = Modifier.fillMaxWidth()) {
+        WEEKDAY_HEADERS.forEach { dayName ->
+          Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Text(
+              text = dayName,
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        }
+      }
+
+      cells.chunked(7).forEach { week ->
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          week.forEach { cell ->
+            val isSelected = cell.dateKey == selectedDateKey
+            val isToday = cell.dateKey == todayKey
+            val dayDots = dotsByDate[cell.dateKey].orEmpty().distinct().take(3)
+
+            Box(
+              modifier =
+                Modifier.weight(1f)
+                  .defaultMinSize(minHeight = 48.dp)
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(
+                    when {
+                      isSelected -> MaterialTheme.colorScheme.primary
+                      isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                      else -> Color.Transparent
+                    }
+                  )
+                  .then(
+                    if (isToday && !isSelected)
+                      Modifier.border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(14.dp),
+                      )
+                    else Modifier
+                  )
+                  .clickable { onSelectDate(cell.dateKey) }
+                  .padding(vertical = 6.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text(
+                  text = cell.dayOfMonth.toString(),
+                  style = MonoBadgeTextStyle,
+                  fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                  color =
+                    when {
+                      isSelected -> MaterialTheme.colorScheme.onPrimary
+                      !cell.inCurrentMonth ->
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                      else -> MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                  dayDots.forEach { dotColor ->
+                    Box(
+                      modifier =
+                        Modifier.size(5.dp)
+                          .clip(CircleShape)
+                          .background(
+                            if (isSelected) MaterialTheme.colorScheme.onPrimary else dotColor
+                          )
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun LocalCalendarEventCard(event: LocalCalendarEvent) {
+  val dotColor =
+    if (event.calendarColor != 0) Color(event.calendarColor or 0xFF000000.toInt())
+    else MaterialTheme.colorScheme.primary
+
+  Card(
+    modifier = Modifier.fillMaxWidth().testTag("local_cal_event_${event.id}"),
+    shape = MaterialTheme.shapes.medium,
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Box(
+        modifier =
+          Modifier.width(5.dp)
+            .height(48.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(dotColor)
+      )
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = dotColor.copy(alpha = 0.14f),
+          ) {
+            Text(
+              text = event.calendarDisplayName.ifBlank { "本機日曆" },
+              style = MaterialTheme.typography.labelSmall,
+              color = dotColor,
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+          }
+          Text(
+            text =
+              if (event.allDay) "全天"
+              else
+                "${StudyFormatters.formatTimeOnly(event.startTimeMillis)} - ${StudyFormatters.formatTimeOnly(event.endTimeMillis)}",
+            style = MonoBadgeTextStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Text(
+          text = event.title,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        if (event.location.isNotBlank()) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Default.LocationOn,
+              contentDescription = null,
+              modifier = Modifier.size(14.dp),
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = event.location,
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun CalendarTaskAgendaCard(
+  task: StudyTaskEntity,
+  onClick: () -> Unit,
+) {
+  val catColor = StudySemanticColors.categoryColor(task.category)
+  Card(
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(MaterialTheme.shapes.medium)
+        .clickable(onClick = onClick),
+    shape = MaterialTheme.shapes.medium,
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Box(
+        modifier =
+          Modifier.width(5.dp)
+            .height(44.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(catColor)
+      )
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Surface(shape = RoundedCornerShape(8.dp), color = catColor.copy(alpha = 0.14f)) {
+            Text(
+              text = "學習排程・${task.category.label}",
+              style = MaterialTheme.typography.labelSmall,
+              color = catColor,
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+          }
+          Text(
+            text =
+              "${StudyFormatters.formatTimeOnly(task.startTimeMillis)} - ${StudyFormatters.formatTimeOnly(task.dueTimeMillis)}",
+            style = MonoBadgeTextStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Text(
+          text = task.title,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CalendarVisibilityFilterSheet(
+  allCalendars: List<DeviceCalendarInfo>,
+  hiddenCalendarIds: Set<String>,
+  onToggleCalendar: (Long, Boolean) -> Unit,
+  onShowAllCalendars: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 20.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "日曆顯示設定",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "預設顯示全部本機日曆，可個別關閉不想顯示的日曆",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        TextButton(
+          onClick = onShowAllCalendars,
+          modifier = Modifier.testTag("show_all_calendars_button"),
+        ) {
+          Text("全部顯示")
+        }
+      }
+
+      if (allCalendars.isEmpty()) {
+        Surface(
+          shape = MaterialTheme.shapes.medium,
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(imageVector = Icons.Default.CalendarMonth, contentDescription = null)
+            Text(
+              text = "目前找不到本機日曆，請確認已授權日曆讀取權限或已在系統建立日曆。",
+              style = MaterialTheme.typography.bodyMedium,
+            )
+          }
+        }
+      } else {
+        allCalendars.forEach { cal ->
+          val isVisible = cal.id.toString() !in hiddenCalendarIds
+          Surface(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
+                .clickable { onToggleCalendar(cal.id, !isVisible) }
+                .testTag("filter_calendar_item_${cal.id}"),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Box(
+                modifier =
+                  Modifier.size(14.dp)
+                    .clip(CircleShape)
+                    .background(Color(cal.color or 0xFF000000.toInt()))
+              )
+              Column(modifier = Modifier.weight(1f)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Text(
+                    text = cal.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  if (cal.isDedicatedAppCalendar) {
+                    Surface(
+                      shape = RoundedCornerShape(6.dp),
+                      color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                      Text(
+                        text = "新增專用",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+                }
+                if (cal.accountName.isNotBlank()) {
+                  Text(
+                    text = cal.accountName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              Switch(
+                checked = isVisible,
+                onCheckedChange = { checked -> onToggleCalendar(cal.id, checked) },
+                modifier = Modifier.testTag("calendar_visibility_switch_${cal.id}"),
+              )
+            }
+          }
+        }
+      }
+
+      OutlinedButton(
+        onClick = onDismiss,
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(top = 4.dp, bottom = 24.dp)
+            .testTag("close_calendar_filter_button"),
+      ) {
+        Text("完成")
+      }
+    }
+  }
+}
+
+private fun buildMonthCells(year: Int, month: Int): List<MonthCell> {
+  val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+  val cal = Calendar.getInstance().apply { set(year, month, 1, 12, 0, 0) }
+  val firstDayOfWeek = cal.get(Calendar.DAY_OF_WEEK) // 1=Sun .. 7=Sat
+  val leadingDays = firstDayOfWeek - Calendar.SUNDAY
+  cal.add(Calendar.DAY_OF_MONTH, -leadingDays)
+
+  val result = mutableListOf<MonthCell>()
+  repeat(42) {
+    result.add(
+      MonthCell(
+        dateKey = fmt.format(cal.time),
+        dayOfMonth = cal.get(Calendar.DAY_OF_MONTH),
+        inCurrentMonth = cal.get(Calendar.MONTH) == month,
+      )
+    )
+    cal.add(Calendar.DAY_OF_MONTH, 1)
+  }
+  return result
+}
+
+private fun dateKeyOfMillis(millis: Long): String {
+  val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+  return fmt.format(Date(millis))
+}
+
+private fun eventFallsOnDate(event: LocalCalendarEvent, dateKey: String): Boolean {
+  val startKey = dateKeyOfMillis(event.startTimeMillis)
+  val endKey = dateKeyOfMillis((event.endTimeMillis - 1L).coerceAtLeast(event.startTimeMillis))
+  return dateKey in startKey..endKey
+}

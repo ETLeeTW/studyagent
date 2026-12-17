@@ -24,15 +24,43 @@ class CalendarSyncManager(
       }
 
       val prefs = preferencesRepository.getSnapshot()
+      val dedicatedCalendar =
+        if (prefs.useDedicatedCalendarForNewTasks) {
+          calendarDataSource.ensureDedicatedAppCalendar()?.also { cal ->
+            preferencesRepository.setDedicatedCalendarId(cal.id)
+          }
+        } else {
+          null
+        }
+
       val calendarId =
         prefs.selectedCalendarId
+          ?: dedicatedCalendar?.id
           ?: return SyncResult(message = "尚未指定目標日曆，請先於同步設定選擇日曆。", isError = true)
+
+      if (prefs.selectedCalendarId == null && dedicatedCalendar != null) {
+        preferencesRepository.setSelectedCalendar(dedicatedCalendar.id, dedicatedCalendar.displayName)
+      }
+
+      val newEventTargetCalendarId =
+        if (prefs.useDedicatedCalendarForNewTasks && dedicatedCalendar != null) {
+          dedicatedCalendar.id
+        } else {
+          calendarId
+        }
 
       val now = System.currentTimeMillis()
       val windowStart = now - 30L * 24 * 60 * 60 * 1000
       val windowEnd = now + 180L * 24 * 60 * 60 * 1000
 
-      val events = calendarDataSource.getEventsForCalendar(calendarId, windowStart, windowEnd)
+      val primaryEvents = calendarDataSource.getEventsForCalendar(calendarId, windowStart, windowEnd)
+      val dedicatedEvents =
+        if (newEventTargetCalendarId != calendarId) {
+          calendarDataSource.getEventsForCalendar(newEventTargetCalendarId, windowStart, windowEnd)
+        } else {
+          emptyList()
+        }
+      val events = (primaryEvents + dedicatedEvents).distinctBy { it.id }
       val eventsById = events.associateBy { it.id }
       val localTasks = taskDao.getAllTasksIncludingDeleted()
 
@@ -80,7 +108,7 @@ class CalendarSyncManager(
         if (eventId == null) {
           val newEventId =
             calendarDataSource.insertEvent(
-              calendarId = calendarId,
+              calendarId = newEventTargetCalendarId,
               title = task.calendarTitle(),
               description = task.notes,
               location = task.courseName,

@@ -12,6 +12,7 @@ import com.example.data.local.StudyTaskDao
 import com.example.data.local.StudyTaskEntity
 import com.example.data.model.ConflictStrategy
 import com.example.data.model.DeviceCalendarInfo
+import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.PomodoroMode
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.SyncResult
@@ -41,13 +42,75 @@ class StudyRepository(
 
   suspend fun saveTask(task: StudyTaskEntity): Long {
     val now = System.currentTimeMillis()
-    val updatedTask = task.copy(updatedAtMillis = now, isDeleted = false)
+    var updatedTask = task.copy(updatedAtMillis = now, isDeleted = false)
+
+    if (updatedTask.syncEnabled && calendarDataSource.hasCalendarPermissions()) {
+      val prefs = preferencesRepository.getSnapshot()
+      if (updatedTask.id == 0L || updatedTask.calendarEventId == null) {
+        val targetCalId =
+          if (prefs.useDedicatedCalendarForNewTasks) {
+            ensureDedicatedCalendar()?.id ?: prefs.selectedCalendarId
+          } else {
+            prefs.selectedCalendarId ?: ensureDedicatedCalendar()?.id
+          }
+        if (targetCalId != null) {
+          val newEventId =
+            calendarDataSource.insertEvent(
+              calendarId = targetCalId,
+              title = updatedTask.calendarTitle(),
+              description = updatedTask.notes,
+              location = updatedTask.courseName,
+              startTimeMillis = updatedTask.startTimeMillis,
+              endTimeMillis = updatedTask.dueTimeMillis,
+            )
+          if (newEventId != null) {
+            updatedTask =
+              updatedTask.copy(
+                calendarEventId = newEventId,
+                lastSyncedAtMillis = now,
+                lastSyncedHash = updatedTask.calendarContentHash(),
+              )
+          }
+        }
+      } else {
+        val existingEventId = updatedTask.calendarEventId
+        if (existingEventId != null) {
+          val updatedOk =
+            calendarDataSource.updateEvent(
+              eventId = existingEventId,
+              title = updatedTask.calendarTitle(),
+              description = updatedTask.notes,
+              location = updatedTask.courseName,
+              startTimeMillis = updatedTask.startTimeMillis,
+              endTimeMillis = updatedTask.dueTimeMillis,
+            )
+          if (updatedOk) {
+            updatedTask =
+              updatedTask.copy(
+                lastSyncedAtMillis = now,
+                lastSyncedHash = updatedTask.calendarContentHash(),
+              )
+          }
+        }
+      }
+    }
+
     return if (updatedTask.id == 0L) {
       taskDao.insert(updatedTask)
     } else {
       taskDao.update(updatedTask)
       updatedTask.id
     }
+  }
+
+  suspend fun ensureDedicatedCalendar(): DeviceCalendarInfo? {
+    val dedicated = calendarDataSource.ensureDedicatedAppCalendar() ?: return null
+    preferencesRepository.setDedicatedCalendarId(dedicated.id)
+    val prefs = preferencesRepository.getSnapshot()
+    if (prefs.selectedCalendarId == null) {
+      preferencesRepository.setSelectedCalendar(dedicated.id, dedicated.displayName)
+    }
+    return dedicated
   }
 
   suspend fun toggleTaskCompleted(taskId: Long, completed: Boolean) {
@@ -103,12 +166,45 @@ class StudyRepository(
 
   fun hasCalendarPermissions(): Boolean = calendarDataSource.hasCalendarPermissions()
 
+  fun hasReadCalendarPermission(): Boolean = calendarDataSource.hasReadCalendarPermission()
+
+  suspend fun loadAllCalendars(): List<DeviceCalendarInfo> =
+    calendarDataSource.getAllCalendars()
+
   suspend fun loadWritableCalendars(): List<DeviceCalendarInfo> =
     calendarDataSource.getWritableCalendars()
+
+  suspend fun loadCalendarInstances(
+    visibleCalendarIds: Set<Long>,
+    calendarsById: Map<Long, DeviceCalendarInfo>,
+    windowStartMillis: Long,
+    windowEndMillis: Long,
+  ): List<LocalCalendarEvent> =
+    calendarDataSource.getCalendarInstances(
+      visibleCalendarIds = visibleCalendarIds,
+      calendarsById = calendarsById,
+      windowStartMillis = windowStartMillis,
+      windowEndMillis = windowEndMillis,
+    )
 
   suspend fun selectCalendar(calendar: DeviceCalendarInfo) {
     preferencesRepository.setSelectedCalendar(calendar.id, calendar.displayName)
   }
+
+  suspend fun setCalendarVisible(calendarId: Long, visible: Boolean) {
+    preferencesRepository.setCalendarVisible(calendarId, visible)
+  }
+
+  suspend fun showAllCalendars() {
+    preferencesRepository.showAllCalendars()
+  }
+
+  suspend fun setUseDedicatedCalendarForNewTasks(enabled: Boolean) {
+    preferencesRepository.setUseDedicatedCalendarForNewTasks(enabled)
+  }
+
+  suspend fun getPreferencesSnapshot(): SyncPreferencesState =
+    preferencesRepository.getSnapshot()
 
   suspend fun setConflictStrategy(strategy: ConflictStrategy) {
     preferencesRepository.setConflictStrategy(strategy)

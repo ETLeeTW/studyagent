@@ -5,9 +5,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.StudyPlannerApplication
 import com.example.data.local.StudyTaskEntity
+import com.example.data.model.DeviceCalendarInfo
+import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -15,29 +21,74 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+enum class ScheduleViewMode(val label: String) {
+  LIST("清單"),
+  CALENDAR("日曆"),
+}
+
 data class ScheduleUiState(
+  val viewMode: ScheduleViewMode = ScheduleViewMode.LIST,
   val tasks: List<StudyTaskEntity> = emptyList(),
+  val allActiveTasks: List<StudyTaskEntity> = emptyList(),
   val selectedCategory: TaskCategory? = null,
   val showCompleted: Boolean = true,
   val courseSuggestions: List<String> = emptyList(),
   val syncPreferences: SyncPreferencesState = SyncPreferencesState(),
   val hasCalendarPermissions: Boolean = false,
+  val hasReadCalendarPermission: Boolean = false,
   val isSyncing: Boolean = false,
   val unfinishedCount: Int = 0,
   val completedCount: Int = 0,
   val overdueCount: Int = 0,
+  val displayedYear: Int = Calendar.getInstance().get(Calendar.YEAR),
+  val displayedMonth: Int = Calendar.getInstance().get(Calendar.MONTH),
+  val selectedDateKey: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
+  val allDeviceCalendars: List<DeviceCalendarInfo> = emptyList(),
+  val calendarEvents: List<LocalCalendarEvent> = emptyList(),
+  val isLoadingCalendarEvents: Boolean = false,
 )
 
 class ScheduleViewModel(application: Application) : AndroidViewModel(application) {
   private val repository = (application as StudyPlannerApplication).repository
 
+  private val viewMode = MutableStateFlow(ScheduleViewMode.LIST)
   private val selectedCategory = MutableStateFlow<TaskCategory?>(null)
   private val showCompleted = MutableStateFlow(true)
   private val isSyncing = MutableStateFlow(false)
   private val permissionRefreshTrigger = MutableStateFlow(0)
 
+  private val todayCal = Calendar.getInstance()
+  private val displayedYearMonth =
+    MutableStateFlow(todayCal.get(Calendar.YEAR) to todayCal.get(Calendar.MONTH))
+  private val selectedDateKey =
+    MutableStateFlow(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(todayCal.time))
+  private val allDeviceCalendars = MutableStateFlow<List<DeviceCalendarInfo>>(emptyList())
+  private val calendarEvents = MutableStateFlow<List<LocalCalendarEvent>>(emptyList())
+  private val isLoadingCalendarEvents = MutableStateFlow(false)
+
   private val _snackbarMessage = MutableStateFlow<String?>(null)
   val snackbarMessage: StateFlow<String?> = _snackbarMessage
+
+  private val calendarDisplayStateFlow =
+    combine(
+      viewMode,
+      displayedYearMonth,
+      selectedDateKey,
+      allDeviceCalendars,
+      calendarEvents,
+      isLoadingCalendarEvents,
+    ) { values ->
+      val mode = values[0] as ScheduleViewMode
+      @Suppress("UNCHECKED_CAST")
+      val ym = values[1] as Pair<Int, Int>
+      val selDate = values[2] as String
+      @Suppress("UNCHECKED_CAST")
+      val cals = values[3] as List<DeviceCalendarInfo>
+      @Suppress("UNCHECKED_CAST")
+      val events = values[4] as List<LocalCalendarEvent>
+      val loading = values[5] as Boolean
+      CalendarDisplayState(mode, ym.first, ym.second, selDate, cals, events, loading)
+    }
 
   val uiState: StateFlow<ScheduleUiState> =
     combine(
@@ -48,6 +99,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         showCompleted,
         isSyncing,
         permissionRefreshTrigger,
+        calendarDisplayStateFlow,
       ) { values ->
         @Suppress("UNCHECKED_CAST")
         val allTasks = values[0] as List<StudyTaskEntity>
@@ -57,6 +109,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         val catFilter = values[3] as TaskCategory?
         val showDone = values[4] as Boolean
         val syncing = values[5] as Boolean
+        val calState = values[7] as CalendarDisplayState
 
         val now = System.currentTimeMillis()
         val unfinished = allTasks.count { !it.isCompleted }
@@ -71,16 +124,25 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           }
 
         ScheduleUiState(
+          viewMode = calState.viewMode,
           tasks = filtered,
+          allActiveTasks = allTasks,
           selectedCategory = catFilter,
           showCompleted = showDone,
           courseSuggestions = courses.map { it.courseName }.distinct(),
           syncPreferences = prefs,
           hasCalendarPermissions = repository.hasCalendarPermissions(),
+          hasReadCalendarPermission = repository.hasReadCalendarPermission(),
           isSyncing = syncing,
           unfinishedCount = unfinished,
           completedCount = completed,
           overdueCount = overdue,
+          displayedYear = calState.year,
+          displayedMonth = calState.month,
+          selectedDateKey = calState.selectedDateKey,
+          allDeviceCalendars = calState.calendars,
+          calendarEvents = calState.events,
+          isLoadingCalendarEvents = calState.isLoading,
         )
       }
       .stateIn(
@@ -88,6 +150,58 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = ScheduleUiState(),
       )
+
+  init {
+    refreshCalendarViewData()
+  }
+
+  fun setViewMode(mode: ScheduleViewMode) {
+    viewMode.value = mode
+    if (mode == ScheduleViewMode.CALENDAR) {
+      refreshCalendarViewData()
+    }
+  }
+
+  fun previousMonth() {
+    val (y, m) = displayedYearMonth.value
+    val cal = Calendar.getInstance().apply { set(y, m, 1) }
+    cal.add(Calendar.MONTH, -1)
+    displayedYearMonth.value = cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
+    refreshCalendarViewData()
+  }
+
+  fun nextMonth() {
+    val (y, m) = displayedYearMonth.value
+    val cal = Calendar.getInstance().apply { set(y, m, 1) }
+    cal.add(Calendar.MONTH, 1)
+    displayedYearMonth.value = cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
+    refreshCalendarViewData()
+  }
+
+  fun jumpToToday() {
+    val now = Calendar.getInstance()
+    displayedYearMonth.value = now.get(Calendar.YEAR) to now.get(Calendar.MONTH)
+    selectedDateKey.value = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now.time)
+    refreshCalendarViewData()
+  }
+
+  fun selectDate(dateKey: String) {
+    selectedDateKey.value = dateKey
+  }
+
+  fun setCalendarVisible(calendarId: Long, visible: Boolean) {
+    viewModelScope.launch {
+      repository.setCalendarVisible(calendarId, visible)
+      loadEventsForDisplayedMonth()
+    }
+  }
+
+  fun showAllCalendars() {
+    viewModelScope.launch {
+      repository.showAllCalendars()
+      loadEventsForDisplayedMonth()
+    }
+  }
 
   fun setCategoryFilter(category: TaskCategory?) {
     selectedCategory.value = category
@@ -99,6 +213,61 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
 
   fun refreshPermissions() {
     permissionRefreshTrigger.value++
+    refreshCalendarViewData()
+  }
+
+  fun refreshCalendarViewData() {
+    if (!repository.hasReadCalendarPermission()) {
+      allDeviceCalendars.value = emptyList()
+      calendarEvents.value = emptyList()
+      return
+    }
+    viewModelScope.launch {
+      if (repository.hasCalendarPermissions()) {
+        repository.ensureDedicatedCalendar()
+      }
+      val cals = repository.loadAllCalendars()
+      allDeviceCalendars.value = cals
+      loadEventsForDisplayedMonth(cals)
+    }
+  }
+
+  private suspend fun loadEventsForDisplayedMonth(
+    cals: List<DeviceCalendarInfo> = allDeviceCalendars.value
+  ) {
+    if (!repository.hasReadCalendarPermission() || cals.isEmpty()) {
+      calendarEvents.value = emptyList()
+      return
+    }
+    isLoadingCalendarEvents.value = true
+    val hiddenIds = repository.getPreferencesSnapshot().hiddenCalendarIds
+    val visibleCals = cals.filter { it.id.toString() !in hiddenIds }
+    val visibleIds = visibleCals.map { it.id }.toSet()
+    val calendarsById = visibleCals.associateBy { it.id }
+
+    val (year, month) = displayedYearMonth.value
+    val startCal =
+      Calendar.getInstance().apply {
+        set(year, month, 1, 0, 0, 0)
+        set(Calendar.MILLISECOND, 0)
+        add(Calendar.DAY_OF_MONTH, -7)
+      }
+    val endCal =
+      Calendar.getInstance().apply {
+        set(year, month, 1, 23, 59, 59)
+        set(Calendar.MILLISECOND, 999)
+        set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+        add(Calendar.DAY_OF_MONTH, 7)
+      }
+
+    calendarEvents.value =
+      repository.loadCalendarInstances(
+        visibleCalendarIds = visibleIds,
+        calendarsById = calendarsById,
+        windowStartMillis = startCal.timeInMillis,
+        windowEndMillis = endCal.timeInMillis,
+      )
+    isLoadingCalendarEvents.value = false
   }
 
   fun saveTask(
@@ -119,7 +288,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
       val safeStart = minOf(startTimeMillis, dueTimeMillis)
       val safeEnd = maxOf(startTimeMillis, dueTimeMillis)
       val entity =
-        (existingTask ?: StudyTaskEntity(title = trimmedTitle, startTimeMillis = safeStart, dueTimeMillis = safeEnd))
+        (existingTask
+            ?: StudyTaskEntity(
+              title = trimmedTitle,
+              startTimeMillis = safeStart,
+              dueTimeMillis = safeEnd,
+            ))
           .copy(
             title = trimmedTitle,
             courseName = courseName.trim(),
@@ -131,7 +305,17 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
             syncEnabled = syncEnabled,
           )
       repository.saveTask(entity)
-      _snackbarMessage.value = if (existingTask == null) "已新增學習排程「$trimmedTitle」" else "已更新排程「$trimmedTitle」"
+      refreshCalendarViewData()
+      _snackbarMessage.value =
+        if (existingTask == null) {
+          if (syncEnabled && repository.hasCalendarPermissions()) {
+            "已新增排程「$trimmedTitle」並放入獨立「學程規劃」日曆"
+          } else {
+            "已新增學習排程「$trimmedTitle」"
+          }
+        } else {
+          "已更新排程「$trimmedTitle」"
+        }
     }
   }
 
@@ -145,6 +329,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   fun deleteTask(task: StudyTaskEntity) {
     viewModelScope.launch {
       repository.deleteTask(task.id)
+      refreshCalendarViewData()
       _snackbarMessage.value = "已刪除「${task.title}」"
     }
   }
@@ -155,6 +340,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
       isSyncing.value = true
       val result = repository.syncWithLocalCalendar()
       isSyncing.value = false
+      refreshCalendarViewData()
       _snackbarMessage.value = result.message
     }
   }
@@ -162,4 +348,14 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   fun clearSnackbar() {
     _snackbarMessage.value = null
   }
+
+  private data class CalendarDisplayState(
+    val viewMode: ScheduleViewMode,
+    val year: Int,
+    val month: Int,
+    val selectedDateKey: String,
+    val calendars: List<DeviceCalendarInfo>,
+    val events: List<LocalCalendarEvent>,
+    val isLoading: Boolean,
+  )
 }

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.ConflictStrategy
 import com.example.data.model.SyncPreferencesState
@@ -22,6 +23,9 @@ class SyncPreferencesRepository(private val context: Context) {
   private object Keys {
     val SELECTED_CALENDAR_ID = longPreferencesKey("selected_calendar_id")
     val SELECTED_CALENDAR_NAME = stringPreferencesKey("selected_calendar_name")
+    val DEDICATED_CALENDAR_ID = longPreferencesKey("dedicated_calendar_id")
+    val USE_DEDICATED_CALENDAR = booleanPreferencesKey("use_dedicated_calendar_for_new_tasks")
+    val HIDDEN_CALENDAR_IDS = stringSetPreferencesKey("hidden_calendar_ids")
     val CONFLICT_STRATEGY = stringPreferencesKey("conflict_strategy")
     val AUTO_SYNC_ENABLED = booleanPreferencesKey("auto_sync_enabled")
     val AUTO_SYNC_INTERVAL_HOURS = intPreferencesKey("auto_sync_interval_hours")
@@ -47,6 +51,37 @@ class SyncPreferencesRepository(private val context: Context) {
       }
       prefs[Keys.SELECTED_CALENDAR_NAME] = calendarName
     }
+  }
+
+  suspend fun setDedicatedCalendarId(calendarId: Long?) {
+    context.studyPlannerDataStore.edit { prefs ->
+      if (calendarId != null) {
+        prefs[Keys.DEDICATED_CALENDAR_ID] = calendarId
+      } else {
+        prefs.remove(Keys.DEDICATED_CALENDAR_ID)
+      }
+    }
+  }
+
+  suspend fun setUseDedicatedCalendarForNewTasks(enabled: Boolean) {
+    context.studyPlannerDataStore.edit { prefs -> prefs[Keys.USE_DEDICATED_CALENDAR] = enabled }
+  }
+
+  suspend fun setCalendarVisible(calendarId: Long, visible: Boolean) {
+    context.studyPlannerDataStore.edit { prefs ->
+      val current = prefs[Keys.HIDDEN_CALENDAR_IDS]?.toMutableSet() ?: mutableSetOf()
+      val key = calendarId.toString()
+      if (visible) {
+        current.remove(key)
+      } else {
+        current.add(key)
+      }
+      prefs[Keys.HIDDEN_CALENDAR_IDS] = current
+    }
+  }
+
+  suspend fun showAllCalendars() {
+    context.studyPlannerDataStore.edit { prefs -> prefs[Keys.HIDDEN_CALENDAR_IDS] = emptySet() }
   }
 
   suspend fun setConflictStrategy(strategy: ConflictStrategy) {
@@ -86,6 +121,9 @@ class SyncPreferencesRepository(private val context: Context) {
     return SyncPreferencesState(
       selectedCalendarId = this[Keys.SELECTED_CALENDAR_ID],
       selectedCalendarName = this[Keys.SELECTED_CALENDAR_NAME] ?: "",
+      dedicatedCalendarId = this[Keys.DEDICATED_CALENDAR_ID],
+      useDedicatedCalendarForNewTasks = this[Keys.USE_DEDICATED_CALENDAR] ?: true,
+      hiddenCalendarIds = this[Keys.HIDDEN_CALENDAR_IDS] ?: emptySet(),
       conflictStrategy = strategy,
       autoSyncEnabled = this[Keys.AUTO_SYNC_ENABLED] ?: false,
       autoSyncIntervalHours = this[Keys.AUTO_SYNC_INTERVAL_HOURS] ?: 6,

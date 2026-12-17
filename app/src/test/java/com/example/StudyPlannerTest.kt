@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.PomodoroSessionEntity
@@ -15,12 +16,14 @@ import com.example.data.local.StudyTaskEntity
 import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
+import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.repository.StudyRepository
 import com.example.domain.CsvTimetableParser
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -102,9 +105,45 @@ class StudyPlannerTest {
   }
 
   @Test
-  fun `bottom navigation switches across all four tabs`() {
+  fun `preferences default to all calendars visible and dedicated calendar enabled`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefsRepo = SyncPreferencesRepository(context)
+    val initial = prefsRepo.getSnapshot()
+    assertTrue(initial.useDedicatedCalendarForNewTasks)
+    assertTrue(initial.hiddenCalendarIds.isEmpty())
+
+    prefsRepo.setCalendarVisible(42L, false)
+    val afterHide = prefsRepo.getSnapshot()
+    assertTrue("42" in afterHide.hiddenCalendarIds)
+
+    prefsRepo.showAllCalendars()
+    val afterReset = prefsRepo.getSnapshot()
+    assertFalse("42" in afterReset.hiddenCalendarIds)
+  }
+
+  @Test
+  fun `bottom navigation switches across all tabs including calendar view and 100 percent analytics`() {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("add_task_fab").assertIsDisplayed()
+
+    // Create and complete a task to verify 100% completion rate charts don't crash on spring overshoot
+    composeTestRule.onNodeWithTag("add_task_fab").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_title_input").performTextInput("測試任務")
+    composeTestRule.onNodeWithTag("save_task_button").performClick()
+    composeTestRule.waitForIdle()
+
+    // Switch to Calendar View in Schedule tab and open Calendar Visibility Filter sheet
+    composeTestRule.onNodeWithTag("schedule_view_calendar").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("monthly_calendar_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("open_calendar_filter_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("show_all_calendars_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("show_all_calendars_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("close_calendar_filter_button").performClick()
+    composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("nav_tab_pomodoro").performClick()
     composeTestRule.waitForIdle()
@@ -121,8 +160,8 @@ class StudyPlannerTest {
     composeTestRule.waitForIdle()
     composeTestRule
       .onNodeWithTag("analytics_lazy_column")
-      .performScrollToNode(hasTestTag("daily_focus_chart_card"))
-    composeTestRule.onNodeWithTag("daily_focus_chart_card").assertIsDisplayed()
+      .performScrollToNode(hasTestTag("category_completion_chart_card"))
+    composeTestRule.onNodeWithTag("category_completion_chart_card").assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("nav_tab_sync").performClick()
     composeTestRule.waitForIdle()

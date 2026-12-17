@@ -203,7 +203,7 @@ fun DailyFocusBarChartCard(
 
           stats.forEachIndexed { idx, stat ->
             val ratio = (stat.minutes.toFloat() / maxMinutes.toFloat()).coerceIn(0f, 1f)
-            val animatedHeight = chartHeight * ratio * revealProgress
+            val animatedHeight = (chartHeight * ratio * revealProgress).coerceIn(0f, chartHeight)
             val left = idx * slotWidth + (slotWidth - barWidth) / 2f
             val top = chartBottom - animatedHeight
             val isSelected = selectedIndex == idx
@@ -331,15 +331,17 @@ fun CategoryDonutChartCard(
                 val isHighlighted = highlightedCategory == stat.category
                 val strokePx = if (isHighlighted) 24.dp.toPx() else 18.dp.toPx()
                 val inset = strokePx / 2f
-                drawArc(
-                  color = StudySemanticColors.categoryColor(stat.category),
-                  startAngle = currentAngle,
-                  sweepAngle = sliceSweep.coerceAtLeast(1f),
-                  useCenter = false,
-                  topLeft = Offset(inset, inset),
-                  size = Size(size.width - strokePx, size.height - strokePx),
-                  style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                )
+                if (size.width > strokePx && size.height > strokePx) {
+                  drawArc(
+                    color = StudySemanticColors.categoryColor(stat.category),
+                    startAngle = currentAngle,
+                    sweepAngle = sliceSweep.coerceAtLeast(1f),
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                  )
+                }
                 currentAngle += sliceSweep + gapDegrees
               }
             }
@@ -373,14 +375,15 @@ fun CategoryDonutChartCard(
                   animationSpec = ExpressiveMotion.spatialSpring(),
                   label = "legend_corner_${stat.category.name}",
                 )
+              val safeCorner = corner.coerceAtLeast(0.dp)
               Surface(
                 modifier =
-                  Modifier.clip(RoundedCornerShape(corner))
+                  Modifier.clip(RoundedCornerShape(safeCorner))
                     .clickable {
                       highlightedCategory =
                         if (highlightedCategory == stat.category) null else stat.category
                     },
-                shape = RoundedCornerShape(corner),
+                shape = RoundedCornerShape(safeCorner),
                 color =
                   if (isSelected) catColor.copy(alpha = 0.2f)
                   else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -466,9 +469,11 @@ fun CategoryCompletionChartCard(
                   .clip(CircleShape)
                   .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
             ) {
+              val safeFraction =
+                animatedRatio.coerceIn(if (stat.completedCount > 0) 0.04f else 0f, 1f)
               Box(
                 modifier =
-                  Modifier.fillMaxWidth(animatedRatio.coerceAtLeast(if (stat.completedCount > 0) 0.04f else 0f))
+                  Modifier.fillMaxWidth(safeFraction)
                     .height(12.dp)
                     .clip(CircleShape)
                     .background(barColor)
@@ -582,7 +587,7 @@ fun WeeklyCourseLoadChartCard(
                 Box(
                   modifier =
                     Modifier.fillMaxWidth()
-                      .height((96f * ratio * revealProgress).dp)
+                      .height((96f * ratio * revealProgress).coerceIn(0f, 96f).dp)
                       .clip(RoundedCornerShape(12.dp))
                       .background(barColor)
                 )

@@ -196,29 +196,31 @@ fun PomodoroScreen(
         ) {
           Canvas(modifier = Modifier.fillMaxSize()) {
             val strokePx = 16.dp.toPx()
-            val inset = strokePx / 2f
-            val arcSize = Size(size.width - strokePx, size.height - strokePx)
-            val topLeft = Offset(inset, inset)
+            if (size.width > strokePx && size.height > strokePx) {
+              val inset = strokePx / 2f
+              val arcSize = Size(size.width - strokePx, size.height - strokePx)
+              val topLeft = Offset(inset, inset)
 
-            drawArc(
-              color = trackColor,
-              startAngle = 0f,
-              sweepAngle = 360f,
-              useCenter = false,
-              topLeft = topLeft,
-              size = arcSize,
-              style = Stroke(width = strokePx, cap = StrokeCap.Round),
-            )
+              drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+              )
 
-            drawArc(
-              color = ringColor,
-              startAngle = -90f,
-              sweepAngle = 360f * animatedProgress,
-              useCenter = false,
-              topLeft = topLeft,
-              size = arcSize,
-              style = Stroke(width = strokePx, cap = StrokeCap.Round),
-            )
+              drawArc(
+                color = ringColor,
+                startAngle = -90f,
+                sweepAngle = (360f * animatedProgress).coerceIn(0f, 360f),
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+              )
+            }
           }
 
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -265,7 +267,7 @@ fun PomodoroScreen(
             )
           Button(
             onClick = { viewModel.startOrPause() },
-            shape = RoundedCornerShape(startCorner),
+            shape = RoundedCornerShape(startCorner.coerceAtLeast(0.dp)),
             colors = ButtonDefaults.buttonColors(containerColor = ringColor),
             contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
             modifier = Modifier.testTag("pomodoro_start_pause_button"),

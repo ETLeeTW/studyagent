@@ -33,10 +33,6 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
   private val isSyncing = MutableStateFlow(false)
   private val lastSyncResult = MutableStateFlow<SyncResult?>(null)
 
-  init {
-    refreshCalendars()
-  }
-
   val uiState: StateFlow<SyncUiState> =
     combine(
         hasPermissions,
@@ -69,6 +65,10 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = SyncUiState(),
       )
 
+  init {
+    refreshCalendars()
+  }
+
   fun refreshCalendars() {
     val granted = repository.hasCalendarPermissions()
     hasPermissions.value = granted
@@ -78,20 +78,26 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
     }
     viewModelScope.launch {
       isLoadingCalendars.value = true
+      repository.ensureDedicatedCalendar()
       val loaded = repository.loadWritableCalendars()
       calendars.value = loaded
       isLoadingCalendars.value = false
 
-      // Auto-select the primary/first calendar if none is selected yet
+      // Auto-select the dedicated app calendar (or first writable) if none is selected yet
       val currentSelected = uiState.value.preferences.selectedCalendarId
       if (currentSelected == null && loaded.isNotEmpty()) {
-        repository.selectCalendar(loaded.first())
+        val preferred = loaded.firstOrNull { it.isDedicatedAppCalendar } ?: loaded.first()
+        repository.selectCalendar(preferred)
       }
     }
   }
 
   fun selectCalendar(calendar: DeviceCalendarInfo) {
     viewModelScope.launch { repository.selectCalendar(calendar) }
+  }
+
+  fun setUseDedicatedCalendarForNewTasks(enabled: Boolean) {
+    viewModelScope.launch { repository.setUseDedicatedCalendarForNewTasks(enabled) }
   }
 
   fun setConflictStrategy(strategy: ConflictStrategy) {

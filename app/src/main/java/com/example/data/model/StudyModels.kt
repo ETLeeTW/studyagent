@@ -54,6 +54,8 @@ data class DeviceCalendarInfo(
   val accountName: String,
   val accountType: String,
   val color: Int,
+  val isWritable: Boolean = true,
+  val isDedicatedAppCalendar: Boolean = false,
 )
 
 data class LocalCalendarEvent(
@@ -65,6 +67,9 @@ data class LocalCalendarEvent(
   val startTimeMillis: Long,
   val endTimeMillis: Long,
   val dirty: Boolean,
+  val allDay: Boolean = false,
+  val calendarDisplayName: String = "",
+  val calendarColor: Int = 0,
 ) {
   fun contentHash(): String {
     return listOf(
@@ -94,6 +99,9 @@ data class SyncResult(
 data class SyncPreferencesState(
   val selectedCalendarId: Long? = null,
   val selectedCalendarName: String = "",
+  val dedicatedCalendarId: Long? = null,
+  val useDedicatedCalendarForNewTasks: Boolean = true,
+  val hiddenCalendarIds: Set<String> = emptySet(),
   val conflictStrategy: ConflictStrategy = ConflictStrategy.LATEST_WINS,
   val autoSyncEnabled: Boolean = false,
   val autoSyncIntervalHours: Int = 6,

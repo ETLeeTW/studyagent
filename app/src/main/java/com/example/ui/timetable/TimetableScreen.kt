@@ -422,6 +422,7 @@ private fun WeeklyGridOverview(
             .clip(MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surface)
             .clickable { onSelectDay(day) }
+            .verticalScroll(rememberScrollState())
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
