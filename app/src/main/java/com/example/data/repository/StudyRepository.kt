@@ -37,6 +37,10 @@ class StudyRepository(
   val activeTasks: Flow<List<StudyTaskEntity>> = taskDao.observeActiveTasks()
   val unfinishedTasks: Flow<List<StudyTaskEntity>> = taskDao.observeUnfinishedTasks()
   val allCourses: Flow<List<CourseScheduleEntity>> = courseDao.observeAllCourses()
+  val allSemesters: Flow<List<String>> = courseDao.observeAllSemesters()
+
+  fun observeCoursesBySemester(semester: String): Flow<List<CourseScheduleEntity>> =
+    courseDao.observeCoursesBySemester(semester)
   val allFocusSessions: Flow<List<PomodoroSessionEntity>> = pomodoroDao.observeAllFocusSessions()
   val syncPreferences: Flow<SyncPreferencesState> = preferencesRepository.preferencesFlow
 
@@ -129,6 +133,8 @@ class StudyRepository(
     }
   }
 
+  suspend fun getAllCourses(): List<CourseScheduleEntity> = courseDao.getAllCourses()
+
   suspend fun importCourses(courses: List<CourseScheduleEntity>, overwrite: Boolean) {
     if (overwrite) {
       courseDao.replaceAll(courses)
@@ -154,6 +160,8 @@ class StudyRepository(
     taskTitleSnapshot: String?,
     mode: PomodoroMode,
     durationMinutes: Int,
+    actualElapsedSeconds: Int,
+    deviationSeconds: Int,
   ) {
     pomodoroDao.insert(
       PomodoroSessionEntity(
@@ -161,6 +169,8 @@ class StudyRepository(
         taskTitleSnapshot = taskTitleSnapshot,
         mode = mode,
         durationMinutes = durationMinutes,
+        actualElapsedSeconds = actualElapsedSeconds,
+        deviationSeconds = deviationSeconds,
         completedAtMillis = System.currentTimeMillis(),
         dateKey = todayDateKey(),
       )

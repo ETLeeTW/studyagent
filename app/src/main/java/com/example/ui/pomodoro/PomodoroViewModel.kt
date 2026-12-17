@@ -32,7 +32,9 @@ data class PomodoroUiState(
   val longBreakMinutes: Int = 15,
   val totalSeconds: Int = 25 * 60,
   val remainingSeconds: Int = 25 * 60,
+  val elapsedSeconds: Int = 0,
   val isRunning: Boolean = false,
+  val isOvertime: Boolean = false,
   val boundTask: StudyTaskEntity? = null,
   val unfinishedTasks: List<StudyTaskEntity> = emptyList(),
   val todayFocusCount: Int = 0,
@@ -51,7 +53,9 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
   private val focusMinutes = MutableStateFlow(25)
   private val totalSeconds = MutableStateFlow(25 * 60)
   private val remainingSeconds = MutableStateFlow(25 * 60)
+  private val elapsedSeconds = MutableStateFlow(0)
   private val isRunning = MutableStateFlow(false)
+  private val isOvertime = MutableStateFlow(false)
   private val boundTaskId = MutableStateFlow<Long?>(null)
   private val lastCompletedMessage = MutableStateFlow<String?>(null)
 
@@ -66,50 +70,64 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
             focusMinutes.value = savedFocus
             totalSeconds.value = savedFocus * 60
             remainingSeconds.value = savedFocus * 60
+            elapsedSeconds.value = 0
+            isOvertime.value = false
           }
         }
       }
     }
   }
 
-  private val timerFlow =
-    combine(mode, focusMinutes, totalSeconds, remainingSeconds, isRunning) {
-      m,
-      fMins,
-      total,
-      rem,
-      running ->
-      TimerInternalState(m, fMins, total, rem, running)
-    }
-
   val uiState: StateFlow<PomodoroUiState> =
     combine(
-        timerFlow,
-        boundTaskId,
-        repository.unfinishedTasks,
-        repository.observeTodayFocusSessions(StudyRepository.todayDateKey()),
-        lastCompletedMessage,
-      ) { timer, taskId, unfinished, sessions, completedMsg ->
-        val matchedTask = unfinished.firstOrNull { it.id == taskId }
-        PomodoroUiState(
-          mode = timer.mode,
-          focusDurationMinutes = timer.focusMinutes,
-          totalSeconds = timer.totalSeconds,
-          remainingSeconds = timer.remainingSeconds,
-          isRunning = timer.isRunning,
-          boundTask = matchedTask,
-          unfinishedTasks = unfinished,
-          todayFocusCount = sessions.size,
-          todayFocusMinutes = sessions.sumOf { it.durationMinutes },
-          todaySessions = sessions,
-          lastCompletedMessage = completedMsg,
-        )
-      }
-      .stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = PomodoroUiState(),
+      mode,
+      focusMinutes,
+      totalSeconds,
+      remainingSeconds,
+      elapsedSeconds,
+      isRunning,
+      isOvertime,
+      boundTaskId,
+      repository.unfinishedTasks,
+      repository.observeTodayFocusSessions(StudyRepository.todayDateKey()),
+      lastCompletedMessage,
+    ) { values ->
+      val m = values[0] as PomodoroMode
+      val fMins = values[1] as Int
+      val total = values[2] as Int
+      val rem = values[3] as Int
+      val elapsed = values[4] as Int
+      val running = values[5] as Boolean
+      val over = values[6] as Boolean
+      val taskId = values[7] as Long?
+      @Suppress("UNCHECKED_CAST")
+      val unfinished = values[8] as List<StudyTaskEntity>
+      @Suppress("UNCHECKED_CAST")
+      val sessions = values[9] as List<PomodoroSessionEntity>
+      val completedMsg = values[10] as String?
+
+      val matchedTask = unfinished.firstOrNull { it.id == taskId }
+      PomodoroUiState(
+        mode = m,
+        focusDurationMinutes = fMins,
+        totalSeconds = total,
+        remainingSeconds = rem,
+        elapsedSeconds = elapsed,
+        isRunning = running,
+        isOvertime = over,
+        boundTask = matchedTask,
+        unfinishedTasks = unfinished,
+        todayFocusCount = sessions.size,
+        todayFocusMinutes = sessions.sumOf { it.durationMinutes },
+        todaySessions = sessions,
+        lastCompletedMessage = completedMsg,
       )
+    }
+    .stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5000),
+      initialValue = PomodoroUiState(),
+    )
 
   fun selectMode(newMode: PomodoroMode) {
     pauseTimer()
@@ -122,6 +140,8 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
       }
     totalSeconds.value = minutes * 60
     remainingSeconds.value = minutes * 60
+    elapsedSeconds.value = 0
+    isOvertime.value = false
     lastCompletedMessage.value = null
   }
 
@@ -132,6 +152,8 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
       pauseTimer()
       totalSeconds.value = minutes * 60
       remainingSeconds.value = minutes * 60
+      elapsedSeconds.value = 0
+      isOvertime.value = false
     }
   }
 
@@ -157,12 +179,15 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
   fun resetTimer() {
     pauseTimer()
     remainingSeconds.value = totalSeconds.value
+    elapsedSeconds.value = 0
+    isOvertime.value = false
     lastCompletedMessage.value = null
   }
 
   fun finishCurrentSessionNow() {
+    val elapsed = elapsedSeconds.value
     pauseTimer()
-    onTimerFinished()
+    onTimerFinished(manualElapsedSeconds = elapsed.coerceAtLeast(1))
   }
 
   fun completeBoundTask() {
@@ -179,28 +204,32 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
   }
 
   private fun startTimer() {
-    if (remainingSeconds.value <= 0) {
+    if (remainingSeconds.value <= 0 && !isOvertime.value) {
       remainingSeconds.value = totalSeconds.value
+      elapsedSeconds.value = 0
     }
     lastCompletedMessage.value = null
     isRunning.value = true
     timerJob?.cancel()
 
     val startElapsed = SystemClock.elapsedRealtime()
-    val startRemaining = remainingSeconds.value
+    val initialElapsed = elapsedSeconds.value
+    val targetTotal = totalSeconds.value
 
     timerJob =
       viewModelScope.launch {
         while (isRunning.value) {
-          val elapsedSec = ((SystemClock.elapsedRealtime() - startElapsed) / 1000L).toInt()
-          val nextRemaining = (startRemaining - elapsedSec).coerceAtLeast(0)
-          remainingSeconds.value = nextRemaining
-          if (nextRemaining <= 0) {
-            isRunning.value = false
-            onTimerFinished()
-            break
+          val tickElapsed = initialElapsed + ((SystemClock.elapsedRealtime() - startElapsed) / 1000L).toInt()
+          elapsedSeconds.value = tickElapsed
+          val rem = targetTotal - tickElapsed
+          remainingSeconds.value = rem
+
+          if (rem <= 0 && !isOvertime.value) {
+            isOvertime.value = true
+            triggerCompletionVibration()
           }
-          delay(250L)
+
+          delay(200L)
         }
       }
   }
@@ -211,10 +240,13 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     timerJob = null
   }
 
-  private fun onTimerFinished() {
+  private fun onTimerFinished(manualElapsedSeconds: Int? = null) {
     triggerCompletionVibration()
     val finishedMode = mode.value
-    val durationMins = (totalSeconds.value / 60).coerceAtLeast(1)
+    val targetSec = totalSeconds.value
+    val actualSec = manualElapsedSeconds ?: elapsedSeconds.value
+    val deviationSec = actualSec - targetSec
+    val actualMins = kotlin.math.max(1, (actualSec + 30) / 60)
     val currentBoundTask = uiState.value.boundTask
 
     viewModelScope.launch {
@@ -223,7 +255,9 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         taskTitleSnapshot =
           if (finishedMode == PomodoroMode.FOCUS) currentBoundTask?.title else null,
         mode = finishedMode,
-        durationMinutes = durationMins,
+        durationMinutes = actualMins,
+        actualElapsedSeconds = actualSec,
+        deviationSeconds = deviationSec,
       )
     }
 
@@ -234,8 +268,14 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         } else {
           PomodoroMode.SHORT_BREAK
         }
+      val devText =
+        when {
+          deviationSec > 0 -> "（超時 ${deviationSec / 60} 分 ${deviationSec % 60} 秒）"
+          deviationSec < 0 -> "（提前 ${(-deviationSec) / 60} 分 ${(-deviationSec) % 60} 秒完成）"
+          else -> "（準時完成）"
+        }
       lastCompletedMessage.value =
-        "完成 $durationMins 分鐘專注！已累計今日專注紀錄，建議切換至${nextBreak.label}。"
+        "完成 ${actualMins} 分鐘專注$devText！已記錄實際專注時長與偏差，建議切換至${nextBreak.label}。"
       selectModeAfterCompletion(nextBreak)
     } else {
       lastCompletedMessage.value = "${finishedMode.label}結束，準備好開始下一輪專注吧！"
@@ -253,6 +293,8 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
       }
     totalSeconds.value = mins * 60
     remainingSeconds.value = mins * 60
+    elapsedSeconds.value = 0
+    isOvertime.value = false
   }
 
   private fun triggerCompletionVibration() {
@@ -269,20 +311,12 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
         }
       if (vibrator?.hasVibrator() == true) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-          vibrator.vibrate(VibrationEffect.createOneShot(250L, VibrationEffect.DEFAULT_AMPLITUDE))
+          vibrator.vibrate(VibrationEffect.createOneShot(300L, VibrationEffect.DEFAULT_AMPLITUDE))
         } else {
           @Suppress("DEPRECATION")
-          vibrator.vibrate(250L)
+          vibrator.vibrate(300L)
         }
       }
     }
   }
-
-  private data class TimerInternalState(
-    val mode: PomodoroMode,
-    val focusMinutes: Int,
-    val totalSeconds: Int,
-    val remainingSeconds: Int,
-    val isRunning: Boolean,
-  )
 }

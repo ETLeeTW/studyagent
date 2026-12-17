@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarViewWeek
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.LocationOn
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.CourseScheduleEntity
 import com.example.domain.CsvTimetableParser
+import com.example.ui.components.ExpressiveDropdownField
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
@@ -87,6 +89,7 @@ fun TimetableScreen(
 
   var showCsvImportSheet by remember { mutableStateOf(false) }
   var showAddCourseSheet by remember { mutableStateOf(false) }
+  var showSemesterManagerSheet by remember { mutableStateOf(false) }
 
   val csvPickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -115,13 +118,22 @@ fun TimetableScreen(
               fontWeight = FontWeight.Bold,
             )
             Text(
-              text = "共 ${uiState.courses.size} 堂課",
+              text = "學期：${uiState.selectedSemester}（共 ${uiState.courses.size} 堂課）",
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
         },
         actions = {
+          IconButton(
+            onClick = { showSemesterManagerSheet = true },
+            modifier = Modifier.testTag("open_semester_manager_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.DateRange,
+              contentDescription = "管理學期切換",
+            )
+          }
           IconButton(
             onClick = {
               val nextMode =
@@ -168,6 +180,14 @@ fun TimetableScreen(
     Column(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
     ) {
+      // Semester selector chip row
+      SemesterSelectorRow(
+        allSemesters = uiState.allSemesters,
+        selectedSemester = uiState.selectedSemester,
+        onSelectSemester = viewModel::selectSemester,
+        onManageSemesters = { showSemesterManagerSheet = true },
+      )
+
       if (uiState.displayMode == TimetableDisplayMode.DAILY) {
         DaySelectorRow(
           selectedDay = uiState.selectedDayOfWeek,
@@ -178,6 +198,7 @@ fun TimetableScreen(
 
       if (uiState.courses.isEmpty()) {
         EmptyTimetableCard(
+          selectedSemester = uiState.selectedSemester,
           onOpenCsvImport = { showCsvImportSheet = true },
           onLoadSampleDirectly = {
             viewModel.loadSampleCsv()
@@ -196,7 +217,7 @@ fun TimetableScreen(
             contentAlignment = Alignment.Center,
           ) {
             Text(
-              text = "${StudyFormatters.dayOfWeekLabel(uiState.selectedDayOfWeek)}沒有安排課程",
+              text = "${uiState.selectedSemester} 於 ${StudyFormatters.dayOfWeekLabel(uiState.selectedDayOfWeek)}沒有安排課程",
               style = MaterialTheme.typography.titleMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -228,8 +249,19 @@ fun TimetableScreen(
     }
   }
 
+  if (showSemesterManagerSheet) {
+    SemesterManagerBottomSheet(
+      allSemesters = uiState.allSemesters,
+      selectedSemester = uiState.selectedSemester,
+      onSelectSemester = viewModel::selectSemester,
+      onClearCurrentSemesterCourses = viewModel::clearAllCoursesForCurrentSemester,
+      onDismiss = { showSemesterManagerSheet = false },
+    )
+  }
+
   if (showCsvImportSheet) {
     CsvImportBottomSheet(
+      selectedSemester = uiState.selectedSemester,
       csvInput = uiState.csvInput,
       parsePreview = uiState.parsePreview,
       overwriteExisting = uiState.overwriteExisting,
@@ -252,6 +284,7 @@ fun TimetableScreen(
 
   if (showAddCourseSheet) {
     AddCourseBottomSheet(
+      selectedSemester = uiState.selectedSemester,
       initialDay = uiState.selectedDayOfWeek,
       onDismiss = { showAddCourseSheet = false },
       onSave = { name, day, startMin, endMin, room, teacher ->
@@ -259,6 +292,182 @@ fun TimetableScreen(
         showAddCourseSheet = false
       },
     )
+  }
+}
+
+@Composable
+private fun SemesterSelectorRow(
+  allSemesters: List<String>,
+  selectedSemester: String,
+  onSelectSemester: (String) -> Unit,
+  onManageSemesters: () -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .horizontalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp, vertical = 6.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = "學期：",
+      style = MaterialTheme.typography.labelLarge,
+      fontWeight = FontWeight.Bold,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    allSemesters.forEach { semester ->
+      FilterChip(
+        selected = semester == selectedSemester,
+        onClick = { onSelectSemester(semester) },
+        label = { Text(semester) },
+        modifier = Modifier.testTag("semester_chip_$semester"),
+      )
+    }
+    TextButton(
+      onClick = onManageSemesters,
+      modifier = Modifier.testTag("manage_semesters_button"),
+    ) {
+      Text("管理學期+")
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SemesterManagerBottomSheet(
+  allSemesters: List<String>,
+  selectedSemester: String,
+  onSelectSemester: (String) -> Unit,
+  onClearCurrentSemesterCourses: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var newSemesterInput by remember { mutableStateOf("") }
+  var showClearConfirm by remember { mutableStateOf(false) }
+
+  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 20.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Text(
+        text = "學期課表管理",
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+      )
+      Text(
+        text = "新增或切換不同的學期（例如 114-1, 114-2, 115-1），並可管理各學期專屬的課表資料。",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        OutlinedTextField(
+          value = newSemesterInput,
+          onValueChange = { newSemesterInput = it },
+          label = { Text("新增學期代碼（例如 115-1）") },
+          singleLine = true,
+          modifier = Modifier.weight(1f).testTag("new_semester_input"),
+        )
+        Button(
+          onClick = {
+            val trimmed = newSemesterInput.trim()
+            if (trimmed.isNotBlank()) {
+              onSelectSemester(trimmed)
+              newSemesterInput = ""
+            }
+          },
+          enabled = newSemesterInput.isNotBlank(),
+          modifier = Modifier.testTag("create_semester_button"),
+        ) {
+          Text("切換並新增")
+        }
+      }
+
+      Text(
+        text = "現有學期列表（點擊切換）：",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        allSemesters.forEach { sem ->
+          FilterChip(
+            selected = sem == selectedSemester,
+            onClick = { onSelectSemester(sem) },
+            label = { Text(sem) },
+          )
+        }
+      }
+
+      Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+      ) {
+        Column(
+          modifier = Modifier.padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+            text = "危險操作區",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.error,
+          )
+          Text(
+            text = "目前選定學期：[$selectedSemester]。若需清除此學期的所有課表資料，可點擊下方按鈕。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+          )
+          if (!showClearConfirm) {
+            OutlinedButton(
+              onClick = { showClearConfirm = true },
+              modifier = Modifier.testTag("clear_semester_button"),
+            ) {
+              Text("清空 [$selectedSemester] 所有課表", color = MaterialTheme.colorScheme.error)
+            }
+          } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Button(
+                onClick = {
+                  onClearCurrentSemesterCourses()
+                  showClearConfirm = false
+                },
+                colors =
+                  androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error
+                  ),
+                modifier = Modifier.testTag("confirm_clear_semester_button"),
+              ) {
+                Text("確定清空")
+              }
+              OutlinedButton(onClick = { showClearConfirm = false }) {
+                Text("取消")
+              }
+            }
+          }
+        }
+      }
+
+      OutlinedButton(
+        onClick = onDismiss,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+      ) {
+        Text("完成")
+      }
+    }
   }
 }
 
@@ -347,12 +556,28 @@ private fun CourseCard(
       )
       Spacer(modifier = Modifier.width(12.dp))
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          text =
-            "${StudyFormatters.formatMinuteOfDay(course.startMinuteOfDay)} - ${StudyFormatters.formatMinuteOfDay(course.endMinuteOfDay)}",
-          style = MonoBadgeTextStyle,
-          color = accentColor,
-        )
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text =
+              "${StudyFormatters.formatMinuteOfDay(course.startMinuteOfDay)} - ${StudyFormatters.formatMinuteOfDay(course.endMinuteOfDay)}",
+            style = MonoBadgeTextStyle,
+            color = accentColor,
+          )
+          Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+          ) {
+            Text(
+              text = course.semester,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+          }
+        }
         Text(
           text = course.courseName,
           style = MaterialTheme.typography.titleMedium,
@@ -489,6 +714,7 @@ private fun WeeklyGridOverview(
 
 @Composable
 private fun EmptyTimetableCard(
+  selectedSemester: String,
   onOpenCsvImport: () -> Unit,
   onLoadSampleDirectly: () -> Unit,
   modifier: Modifier = Modifier,
@@ -503,7 +729,7 @@ private fun EmptyTimetableCard(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = "匯入您的學期課表",
+        text = "匯入 [$selectedSemester] 學期課表",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )
@@ -536,6 +762,7 @@ private fun EmptyTimetableCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CsvImportBottomSheet(
+  selectedSemester: String,
   csvInput: String,
   parsePreview: com.example.domain.CsvParseResult?,
   overwriteExisting: Boolean,
@@ -556,7 +783,7 @@ private fun CsvImportBottomSheet(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = "匯入 CSV 課表",
+        text = "匯入 [$selectedSemester] 課表",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )
@@ -638,9 +865,9 @@ private fun CsvImportBottomSheet(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Column(modifier = Modifier.weight(1f)) {
-          Text("覆蓋現有課表", style = MaterialTheme.typography.titleMedium)
+          Text("覆蓋 [$selectedSemester] 現有課表", style = MaterialTheme.typography.titleMedium)
           Text(
-            if (overwriteExisting) "將清除現有課表並替換為匯入內容" else "將匯入課程附加至現有課表",
+            if (overwriteExisting) "將清除此學期現有課表並替換為匯入內容" else "將匯入課程附加至此學期現有課表",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -674,6 +901,7 @@ private fun CsvImportBottomSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddCourseBottomSheet(
+  selectedSemester: String,
   initialDay: Int,
   onDismiss: () -> Unit,
   onSave: (
@@ -706,7 +934,7 @@ private fun AddCourseBottomSheet(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = "新增單堂課程",
+        text = "新增 [$selectedSemester] 單堂課程",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )

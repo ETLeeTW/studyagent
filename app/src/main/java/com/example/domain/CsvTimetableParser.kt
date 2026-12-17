@@ -21,7 +21,7 @@ object CsvTimetableParser {
 行動裝置開發,週四,14:10,17:00,資電館 401,李宗翰
 專題研討與簡報,週五,09:10,11:00,管理大樓 201,黃淑芬"""
 
-  fun parse(rawContent: String): CsvParseResult {
+  fun parse(rawContent: String, semester: String = "114-2"): CsvParseResult {
     val cleaned = rawContent.removePrefix("\uFEFF").trim()
     if (cleaned.isEmpty()) {
       return CsvParseResult(emptyList(), listOf("請輸入或選擇非空的 CSV 課表內容"), false)
@@ -85,6 +85,7 @@ object CsvTimetableParser {
       parsedCourses.add(
         CourseScheduleEntity(
           courseName = courseName,
+          semester = semester,
           dayOfWeek = dayOfWeek,
           startMinuteOfDay = startMinute,
           endMinuteOfDay = endMinute,

@@ -57,6 +57,16 @@ interface CourseScheduleDao {
   fun observeAllCourses(): Flow<List<CourseScheduleEntity>>
 
   @Query(
+    "SELECT DISTINCT semester FROM course_schedules ORDER BY semester DESC"
+  )
+  fun observeAllSemesters(): Flow<List<String>>
+
+  @Query(
+    "SELECT * FROM course_schedules WHERE semester = :semester ORDER BY dayOfWeek ASC, startMinuteOfDay ASC, courseName ASC"
+  )
+  fun observeCoursesBySemester(semester: String): Flow<List<CourseScheduleEntity>>
+
+  @Query(
     "SELECT * FROM course_schedules ORDER BY dayOfWeek ASC, startMinuteOfDay ASC, courseName ASC"
   )
   suspend fun getAllCourses(): List<CourseScheduleEntity>

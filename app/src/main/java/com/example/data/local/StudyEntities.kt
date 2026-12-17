@@ -48,6 +48,7 @@ data class StudyTaskEntity(
 data class CourseScheduleEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
   val courseName: String,
+  val semester: String = "114-2", // e.g. "114-2", "115-1"
   val dayOfWeek: Int, // 1 = Monday .. 7 = Sunday
   val startMinuteOfDay: Int,
   val endMinuteOfDay: Int,
@@ -65,6 +66,8 @@ data class PomodoroSessionEntity(
   val taskTitleSnapshot: String? = null,
   val mode: PomodoroMode,
   val durationMinutes: Int,
+  val actualElapsedSeconds: Int = 0,
+  val deviationSeconds: Int = 0, // positive = overdue / overtime, negative = finished early
   val completedAtMillis: Long = System.currentTimeMillis(),
   val dateKey: String,
 )
