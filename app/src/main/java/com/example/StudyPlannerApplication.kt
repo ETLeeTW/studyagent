@@ -1,0 +1,36 @@
+package com.example
+
+import android.app.Application
+import com.example.data.calendar.CalendarProviderDataSource
+import com.example.data.calendar.CalendarSyncManager
+import com.example.data.local.StudyDatabase
+import com.example.data.preferences.SyncPreferencesRepository
+import com.example.data.repository.StudyRepository
+
+class StudyPlannerApplication : Application() {
+  val database: StudyDatabase by lazy { StudyDatabase.getInstance(this) }
+  val preferencesRepository: SyncPreferencesRepository by lazy {
+    SyncPreferencesRepository(this)
+  }
+  val calendarDataSource: CalendarProviderDataSource by lazy {
+    CalendarProviderDataSource(this)
+  }
+  val calendarSyncManager: CalendarSyncManager by lazy {
+    CalendarSyncManager(
+      taskDao = database.studyTaskDao(),
+      calendarDataSource = calendarDataSource,
+      preferencesRepository = preferencesRepository,
+    )
+  }
+  val repository: StudyRepository by lazy {
+    StudyRepository(
+      appContext = this,
+      taskDao = database.studyTaskDao(),
+      courseDao = database.courseScheduleDao(),
+      pomodoroDao = database.pomodoroSessionDao(),
+      preferencesRepository = preferencesRepository,
+      calendarDataSource = calendarDataSource,
+      syncManager = calendarSyncManager,
+    )
+  }
+}

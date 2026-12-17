@@ -1,0 +1,226 @@
+package com.example.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EventNote
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.ViewWeek
+import androidx.compose.material.icons.outlined.EventNote
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.ViewWeek
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.ui.pomodoro.PomodoroScreen
+import com.example.ui.pomodoro.PomodoroViewModel
+import com.example.ui.schedule.ScheduleScreen
+import com.example.ui.schedule.ScheduleViewModel
+import com.example.ui.sync.SyncScreen
+import com.example.ui.sync.SyncViewModel
+import com.example.ui.timetable.TimetableScreen
+import com.example.ui.timetable.TimetableViewModel
+
+const val ROUTE_SCHEDULE = "schedule"
+const val ROUTE_POMODORO = "pomodoro"
+const val ROUTE_TIMETABLE = "timetable"
+const val ROUTE_SYNC = "sync"
+
+private data class NavTab(
+  val route: String,
+  val label: String,
+  val selectedIcon: ImageVector,
+  val unselectedIcon: ImageVector,
+  val testTag: String,
+)
+
+private val NAV_TABS =
+  listOf(
+    NavTab(
+      route = ROUTE_SCHEDULE,
+      label = "時程",
+      selectedIcon = Icons.Filled.EventNote,
+      unselectedIcon = Icons.Outlined.EventNote,
+      testTag = "nav_tab_schedule",
+    ),
+    NavTab(
+      route = ROUTE_POMODORO,
+      label = "番茄鐘",
+      selectedIcon = Icons.Filled.Timer,
+      unselectedIcon = Icons.Outlined.Timer,
+      testTag = "nav_tab_pomodoro",
+    ),
+    NavTab(
+      route = ROUTE_TIMETABLE,
+      label = "課表",
+      selectedIcon = Icons.Filled.ViewWeek,
+      unselectedIcon = Icons.Outlined.ViewWeek,
+      testTag = "nav_tab_timetable",
+    ),
+    NavTab(
+      route = ROUTE_SYNC,
+      label = "同步",
+      selectedIcon = Icons.Filled.Sync,
+      unselectedIcon = Icons.Outlined.Sync,
+      testTag = "nav_tab_sync",
+    ),
+  )
+
+@Composable
+fun StudyPlannerApp() {
+  val navController = rememberNavController()
+  val navBackStackEntry by navController.currentBackStackEntryAsState()
+  val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_SCHEDULE
+
+  val scheduleViewModel: ScheduleViewModel = viewModel()
+  val pomodoroViewModel: PomodoroViewModel = viewModel()
+  val timetableViewModel: TimetableViewModel = viewModel()
+  val syncViewModel: SyncViewModel = viewModel()
+
+  fun navigateToTab(route: String) {
+    navController.navigate(route) {
+      popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+      launchSingleTop = true
+      restoreState = true
+    }
+  }
+
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val useRail = maxWidth >= 600.dp
+
+    if (useRail) {
+      Row(modifier = Modifier.fillMaxSize()) {
+        NavigationRail(
+          containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+          NAV_TABS.forEach { tab ->
+            val selected = currentRoute == tab.route
+            NavigationRailItem(
+              selected = selected,
+              onClick = { navigateToTab(tab.route) },
+              icon = {
+                Icon(
+                  imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                  contentDescription = tab.label,
+                )
+              },
+              label = { Text(tab.label) },
+              modifier = Modifier.testTag(tab.testTag),
+            )
+          }
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+          StudyNavHost(
+            navController = navController,
+            scheduleViewModel = scheduleViewModel,
+            pomodoroViewModel = pomodoroViewModel,
+            timetableViewModel = timetableViewModel,
+            syncViewModel = syncViewModel,
+            onNavigateToTab = ::navigateToTab,
+            modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
+          )
+        }
+      }
+    } else {
+      Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+          NavigationBar(
+            windowInsets = WindowInsets.navigationBars,
+            containerColor = MaterialTheme.colorScheme.surface,
+          ) {
+            NAV_TABS.forEach { tab ->
+              val selected = currentRoute == tab.route
+              NavigationBarItem(
+                selected = selected,
+                onClick = { navigateToTab(tab.route) },
+                icon = {
+                  Icon(
+                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                    contentDescription = tab.label,
+                  )
+                },
+                label = { Text(tab.label) },
+                modifier = Modifier.testTag(tab.testTag),
+              )
+            }
+          }
+        },
+      ) { innerPadding ->
+        StudyNavHost(
+          navController = navController,
+          scheduleViewModel = scheduleViewModel,
+          pomodoroViewModel = pomodoroViewModel,
+          timetableViewModel = timetableViewModel,
+          syncViewModel = syncViewModel,
+          onNavigateToTab = ::navigateToTab,
+          modifier = Modifier.fillMaxSize().padding(innerPadding),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun StudyNavHost(
+  navController: androidx.navigation.NavHostController,
+  scheduleViewModel: ScheduleViewModel,
+  pomodoroViewModel: PomodoroViewModel,
+  timetableViewModel: TimetableViewModel,
+  syncViewModel: SyncViewModel,
+  onNavigateToTab: (String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  NavHost(
+    navController = navController,
+    startDestination = ROUTE_SCHEDULE,
+    modifier = modifier,
+  ) {
+    composable(ROUTE_SCHEDULE) {
+      ScheduleScreen(
+        viewModel = scheduleViewModel,
+        onStartPomodoroForTask = { taskId ->
+          pomodoroViewModel.bindTaskById(taskId)
+          onNavigateToTab(ROUTE_POMODORO)
+        },
+        onNavigateToSync = { onNavigateToTab(ROUTE_SYNC) },
+      )
+    }
+    composable(ROUTE_POMODORO) {
+      PomodoroScreen(viewModel = pomodoroViewModel)
+    }
+    composable(ROUTE_TIMETABLE) {
+      TimetableScreen(viewModel = timetableViewModel)
+    }
+    composable(ROUTE_SYNC) {
+      SyncScreen(viewModel = syncViewModel)
+    }
+  }
+}

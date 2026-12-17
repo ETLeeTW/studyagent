@@ -1,0 +1,521 @@
+package com.example.ui.pomodoro
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.PomodoroMode
+import com.example.ui.theme.MonoBadgeTextStyle
+import com.example.ui.theme.MonoTimerTextStyle
+import com.example.util.StudyFormatters
+
+private val FOCUS_DURATION_OPTIONS = listOf(15, 25, 45, 50)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PomodoroScreen(
+  viewModel: PomodoroViewModel,
+  modifier: Modifier = Modifier,
+) {
+  val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  var showTaskPickerSheet by remember { mutableStateOf(false) }
+
+  val animatedProgress by
+    animateFloatAsState(
+      targetValue = uiState.progress,
+      animationSpec = tween(durationMillis = 300),
+      label = "pomodoro_ring_progress",
+    )
+
+  val ringColor =
+    when (uiState.mode) {
+      PomodoroMode.FOCUS -> MaterialTheme.colorScheme.secondary
+      PomodoroMode.SHORT_BREAK -> MaterialTheme.colorScheme.tertiary
+      PomodoroMode.LONG_BREAK -> MaterialTheme.colorScheme.primary
+    }
+
+  Scaffold(
+    modifier = modifier.fillMaxSize(),
+    topBar = {
+      TopAppBar(
+        title = {
+          Text(
+            text = "番茄鐘專注計時",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+          )
+        },
+        colors =
+          TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background
+          ),
+      )
+    },
+  ) { innerPadding ->
+    LazyColumn(
+      modifier = Modifier.fillMaxSize().padding(innerPadding),
+      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      item {
+        AnimatedVisibility(visible = uiState.lastCompletedMessage != null) {
+          Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors =
+              CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer
+              ),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Text(
+                text = uiState.lastCompletedMessage.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.weight(1f),
+              )
+              IconButton(onClick = { viewModel.dismissCompletedMessage() }) {
+                Icon(
+                  imageVector = Icons.Default.Close,
+                  contentDescription = "關閉完成提示",
+                  tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      item {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+          PomodoroMode.entries.forEachIndexed { index, modeItem ->
+            SegmentedButton(
+              selected = uiState.mode == modeItem,
+              onClick = { viewModel.selectMode(modeItem) },
+              shape =
+                SegmentedButtonDefaults.itemShape(
+                  index = index,
+                  count = PomodoroMode.entries.size,
+                ),
+              modifier = Modifier.testTag("pomodoro_mode_${modeItem.name.lowercase()}"),
+            ) {
+              Text(modeItem.label)
+            }
+          }
+        }
+      }
+
+      if (uiState.mode == PomodoroMode.FOCUS) {
+        item {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+          ) {
+            FOCUS_DURATION_OPTIONS.forEach { mins ->
+              FilterChip(
+                selected = uiState.focusDurationMinutes == mins,
+                onClick = { viewModel.selectFocusDuration(mins) },
+                label = { Text("${mins} 分鐘") },
+                enabled = !uiState.isRunning,
+                modifier = Modifier.testTag("focus_duration_$mins"),
+              )
+            }
+          }
+        }
+      }
+
+      item {
+        val trackColor = MaterialTheme.colorScheme.surfaceVariant
+        Box(
+          modifier = Modifier.size(252.dp).padding(8.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 16.dp.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(size.width - strokePx, size.height - strokePx)
+            val topLeft = Offset(inset, inset)
+
+            drawArc(
+              color = trackColor,
+              startAngle = 0f,
+              sweepAngle = 360f,
+              useCenter = false,
+              topLeft = topLeft,
+              size = arcSize,
+              style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+
+            drawArc(
+              color = ringColor,
+              startAngle = -90f,
+              sweepAngle = 360f * animatedProgress,
+              useCenter = false,
+              topLeft = topLeft,
+              size = arcSize,
+              style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+          }
+
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+              text = uiState.mode.label,
+              style = MaterialTheme.typography.labelLarge,
+              color = ringColor,
+            )
+            Text(
+              text = StudyFormatters.formatCountdown(uiState.remainingSeconds),
+              style = MonoTimerTextStyle,
+              color = MaterialTheme.colorScheme.onBackground,
+              modifier = Modifier.testTag("pomodoro_timer_text"),
+            )
+            Text(
+              text = if (uiState.isRunning) "專注進行中" else "點擊下方開始",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          OutlinedButton(
+            onClick = { viewModel.resetTimer() },
+            modifier = Modifier.testTag("pomodoro_reset_button"),
+          ) {
+            Icon(imageVector = Icons.Default.Refresh, contentDescription = "重設計時器")
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("重設")
+          }
+
+          Button(
+            onClick = { viewModel.startOrPause() },
+            colors = ButtonDefaults.buttonColors(containerColor = ringColor),
+            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+            modifier = Modifier.testTag("pomodoro_start_pause_button"),
+          ) {
+            Icon(
+              imageVector = if (uiState.isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
+              contentDescription = null,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(if (uiState.isRunning) "暫停" else "開始")
+          }
+
+          FilledTonalButton(
+            onClick = { viewModel.finishCurrentSessionNow() },
+            modifier = Modifier.testTag("pomodoro_complete_now_button"),
+          ) {
+            Icon(imageVector = Icons.Default.SkipNext, contentDescription = "提前完成並紀錄")
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("完成")
+          }
+        }
+      }
+
+      item {
+        Card(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clickable { showTaskPickerSheet = true }
+              .testTag("bind_task_card"),
+          shape = MaterialTheme.shapes.medium,
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Default.Link,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "綁定未完成任務",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Text(
+                text = uiState.boundTask?.title ?: "自由專注（點擊選擇待辦任務）",
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              uiState.boundTask?.let { task ->
+                Text(
+                  text = "${task.category.label} · 截止 ${StudyFormatters.formatDateTime(task.dueTimeMillis)}",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.primary,
+                )
+              }
+            }
+            if (uiState.boundTask != null) {
+              TextButton(
+                onClick = { viewModel.completeBoundTask() },
+                modifier = Modifier.testTag("complete_bound_task_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.DoneAll,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("結案")
+              }
+            }
+          }
+        }
+      }
+
+      item {
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = MaterialTheme.shapes.large,
+          colors =
+            CardDefaults.cardColors(
+              containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+            ),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(
+                text = "${uiState.todayFocusCount} 次",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.testTag("today_focus_count_text"),
+              )
+              Text(
+                text = "今日專注次數",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+              )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(
+                text = StudyFormatters.formatDurationMinutes(uiState.todayFocusMinutes),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.testTag("today_focus_minutes_text"),
+              )
+              Text(
+                text = "今日專注總時長",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+              )
+            }
+          }
+        }
+      }
+
+      if (uiState.todaySessions.isNotEmpty()) {
+        item {
+          Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+              text = "今日專注紀錄",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        }
+        items(uiState.todaySessions, key = { it.id }) { session ->
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surface,
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Timer,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.secondary,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = session.taskTitleSnapshot ?: "自由專注時段",
+                  style = MaterialTheme.typography.bodyMedium,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              Text(
+                text = "${session.durationMinutes} 分 · ${StudyFormatters.formatTimeOnly(session.completedAtMillis)}",
+                style = MonoBadgeTextStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (showTaskPickerSheet) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+      onDismissRequest = { showTaskPickerSheet = false },
+      sheetState = sheetState,
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Text(
+          text = "選擇要綁定的未完成任務",
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+        )
+        Surface(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clickable {
+                viewModel.bindTask(null)
+                showTaskPickerSheet = false
+              },
+          shape = MaterialTheme.shapes.small,
+          color = MaterialTheme.colorScheme.surfaceVariant,
+        ) {
+          Text(
+            text = "自由專注（不綁定特定任務）",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(14.dp),
+          )
+        }
+
+        if (uiState.unfinishedTasks.isEmpty()) {
+          Text(
+            text = "目前沒有未完成的學習任務，您可以先於「時程」分頁新增任務。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 12.dp),
+          )
+        } else {
+          LazyColumn(
+            modifier = Modifier.fillMaxWidth().height(280.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            items(uiState.unfinishedTasks, key = { it.id }) { task ->
+              Surface(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clickable {
+                      viewModel.bindTask(task)
+                      showTaskPickerSheet = false
+                    },
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+              ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                  Text(
+                    text = "[${task.category.label}] ${task.title}",
+                    style = MaterialTheme.typography.titleMedium,
+                  )
+                  Text(
+                    text = "截止：${StudyFormatters.formatDateTime(task.dueTimeMillis)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+      }
+    }
+  }
+}

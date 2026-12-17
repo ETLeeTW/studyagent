@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">學程規劃</string>
+    <string name="nav_schedule">時程</string>
+    <string name="nav_pomodoro">番茄鐘</string>
+    <string name="nav_timetable">課表</string>
+    <string name="nav_sync">同步</string>
+</resources>

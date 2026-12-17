@@ -1,0 +1,6 @@
+{
+  "name": "學程規劃",
+  "description": "支援本機日曆雙向同步、番茄鐘專注計時與課表 CSV 匯入的學習時程規劃應用程式。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
