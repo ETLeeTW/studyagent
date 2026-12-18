@@ -1,6 +1,8 @@
 package com.example.ui.schedule
 
 import android.app.Application
+import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +14,12 @@ import com.example.data.model.SyncPreferencesState
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 import com.example.domain.NotesChecklistCodec
+import com.example.domain.ScheduleBatchParseResult
+import com.example.domain.ScheduleBatchParser
+import com.example.domain.ScheduleImportFormat
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -20,10 +28,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ScheduleViewMode(val label: String) {
   LIST("清單"),
@@ -62,6 +73,15 @@ data class ScheduleUiState(
   val ganttZoomRange: GanttZoomRange = GanttZoomRange.TWO_WEEKS,
 )
 
+@Immutable
+data class ScheduleImportUiState(
+  val rawInput: String = "",
+  val selectedFormat: ScheduleImportFormat = ScheduleImportFormat.AUTO,
+  val syncEnabled: Boolean = true,
+  val preview: ScheduleBatchParseResult? = null,
+  val fileMessage: String? = null,
+)
+
 class ScheduleViewModel(application: Application) : AndroidViewModel(application) {
   private val repository = (application as StudyPlannerApplication).repository
 
@@ -81,6 +101,9 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   private val isLoadingCalendarEvents = MutableStateFlow(false)
   private val ganttWindowStartMillis = MutableStateFlow(defaultGanttStartMillis())
   private val ganttZoomRange = MutableStateFlow(GanttZoomRange.TWO_WEEKS)
+
+  private val _importState = MutableStateFlow(ScheduleImportUiState())
+  val importState: StateFlow<ScheduleImportUiState> = _importState.asStateFlow()
 
   private val _snackbarMessage = MutableStateFlow<String?>(null)
   val snackbarMessage: StateFlow<String?> = _snackbarMessage
@@ -405,6 +428,128 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
 
   fun clearSnackbar() {
     _snackbarMessage.value = null
+  }
+
+  fun updateImportInput(text: String) {
+    _importState.update { current ->
+      current.copy(
+        rawInput = text,
+        fileMessage = null,
+        preview =
+          if (text.isBlank()) null
+          else ScheduleBatchParser.parse(text, current.selectedFormat, current.syncEnabled),
+      )
+    }
+  }
+
+  fun selectImportFormat(format: ScheduleImportFormat) {
+    _importState.update { current ->
+      current.copy(
+        selectedFormat = format,
+        preview =
+          if (current.rawInput.isBlank()) null
+          else ScheduleBatchParser.parse(current.rawInput, format, current.syncEnabled),
+      )
+    }
+  }
+
+  fun setImportSyncEnabled(enabled: Boolean) {
+    _importState.update { current ->
+      current.copy(
+        syncEnabled = enabled,
+        preview =
+          if (current.rawInput.isBlank()) null
+          else ScheduleBatchParser.parse(current.rawInput, current.selectedFormat, enabled),
+      )
+    }
+  }
+
+  fun loadSampleCsvImport() {
+    val sample = ScheduleBatchParser.sampleCsv()
+    _importState.update { current ->
+      current.copy(
+        rawInput = sample,
+        selectedFormat = ScheduleImportFormat.CSV,
+        fileMessage = "已填入 CSV 排程範例",
+        preview = ScheduleBatchParser.parse(sample, ScheduleImportFormat.CSV, current.syncEnabled),
+      )
+    }
+  }
+
+  fun loadSampleJsonImport() {
+    val sample = ScheduleBatchParser.sampleJson()
+    _importState.update { current ->
+      current.copy(
+        rawInput = sample,
+        selectedFormat = ScheduleImportFormat.JSON,
+        fileMessage = "已填入 JSON 排程範例",
+        preview = ScheduleBatchParser.parse(sample, ScheduleImportFormat.JSON, current.syncEnabled),
+      )
+    }
+  }
+
+  fun readScheduleFileFromUri(context: Context, uri: Uri) {
+    viewModelScope.launch {
+      val readResult =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+              BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).readText()
+            } ?: ""
+          }
+        }
+
+      readResult
+        .onSuccess { content ->
+          if (content.isBlank()) {
+            _importState.update {
+              it.copy(fileMessage = "選擇的檔案沒有內容，請確認為 UTF-8 CSV 或 JSON 檔案。")
+            }
+          } else {
+            val trimmed = content.removePrefix("\uFEFF").trim()
+            val guessedFormat =
+              if (trimmed.startsWith("{") || trimmed.startsWith("[")) ScheduleImportFormat.JSON
+              else ScheduleImportFormat.CSV
+            _importState.update { current ->
+              current.copy(
+                rawInput = content,
+                selectedFormat = guessedFormat,
+                fileMessage = "已載入檔案（偵測為 ${guessedFormat.label}）",
+                preview = ScheduleBatchParser.parse(content, guessedFormat, current.syncEnabled),
+              )
+            }
+          }
+        }
+        .onFailure { err ->
+          _importState.update {
+            it.copy(fileMessage = "讀取檔案失敗：${err.localizedMessage ?: "未知錯誤"}")
+          }
+        }
+    }
+  }
+
+  fun confirmBatchImport(): Boolean {
+    val current = _importState.value
+    val tasksToImport = current.preview?.tasks.orEmpty()
+    if (tasksToImport.isEmpty()) {
+      _importState.update { it.copy(fileMessage = "沒有可匯入的有效排程資料") }
+      return false
+    }
+
+    viewModelScope.launch {
+      tasksToImport.forEach { task ->
+        repository.saveTask(task.copy(syncEnabled = current.syncEnabled))
+      }
+      refreshCalendarViewData()
+      _importState.value = ScheduleImportUiState(syncEnabled = current.syncEnabled)
+      _snackbarMessage.value =
+        if (current.syncEnabled && repository.hasCalendarPermissions()) {
+          "已批次匯入 ${tasksToImport.size} 筆排程並同步至本機日曆"
+        } else {
+          "已批次匯入 ${tasksToImport.size} 筆學習排程"
+        }
+    }
+    return true
   }
 
   private data class CalendarDisplayState(

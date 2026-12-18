@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -31,6 +32,8 @@ import com.example.data.repository.StudyRepository
 import com.example.domain.ChecklistItem
 import com.example.domain.CsvTimetableParser
 import com.example.domain.NotesChecklistCodec
+import com.example.domain.ScheduleBatchParser
+import com.example.domain.ScheduleImportFormat
 import com.example.util.StudyFormatters
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -421,5 +424,90 @@ class StudyPlannerTest {
       migratedDb.close()
       context.deleteDatabase(dbName)
     }
+  }
+
+  @Test
+  fun `schedule batch parser parses csv and json with checklists and validation errors`() {
+    val csvRaw =
+      "\uFEFF標題,課程,類型,優先順序,開始時間,結束時間,備註,待辦事項\n" +
+        "\"演算法, 進階報告\",演算法,簡報,高,2026-12-20 14:00,2026-12-20 16:00,準備投影片,草擬大綱;製作圖表\n" +
+        "錯誤排程,資料結構,作業,中,2026-12-20 18:00,2026-12-20 17:00,,\n"
+
+    val csvResult = ScheduleBatchParser.parse(csvRaw)
+    assertEquals(ScheduleImportFormat.CSV, csvResult.detectedFormat)
+    assertEquals(1, csvResult.tasks.size)
+    assertEquals(1, csvResult.errors.size)
+    assertEquals("演算法, 進階報告", csvResult.tasks.first().title)
+    assertEquals(TaskCategory.PRESENTATION, csvResult.tasks.first().category)
+    assertEquals(TaskPriority.HIGH, csvResult.tasks.first().priority)
+    val csvParsedNotes = NotesChecklistCodec.parse(csvResult.tasks.first().notes)
+    assertEquals(2, csvParsedNotes.checklist.size)
+    assertEquals("準備投影片", csvParsedNotes.plainNotes)
+
+    val jsonRaw =
+      """
+      {
+        "tasks": [
+          {
+            "title": "作業系統期中考複習",
+            "courseName": "作業系統",
+            "category": "EXAM",
+            "priority": "高",
+            "startTime": "2026-12-22T09:00",
+            "dueTime": "2026-12-22T12:00",
+            "notes": "重點複習排程演算法",
+            "checklist": ["看第 4 章", "寫習題"]
+          }
+        ]
+      }
+      """.trimIndent()
+
+    val jsonResult = ScheduleBatchParser.parse(jsonRaw)
+    assertEquals(ScheduleImportFormat.JSON, jsonResult.detectedFormat)
+    assertEquals(1, jsonResult.tasks.size)
+    assertTrue(jsonResult.errors.isEmpty())
+    val jsonTask = jsonResult.tasks.first()
+    assertEquals("作業系統期中考複習", jsonTask.title)
+    assertEquals(TaskCategory.EXAM, jsonTask.category)
+    assertEquals(TaskPriority.HIGH, jsonTask.priority)
+    assertEquals(2, NotesChecklistCodec.parse(jsonTask.notes).checklist.size)
+  }
+
+  @Test
+  fun `add schedule sheet supports priority slider and csv json batch upload flow`() {
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("add_task_fab").performClick()
+    composeTestRule.waitForIdle()
+
+    // Test Priority Slider across LOW / MEDIUM / HIGH levels
+    composeTestRule.onNodeWithTag("priority_slider").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("priority_slider_medium").assertIsSelected()
+    composeTestRule.onNodeWithTag("priority_slider_high").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("priority_slider_high").assertIsSelected()
+    composeTestRule.onNodeWithText("高優先").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("priority_slider_low").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("priority_slider_low").assertIsSelected()
+    composeTestRule.onNodeWithText("低優先").performScrollTo().assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("task_editor_tab_batch_upload").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("pick_schedule_file_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("schedule_batch_input").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("schedule_sample_json_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("schedule_batch_preview_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("confirm_schedule_import_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("empty_add_task_button").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasText("軟體工程期末專題規劃"))
+    composeTestRule.onNodeWithText("軟體工程期末專題規劃").assertIsDisplayed()
   }
 }

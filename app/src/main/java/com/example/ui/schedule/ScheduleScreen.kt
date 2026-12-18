@@ -75,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -106,12 +107,21 @@ fun ScheduleScreen(
   modifier: Modifier = Modifier,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val importState by viewModel.importState.collectAsStateWithLifecycle()
   val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
+  val context = LocalContext.current
 
   var showTaskSheet by remember { mutableStateOf(false) }
   var editingTask by remember { mutableStateOf<StudyTaskEntity?>(null) }
   var showCalendarFilterSheet by remember { mutableStateOf(false) }
+
+  val scheduleFileLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        viewModel.readScheduleFileFromUri(context, uri)
+      }
+    }
 
   val permissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -393,6 +403,28 @@ fun ScheduleScreen(
     TaskEditorBottomSheet(
       existingTask = editingTask,
       courseSuggestions = uiState.courseSuggestions,
+      importState = importState,
+      onImportInputChange = viewModel::updateImportInput,
+      onSelectImportFormat = viewModel::selectImportFormat,
+      onImportSyncChange = viewModel::setImportSyncEnabled,
+      onPickScheduleFile = {
+        scheduleFileLauncher.launch(
+          arrayOf(
+            "text/csv",
+            "text/comma-separated-values",
+            "application/json",
+            "text/plain",
+            "*/*",
+          )
+        )
+      },
+      onLoadSampleCsv = viewModel::loadSampleCsvImport,
+      onLoadSampleJson = viewModel::loadSampleJsonImport,
+      onConfirmBatchImport = {
+        if (viewModel.confirmBatchImport()) {
+          showTaskSheet = false
+        }
+      },
       onDismiss = { showTaskSheet = false },
       onSave = { title, courseName, category, priority, notes, startMillis, dueMillis, syncEnabled ->
         viewModel.saveTask(

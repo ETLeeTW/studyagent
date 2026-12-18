@@ -1,8 +1,10 @@
 package com.example.ui.schedule
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,12 +13,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -32,6 +37,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -50,26 +57,48 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.example.data.local.StudyTaskEntity
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 import com.example.domain.ChecklistItem
 import com.example.domain.NotesChecklistCodec
+import com.example.domain.ScheduleImportFormat
+import com.example.ui.components.ExpressiveConnectedSegmentedRow
+import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
+import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
 import java.util.Calendar
 import java.util.TimeZone
+
+private enum class TaskCreateMode(val label: String) {
+  MANUAL("單筆填寫"),
+  BATCH_UPLOAD("CSV / JSON 上傳"),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskEditorBottomSheet(
   existingTask: StudyTaskEntity?,
   courseSuggestions: List<String>,
+  importState: ScheduleImportUiState = ScheduleImportUiState(),
+  onImportInputChange: (String) -> Unit = {},
+  onSelectImportFormat: (ScheduleImportFormat) -> Unit = {},
+  onImportSyncChange: (Boolean) -> Unit = {},
+  onPickScheduleFile: () -> Unit = {},
+  onLoadSampleCsv: () -> Unit = {},
+  onLoadSampleJson: () -> Unit = {},
+  onConfirmBatchImport: () -> Unit = {},
   onDismiss: () -> Unit,
   onSave: (
     title: String,
@@ -86,6 +115,7 @@ fun TaskEditorBottomSheet(
   val now = remember { System.currentTimeMillis() }
   val initialParsed = remember(existingTask) { NotesChecklistCodec.parse(existingTask?.notes.orEmpty()) }
 
+  var createMode by remember(existingTask) { mutableStateOf(TaskCreateMode.MANUAL) }
   var title by remember(existingTask) { mutableStateOf(existingTask?.title ?: "") }
   var courseName by remember(existingTask) { mutableStateOf(existingTask?.courseName ?: "") }
   var category by remember(existingTask) {
@@ -135,224 +165,242 @@ fun TaskEditorBottomSheet(
         fontWeight = FontWeight.Bold,
       )
 
-      OutlinedTextField(
-        value = title,
-        onValueChange = { title = it },
-        label = { Text("任務標題（例如：演算法期末簡報）") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().testTag("task_title_input"),
-      )
+      if (existingTask == null) {
+        ExpressiveConnectedSegmentedRow(
+          items = TaskCreateMode.entries,
+          selectedItem = createMode,
+          onSelect = { createMode = it },
+          labelOf = { it.label },
+          tagOf = { _, modeItem -> "task_editor_tab_${modeItem.name.lowercase()}" },
+        )
+      }
 
-      OutlinedTextField(
-        value = courseName,
-        onValueChange = { courseName = it },
-        label = { Text("所屬課程 / 地點（選填）") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().testTag("task_course_input"),
-      )
+      if (existingTask == null && createMode == TaskCreateMode.BATCH_UPLOAD) {
+        ScheduleBatchUploadSection(
+          importState = importState,
+          onImportInputChange = onImportInputChange,
+          onSelectImportFormat = onSelectImportFormat,
+          onImportSyncChange = onImportSyncChange,
+          onPickScheduleFile = onPickScheduleFile,
+          onLoadSampleCsv = onLoadSampleCsv,
+          onLoadSampleJson = onLoadSampleJson,
+          onConfirmBatchImport = onConfirmBatchImport,
+          onDismiss = onDismiss,
+        )
+      } else {
+        OutlinedTextField(
+          value = title,
+          onValueChange = { title = it },
+          label = { Text("任務標題（例如：演算法期末簡報）") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("task_title_input"),
+        )
 
-      AnimatedVisibility(visible = courseSuggestions.isNotEmpty()) {
+        OutlinedTextField(
+          value = courseName,
+          onValueChange = { courseName = it },
+          label = { Text("所屬課程 / 地點（選填）") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("task_course_input"),
+        )
+
+        AnimatedVisibility(visible = courseSuggestions.isNotEmpty()) {
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            courseSuggestions.forEach { suggested ->
+              AssistChip(
+                onClick = { courseName = suggested },
+                label = { Text(suggested) },
+              )
+            }
+          }
+        }
+
+        Text("類型", style = MaterialTheme.typography.labelLarge)
         Row(
           modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          courseSuggestions.forEach { suggested ->
-            AssistChip(
-              onClick = { courseName = suggested },
-              label = { Text(suggested) },
+          TaskCategory.entries.forEach { item ->
+            FilterChip(
+              selected = category == item,
+              onClick = { category = item },
+              label = { Text(item.label) },
             )
           }
         }
-      }
 
-      Text("類型", style = MaterialTheme.typography.labelLarge)
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        TaskCategory.entries.forEach { item ->
-          FilterChip(
-            selected = category == item,
-            onClick = { category = item },
-            label = { Text(item.label) },
-          )
-        }
-      }
+        PrioritySlider(
+          selectedPriority = priority,
+          onSelectPriority = { priority = it },
+        )
 
-      Text("優先順序", style = MaterialTheme.typography.labelLarge)
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TaskPriority.entries.forEach { item ->
-          FilterChip(
-            selected = priority == item,
-            onClick = { priority = item },
-            label = { Text(item.label) },
-          )
-        }
-      }
-
-      Text("時程時間", style = MaterialTheme.typography.labelLarge)
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        OutlinedButton(
-          onClick = { pickingStart = true },
-          modifier = Modifier.weight(1f).testTag("pick_start_time_button"),
+        Text("時程時間", style = MaterialTheme.typography.labelLarge)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("開始", style = MaterialTheme.typography.labelSmall)
-            Text(
-              StudyFormatters.formatDateTime(startMillis),
-              style = MaterialTheme.typography.labelMedium,
-            )
+          OutlinedButton(
+            onClick = { pickingStart = true },
+            modifier = Modifier.weight(1f).testTag("pick_start_time_button"),
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text("開始", style = MaterialTheme.typography.labelSmall)
+              Text(
+                StudyFormatters.formatDateTime(startMillis),
+                style = MaterialTheme.typography.labelMedium,
+              )
+            }
+          }
+          OutlinedButton(
+            onClick = { pickingStart = false },
+            modifier = Modifier.weight(1f).testTag("pick_due_time_button"),
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text("結束 / 截止", style = MaterialTheme.typography.labelSmall)
+              Text(
+                StudyFormatters.formatDateTime(dueMillis),
+                style = MaterialTheme.typography.labelMedium,
+              )
+            }
           }
         }
-        OutlinedButton(
-          onClick = { pickingStart = false },
-          modifier = Modifier.weight(1f).testTag("pick_due_time_button"),
-        ) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("結束 / 截止", style = MaterialTheme.typography.labelSmall)
-            Text(
-              StudyFormatters.formatDateTime(dueMillis),
-              style = MaterialTheme.typography.labelMedium,
-            )
-          }
-        }
-      }
 
-      // Checklist sub-items section
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text("該做事項勾選清單", style = MaterialTheme.typography.labelLarge)
+        // Checklist sub-items section
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("該做事項勾選清單", style = MaterialTheme.typography.labelLarge)
+          if (checklistItems.isNotEmpty()) {
+            val doneCount = checklistItems.count { it.isChecked }
+            Text(
+              text = "$doneCount/${checklistItems.size} 完成",
+              style = MonoBadgeTextStyle,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+        }
+
         if (checklistItems.isNotEmpty()) {
-          val doneCount = checklistItems.count { it.isChecked }
-          Text(
-            text = "$doneCount/${checklistItems.size} 完成",
-            style = MonoBadgeTextStyle,
-            color = MaterialTheme.colorScheme.primary,
-          )
-        }
-      }
-
-      if (checklistItems.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          checklistItems.forEachIndexed { idx, item ->
-            Surface(
-              modifier = Modifier.fillMaxWidth(),
-              shape = MaterialTheme.shapes.small,
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            checklistItems.forEachIndexed { idx, item ->
+              Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
               ) {
-                Checkbox(
-                  checked = item.isChecked,
-                  onCheckedChange = { checked ->
-                    checklistItems[idx] = item.copy(isChecked = checked)
-                  },
-                  modifier = Modifier.testTag("editor_checklist_checkbox_$idx"),
-                )
-                Text(
-                  text = item.text,
-                  style = MaterialTheme.typography.bodyMedium,
-                  textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None,
-                  color =
-                    if (item.isChecked) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.onSurface,
-                  modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-                )
-                IconButton(
-                  onClick = { checklistItems.removeAt(idx) },
-                  modifier = Modifier.testTag("editor_checklist_delete_$idx"),
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                  verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "刪除此項該做事項",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  Checkbox(
+                    checked = item.isChecked,
+                    onCheckedChange = { checked ->
+                      checklistItems[idx] = item.copy(isChecked = checked)
+                    },
+                    modifier = Modifier.testTag("editor_checklist_checkbox_$idx"),
                   )
+                  Text(
+                    text = item.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None,
+                    color =
+                      if (item.isChecked) MaterialTheme.colorScheme.onSurfaceVariant
+                      else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                  )
+                  IconButton(
+                    onClick = { checklistItems.removeAt(idx) },
+                    modifier = Modifier.testTag("editor_checklist_delete_$idx"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.Close,
+                      contentDescription = "刪除此項該做事項",
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
                 }
               }
             }
           }
         }
-      }
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        OutlinedTextField(
-          value = newChecklistText,
-          onValueChange = { newChecklistText = it },
-          label = { Text("新增該做事項（例如：整理簡報大綱）") },
-          singleLine = true,
-          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-          keyboardActions = KeyboardActions(onDone = { addPendingChecklistItem() }),
-          modifier = Modifier.weight(1f).testTag("new_checklist_item_input"),
-        )
-        FilledTonalButton(
-          onClick = { addPendingChecklistItem() },
-          enabled = newChecklistText.isNotBlank(),
-          modifier = Modifier.defaultMinSize(minHeight = 52.dp).testTag("add_checklist_item_button"),
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(imageVector = Icons.Default.Add, contentDescription = null)
-          Spacer(modifier = Modifier.width(4.dp))
-          Text("新增")
+          OutlinedTextField(
+            value = newChecklistText,
+            onValueChange = { newChecklistText = it },
+            label = { Text("新增該做事項（例如：整理簡報大綱）") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { addPendingChecklistItem() }),
+            modifier = Modifier.weight(1f).testTag("new_checklist_item_input"),
+          )
+          FilledTonalButton(
+            onClick = { addPendingChecklistItem() },
+            enabled = newChecklistText.isNotBlank(),
+            modifier = Modifier.defaultMinSize(minHeight = 52.dp).testTag("add_checklist_item_button"),
+          ) {
+            Icon(imageVector = Icons.Default.Add, contentDescription = null)
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("新增")
+          }
         }
-      }
 
-      OutlinedTextField(
-        value = plainNotes,
-        onValueChange = { plainNotes = it },
-        label = { Text("補充備註（選填）") },
-        minLines = 2,
-        maxLines = 4,
-        modifier = Modifier.fillMaxWidth().testTag("task_notes_input"),
-      )
+        OutlinedTextField(
+          value = plainNotes,
+          onValueChange = { plainNotes = it },
+          label = { Text("補充備註（選填）") },
+          minLines = 2,
+          maxLines = 4,
+          modifier = Modifier.fillMaxWidth().testTag("task_notes_input"),
+        )
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text("同步至本機日曆", style = MaterialTheme.typography.titleMedium)
-          Text(
-            "執行雙向同步時自動寫入與更新系統日曆事件",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("同步至本機日曆", style = MaterialTheme.typography.titleMedium)
+            Text(
+              "執行雙向同步時自動寫入與更新系統日曆事件",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Switch(
+            checked = syncEnabled,
+            onCheckedChange = { syncEnabled = it },
+            modifier = Modifier.testTag("task_sync_switch"),
           )
         }
-        Switch(
-          checked = syncEnabled,
-          onCheckedChange = { syncEnabled = it },
-          modifier = Modifier.testTag("task_sync_switch"),
-        )
-      }
 
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-          Text("取消")
-        }
-        Button(
-          onClick = {
-            addPendingChecklistItem()
-            val encodedNotes = NotesChecklistCodec.encode(checklistItems.toList(), plainNotes)
-            onSave(title, courseName, category, priority, encodedNotes, startMillis, dueMillis, syncEnabled)
-          },
-          enabled = title.isNotBlank(),
-          modifier = Modifier.weight(1f).testTag("save_task_button"),
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          Text("儲存排程")
+          OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+            Text("取消")
+          }
+          Button(
+            onClick = {
+              addPendingChecklistItem()
+              val encodedNotes = NotesChecklistCodec.encode(checklistItems.toList(), plainNotes)
+              onSave(title, courseName, category, priority, encodedNotes, startMillis, dueMillis, syncEnabled)
+            },
+            enabled = title.isNotBlank(),
+            modifier = Modifier.weight(1f).testTag("save_task_button"),
+          ) {
+            Text("儲存排程")
+          }
         }
       }
     }
@@ -437,6 +485,294 @@ fun TaskEditorBottomSheet(
         TextButton(onClick = { pickingTimeForStart = null }) { Text("取消") }
       },
     )
+  }
+}
+
+@Composable
+private fun ScheduleBatchUploadSection(
+  importState: ScheduleImportUiState,
+  onImportInputChange: (String) -> Unit,
+  onSelectImportFormat: (ScheduleImportFormat) -> Unit,
+  onImportSyncChange: (Boolean) -> Unit,
+  onPickScheduleFile: () -> Unit,
+  onLoadSampleCsv: () -> Unit,
+  onLoadSampleJson: () -> Unit,
+  onConfirmBatchImport: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Surface(
+      shape = MaterialTheme.shapes.medium,
+      color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Column(
+        modifier = Modifier.padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Text(
+          text = "上傳 CSV / JSON 排程檔案或貼上內容",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        Text(
+          text = "CSV 欄位：標題,課程,類型,優先順序,開始時間,結束時間,備註,待辦事項（; 分隔）",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        Text(
+          text = "JSON 支援陣列 `[{title, courseName, category, priority, startTime, dueTime, notes, checklist}]`",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      FilledTonalButton(
+        onClick = onPickScheduleFile,
+        modifier = Modifier.weight(1f).testTag("pick_schedule_file_button"),
+      ) {
+        Icon(imageVector = Icons.Default.UploadFile, contentDescription = null)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("選擇 CSV / JSON 檔案")
+      }
+      TextButton(
+        onClick = onLoadSampleCsv,
+        modifier = Modifier.testTag("schedule_sample_csv_button"),
+      ) {
+        Text("CSV 範例")
+      }
+      TextButton(
+        onClick = onLoadSampleJson,
+        modifier = Modifier.testTag("schedule_sample_json_button"),
+      ) {
+        Text("JSON 範例")
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = "格式：",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      ScheduleImportFormat.entries.forEach { fmt ->
+        FilterChip(
+          selected = importState.selectedFormat == fmt,
+          onClick = { onSelectImportFormat(fmt) },
+          label = { Text(fmt.label) },
+          modifier = Modifier.testTag("import_format_${fmt.name.lowercase()}"),
+        )
+      }
+    }
+
+    if (!importState.fileMessage.isNullOrBlank()) {
+      Text(
+        text = importState.fileMessage,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+      )
+    }
+
+    OutlinedTextField(
+      value = importState.rawInput,
+      onValueChange = onImportInputChange,
+      label = { Text("貼上或檢視 CSV / JSON 排程內容") },
+      minLines = 5,
+      maxLines = 8,
+      modifier = Modifier.fillMaxWidth().testTag("schedule_batch_input"),
+    )
+
+    val preview = importState.preview
+    if (preview != null) {
+      Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+        modifier = Modifier.fillMaxWidth().testTag("schedule_batch_preview_card"),
+      ) {
+        Column(
+          modifier = Modifier.padding(12.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = "即時預覽（${preview.detectedFormat.label}）：成功解析 ${preview.tasks.size} 筆排程",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+          )
+          preview.errors.take(3).forEach { err ->
+            Text(
+              text = "• $err",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.error,
+            )
+          }
+          if (preview.errors.size > 3) {
+            Text(
+              text = "…另有 ${preview.errors.size - 3} 筆格式錯誤",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.error,
+            )
+          }
+          preview.tasks.take(5).forEach { task ->
+            Text(
+              text =
+                "[${task.category.label}] ${task.title} · ${StudyFormatters.formatDateTime(task.startTimeMillis)}",
+              style = MaterialTheme.typography.bodyMedium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          if (preview.tasks.size > 5) {
+            Text(
+              text = "…還有 ${preview.tasks.size - 5} 筆排程",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text("批次同步至本機日曆", style = MaterialTheme.typography.titleMedium)
+        Text(
+          "匯入後自動寫入「學程規劃」日曆並啟用同步",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Switch(
+        checked = importState.syncEnabled,
+        onCheckedChange = onImportSyncChange,
+        modifier = Modifier.testTag("import_sync_switch"),
+      )
+    }
+
+    val validCount = preview?.tasks?.size ?: 0
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
+        Text("取消")
+      }
+      Button(
+        onClick = onConfirmBatchImport,
+        enabled = validCount > 0,
+        modifier = Modifier.weight(1f).testTag("confirm_schedule_import_button"),
+      ) {
+        Text(if (validCount > 0) "匯入 $validCount 筆排程" else "確認匯入")
+      }
+    }
+  }
+}
+
+@Composable
+private fun PrioritySlider(
+  selectedPriority: TaskPriority,
+  onSelectPriority: (TaskPriority) -> Unit,
+) {
+  val orderedPriorities = remember {
+    listOf(TaskPriority.LOW, TaskPriority.MEDIUM, TaskPriority.HIGH)
+  }
+  val selectedIndex = orderedPriorities.indexOf(selectedPriority).coerceAtLeast(0)
+  val activeColor by
+    animateColorAsState(
+      targetValue = StudySemanticColors.priorityColor(selectedPriority),
+      animationSpec = ExpressiveMotion.effectsSpring(),
+      label = "priority_slider_color",
+    )
+
+  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text("優先順序", style = MaterialTheme.typography.labelLarge)
+    }
+
+    Slider(
+      value = selectedIndex.toFloat(),
+      onValueChange = { rawValue ->
+        val snapped = rawValue.roundToInt().coerceIn(0, orderedPriorities.lastIndex)
+        val targetPriority = orderedPriorities[snapped]
+        if (targetPriority != selectedPriority) {
+          onSelectPriority(targetPriority)
+        }
+      },
+      valueRange = 0f..2f,
+      steps = 1,
+      colors =
+        SliderDefaults.colors(
+          thumbColor = activeColor,
+          activeTrackColor = activeColor,
+          inactiveTrackColor = activeColor.copy(alpha = 0.24f),
+          activeTickColor = Color.White.copy(alpha = 0.85f),
+          inactiveTickColor = activeColor.copy(alpha = 0.55f),
+        ),
+      modifier = Modifier.fillMaxWidth().testTag("priority_slider"),
+    )
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      orderedPriorities.forEach { item ->
+        val isSelected = item == selectedPriority
+        val labelColor by
+          animateColorAsState(
+            targetValue =
+              if (isSelected) StudySemanticColors.priorityColor(item)
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+            animationSpec = ExpressiveMotion.effectsSpring(),
+            label = "priority_label_${item.name}",
+          )
+
+        Box(
+          modifier =
+            Modifier.weight(1f)
+              .defaultMinSize(minHeight = 48.dp)
+              .clip(RoundedCornerShape(8.dp))
+              .selectable(
+                selected = isSelected,
+                role = Role.RadioButton,
+                onClick = { onSelectPriority(item) },
+              )
+              .testTag("priority_slider_${item.name.lowercase()}"),
+          contentAlignment =
+            when (item) {
+              TaskPriority.LOW -> Alignment.CenterStart
+              TaskPriority.MEDIUM -> Alignment.Center
+              TaskPriority.HIGH -> Alignment.CenterEnd
+            },
+        ) {
+          Text(
+            text = item.label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            color = labelColor,
+            modifier = Modifier.padding(horizontal = 4.dp),
+          )
+        }
+      }
+    }
   }
 }
 
