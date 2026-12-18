@@ -24,30 +24,82 @@ abstract class StudyDatabase : RoomDatabase() {
   companion object {
     @Volatile private var INSTANCE: StudyDatabase? = null
 
-    private val MIGRATION_1_2 = object : Migration(1, 2) {
-      override fun migrate(db: SupportSQLiteDatabase) {
-        // no-op or add columns if needed
+    private fun hasColumn(db: SupportSQLiteDatabase, tableName: String, columnName: String): Boolean {
+      db.query("PRAGMA table_info($tableName)").use { cursor ->
+        val nameIndex = cursor.getColumnIndex("name")
+        if (nameIndex < 0) return false
+        while (cursor.moveToNext()) {
+          if (cursor.getString(nameIndex) == columnName) {
+            return true
+          }
+        }
       }
+      return false
     }
 
-    private val MIGRATION_2_3 = object : Migration(2, 3) {
-      override fun migrate(db: SupportSQLiteDatabase) {
-        runCatching {
-          db.execSQL("ALTER TABLE course_schedules ADD COLUMN semester TEXT NOT NULL DEFAULT '114-2'")
+    val MIGRATION_1_2: Migration =
+      object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `course_schedules` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `courseName` TEXT NOT NULL,
+              `semester` TEXT NOT NULL DEFAULT '114-2',
+              `dayOfWeek` INTEGER NOT NULL,
+              `startMinuteOfDay` INTEGER NOT NULL,
+              `endMinuteOfDay` INTEGER NOT NULL,
+              `classroom` TEXT NOT NULL,
+              `instructor` TEXT NOT NULL,
+              `colorIndex` INTEGER NOT NULL,
+              `createdAtMillis` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `pomodoro_sessions` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `taskId` INTEGER,
+              `taskTitleSnapshot` TEXT,
+              `mode` TEXT NOT NULL,
+              `durationMinutes` INTEGER NOT NULL,
+              `actualElapsedSeconds` INTEGER NOT NULL DEFAULT 0,
+              `deviationSeconds` INTEGER NOT NULL DEFAULT 0,
+              `completedAtMillis` INTEGER NOT NULL,
+              `dateKey` TEXT NOT NULL
+            )
+            """.trimIndent()
+          )
         }
       }
-    }
 
-    private val MIGRATION_3_4 = object : Migration(3, 4) {
-      override fun migrate(db: SupportSQLiteDatabase) {
-        runCatching {
-          db.execSQL("ALTER TABLE pomodoro_sessions ADD COLUMN actualElapsedSeconds INTEGER NOT NULL DEFAULT 0")
-        }
-        runCatching {
-          db.execSQL("ALTER TABLE pomodoro_sessions ADD COLUMN deviationSeconds INTEGER NOT NULL DEFAULT 0")
+    val MIGRATION_2_3: Migration =
+      object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          if (!hasColumn(db, "course_schedules", "semester")) {
+            db.execSQL(
+              "ALTER TABLE `course_schedules` ADD COLUMN `semester` TEXT NOT NULL DEFAULT '114-2'"
+            )
+          }
         }
       }
-    }
+
+    val MIGRATION_3_4: Migration =
+      object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          if (!hasColumn(db, "pomodoro_sessions", "actualElapsedSeconds")) {
+            db.execSQL(
+              "ALTER TABLE `pomodoro_sessions` ADD COLUMN `actualElapsedSeconds` INTEGER NOT NULL DEFAULT 0"
+            )
+          }
+          if (!hasColumn(db, "pomodoro_sessions", "deviationSeconds")) {
+            db.execSQL(
+              "ALTER TABLE `pomodoro_sessions` ADD COLUMN `deviationSeconds` INTEGER NOT NULL DEFAULT 0"
+            )
+          }
+        }
+      }
 
     fun getInstance(context: Context): StudyDatabase {
       return INSTANCE

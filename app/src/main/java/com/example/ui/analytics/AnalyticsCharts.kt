@@ -62,12 +62,14 @@ import kotlin.math.roundToInt
 fun DailyFocusBarChartCard(
   stats: List<DailyFocusStat>,
   averageMinutes: Float,
-  totalMinutes: Int,
+  averageSeconds: Int,
+  totalSeconds: Int,
+  totalDeviationSeconds: Int,
   totalSessions: Int,
   modifier: Modifier = Modifier,
 ) {
   var selectedIndex by remember(stats) {
-    mutableStateOf(stats.indexOfLast { it.minutes > 0 }.takeIf { it >= 0 })
+    mutableStateOf(stats.indexOfLast { it.actualSeconds > 0 }.takeIf { it >= 0 })
   }
   var revealStarted by remember(stats) { mutableStateOf(false) }
   LaunchedEffect(stats) { revealStarted = true }
@@ -79,8 +81,9 @@ fun DailyFocusBarChartCard(
       label = "focus_bar_reveal",
     )
 
-  val maxMinutes = remember(stats) { (stats.maxOfOrNull { it.minutes } ?: 0).coerceAtLeast(30) }
-  val hasAnyData = stats.any { it.minutes > 0 }
+  val maxMinutes =
+    remember(stats) { (stats.maxOfOrNull { it.chartMinutes } ?: 0f).coerceAtLeast(30f) }
+  val hasAnyData = stats.any { it.actualSeconds > 0 }
 
   Card(
     modifier = modifier.fillMaxWidth().testTag("daily_focus_chart_card"),
@@ -94,24 +97,37 @@ fun DailyFocusBarChartCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "每日專注趨勢",
+            text = "每日實際專注趨勢",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
           )
           Text(
-            text = "共 $totalSessions 次 · ${StudyFormatters.formatDurationMinutes(totalMinutes)}",
+            text =
+              "共 $totalSessions 次 · 實際 ${StudyFormatters.formatDurationSeconds(totalSeconds)}",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+          if (totalSessions > 0) {
+            Text(
+              text = "區間時間偏差：${StudyFormatters.formatDeviationSeconds(totalDeviationSeconds)}",
+              style = MaterialTheme.typography.labelMedium,
+              color =
+                when {
+                  totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.error
+                  totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.tertiary
+                  else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+          }
         }
         Surface(
           shape = MaterialTheme.shapes.medium,
           color = MaterialTheme.colorScheme.secondaryContainer,
         ) {
           Text(
-            text = "日均 ${averageMinutes.roundToInt()} 分",
+            text = "日均 ${StudyFormatters.formatDurationSeconds(averageSeconds)}",
             style = MonoBadgeTextStyle,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -127,7 +143,8 @@ fun DailyFocusBarChartCard(
             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
           ) {
             Text(
-              text = "${item.fullLabel}：專注 ${item.minutes} 分鐘（${item.sessionCount} 次）",
+              text =
+                "${item.fullLabel}：實際 ${StudyFormatters.formatDurationSeconds(item.actualSeconds)}（${item.sessionCount} 次）· 偏差 ${StudyFormatters.formatDeviationSeconds(item.deviationSeconds)}",
               style = MaterialTheme.typography.labelLarge,
               color = MaterialTheme.colorScheme.onPrimaryContainer,
               modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -146,7 +163,7 @@ fun DailyFocusBarChartCard(
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = "尚無專注紀錄，完成一輪番茄鐘後將自動繪製每日趨勢圖",
+            text = "尚無專注紀錄，完成一輪番茄鐘後將依實際計時自動繪製趨勢圖",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp),
@@ -205,7 +222,7 @@ fun DailyFocusBarChartCard(
 
           val currentReveal = revealProgressState.value
           stats.forEachIndexed { idx, stat ->
-            val ratio = (stat.minutes.toFloat() / maxMinutes.toFloat()).coerceIn(0f, 1f)
+            val ratio = (stat.chartMinutes / maxMinutes).coerceIn(0f, 1f)
             val animatedHeight = (chartHeight * ratio * currentReveal).coerceIn(0f, chartHeight)
             val left = idx * slotWidth + (slotWidth - barWidth) / 2f
             val top = chartBottom - animatedHeight
@@ -260,6 +277,193 @@ fun DailyFocusBarChartCard(
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+fun FocusDeviationCard(
+  totalDeviationSeconds: Int,
+  averageDeviationSeconds: Int,
+  overtimeCount: Int,
+  earlyCount: Int,
+  onTimeCount: Int,
+  recentItems: List<FocusSessionDeviationItem>,
+  modifier: Modifier = Modifier,
+) {
+  Card(
+    modifier = modifier.fillMaxWidth().testTag("focus_deviation_card"),
+    shape = MaterialTheme.shapes.large,
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+  ) {
+    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "計時偏差與實際耗時分析",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text = "比較設定目標與實際手動停止時間的偏差值",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Surface(
+          shape = MaterialTheme.shapes.medium,
+          color =
+            when {
+              totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.errorContainer
+              totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.tertiaryContainer
+              else -> MaterialTheme.colorScheme.surfaceVariant
+            },
+        ) {
+          Text(
+            text = "平均 ${StudyFormatters.formatDeviationSeconds(averageDeviationSeconds)}",
+            style = MonoBadgeTextStyle,
+            color =
+              when {
+                totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.onErrorContainer
+                totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+              },
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        DeviationCountPill(
+          label = "超時",
+          count = overtimeCount,
+          containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+          contentColor = MaterialTheme.colorScheme.onErrorContainer,
+          modifier = Modifier.weight(1f),
+        )
+        DeviationCountPill(
+          label = "準時",
+          count = onTimeCount,
+          containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          modifier = Modifier.weight(1f),
+        )
+        DeviationCountPill(
+          label = "提前",
+          count = earlyCount,
+          containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+          contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+          modifier = Modifier.weight(1f),
+        )
+      }
+
+      if (recentItems.isEmpty()) {
+        Box(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clip(MaterialTheme.shapes.medium)
+              .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+              .padding(vertical = 22.dp, horizontal = 16.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = "尚無計時偏差紀錄，完成番茄鐘或休息計時後將顯示設定與實際耗時差異",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      } else {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          recentItems.forEach { item ->
+            Surface(
+              modifier = Modifier.fillMaxWidth(),
+              shape = MaterialTheme.shapes.small,
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "[${item.mode.label}] ${item.title}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                  Text(
+                    text =
+                      "設定 ${StudyFormatters.formatDurationSeconds(item.plannedSeconds)} → 實際 ${StudyFormatters.formatDurationSeconds(item.actualSeconds)}",
+                    style = MonoBadgeTextStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                Surface(
+                  shape = MaterialTheme.shapes.small,
+                  color =
+                    when {
+                      item.deviationSeconds > 0 -> MaterialTheme.colorScheme.errorContainer
+                      item.deviationSeconds < 0 -> MaterialTheme.colorScheme.tertiaryContainer
+                      else -> MaterialTheme.colorScheme.surfaceVariant
+                    },
+                ) {
+                  Text(
+                    text = StudyFormatters.formatDeviationSeconds(item.deviationSeconds),
+                    style = MonoBadgeTextStyle,
+                    color =
+                      when {
+                        item.deviationSeconds > 0 -> MaterialTheme.colorScheme.onErrorContainer
+                        item.deviationSeconds < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                      },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DeviationCountPill(
+  label: String,
+  count: Int,
+  containerColor: Color,
+  contentColor: Color,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    modifier = modifier,
+    shape = MaterialTheme.shapes.medium,
+    color = containerColor,
+  ) {
+    Column(
+      modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Text(
+        text = "$count 次",
+        style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize),
+        fontWeight = FontWeight.Bold,
+        color = contentColor,
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = contentColor,
+      )
     }
   }
 }

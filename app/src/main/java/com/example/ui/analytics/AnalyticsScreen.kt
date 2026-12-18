@@ -100,7 +100,9 @@ fun AnalyticsScreen(
               DailyFocusBarChartCard(
                 stats = uiState.dailyFocusStats,
                 averageMinutes = uiState.averageDailyFocusMinutes,
-                totalMinutes = uiState.totalFocusMinutesInRange,
+                averageSeconds = uiState.averageDailyFocusSeconds,
+                totalSeconds = uiState.totalFocusSecondsInRange,
+                totalDeviationSeconds = uiState.totalDeviationSecondsInRange,
                 totalSessions = uiState.totalFocusSessionsInRange,
                 modifier = Modifier.weight(1f),
               )
@@ -111,6 +113,16 @@ fun AnalyticsScreen(
                 modifier = Modifier.weight(1f),
               )
             }
+          }
+          item(key = "analytics_wide_row_deviation") {
+            FocusDeviationCard(
+              totalDeviationSeconds = uiState.totalDeviationSecondsInRange,
+              averageDeviationSeconds = uiState.averageDeviationSecondsInRange,
+              overtimeCount = uiState.overtimeSessionCountInRange,
+              earlyCount = uiState.earlySessionCountInRange,
+              onTimeCount = uiState.onTimeSessionCountInRange,
+              recentItems = uiState.recentDeviationItems,
+            )
           }
           item(key = "analytics_wide_row_2") {
             Row(
@@ -134,8 +146,21 @@ fun AnalyticsScreen(
             DailyFocusBarChartCard(
               stats = uiState.dailyFocusStats,
               averageMinutes = uiState.averageDailyFocusMinutes,
-              totalMinutes = uiState.totalFocusMinutesInRange,
+              averageSeconds = uiState.averageDailyFocusSeconds,
+              totalSeconds = uiState.totalFocusSecondsInRange,
+              totalDeviationSeconds = uiState.totalDeviationSecondsInRange,
               totalSessions = uiState.totalFocusSessionsInRange,
+            )
+          }
+
+          item(key = "analytics_focus_deviation") {
+            FocusDeviationCard(
+              totalDeviationSeconds = uiState.totalDeviationSecondsInRange,
+              averageDeviationSeconds = uiState.averageDeviationSecondsInRange,
+              overtimeCount = uiState.overtimeSessionCountInRange,
+              earlyCount = uiState.earlySessionCountInRange,
+              onTimeCount = uiState.onTimeSessionCountInRange,
+              recentItems = uiState.recentDeviationItems,
             )
           }
 
@@ -201,16 +226,25 @@ private fun ExpressiveHeroAnalyticsCard(uiState: AnalyticsUiState) {
           }
           Column(horizontalAlignment = Alignment.End) {
             Text(
-              text = "累計專注總時長",
+              text = "累計實際專注",
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
             Text(
-              text = StudyFormatters.formatDurationMinutes(uiState.allTimeFocusMinutes),
+              text = StudyFormatters.formatDurationSeconds(uiState.allTimeFocusSeconds),
               style = MaterialTheme.typography.titleLarge,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onPrimaryContainer,
+              modifier = Modifier.testTag("analytics_all_time_focus_text"),
             )
+            if (uiState.allTimeFocusSessions > 0) {
+              Text(
+                text = "累計偏差 ${StudyFormatters.formatDeviationSeconds(uiState.allTimeDeviationSeconds)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.testTag("analytics_all_time_deviation_text"),
+              )
+            }
           }
         }
 

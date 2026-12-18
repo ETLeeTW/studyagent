@@ -70,7 +70,12 @@ data class PomodoroSessionEntity(
   val deviationSeconds: Int = 0, // positive = overdue / overtime, negative = finished early
   val completedAtMillis: Long = System.currentTimeMillis(),
   val dateKey: String,
-)
+) {
+  fun effectiveActualSeconds(): Int =
+    if (actualElapsedSeconds > 0) actualElapsedSeconds else (durationMinutes * 60).coerceAtLeast(0)
+
+  fun inferredPlannedSeconds(): Int = (effectiveActualSeconds() - deviationSeconds).coerceAtLeast(0)
+}
 
 class StudyTypeConverters {
   @TypeConverter

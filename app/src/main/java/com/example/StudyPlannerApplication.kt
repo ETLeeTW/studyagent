@@ -7,6 +7,7 @@ import com.example.data.calendar.CalendarSyncManager
 import com.example.data.local.StudyDatabase
 import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.repository.StudyRepository
+import com.example.ui.pomodoro.PomodoroTimerController
 
 class StudyPlannerApplication : Application(), Configuration.Provider {
   override val workManagerConfiguration: Configuration
@@ -35,6 +36,12 @@ class StudyPlannerApplication : Application(), Configuration.Provider {
       preferencesRepository = preferencesRepository,
       calendarDataSource = calendarDataSource,
       syncManager = calendarSyncManager,
+    )
+  }
+  val pomodoroController: PomodoroTimerController by lazy {
+    PomodoroTimerController(
+      appContext = this,
+      repository = repository,
     )
   }
 }

@@ -16,6 +16,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyDatabase
@@ -28,6 +31,7 @@ import com.example.data.repository.StudyRepository
 import com.example.domain.ChecklistItem
 import com.example.domain.CsvTimetableParser
 import com.example.domain.NotesChecklistCodec
+import com.example.util.StudyFormatters
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -215,6 +219,17 @@ class StudyPlannerTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("pomodoro_timer_text").assertIsDisplayed()
 
+    // Test Full-Screen Timer option and exit
+    composeTestRule.onNodeWithTag("pomodoro_fullscreen_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("pomodoro_fullscreen_container").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("fullscreen_pomodoro_timer_text").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("exit_fullscreen_button").performClick()
+    composeTestRule.waitForIdle()
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("pomodoro_fullscreen_container").fetchSemanticsNodes().isEmpty()
+    )
+
     composeTestRule.onNodeWithTag("nav_tab_timetable").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("open_csv_import_button").assertIsDisplayed()
@@ -222,8 +237,13 @@ class StudyPlannerTest {
     composeTestRule.onNodeWithTag("nav_tab_analytics").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("analytics_hero_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("analytics_all_time_focus_text").assertIsDisplayed()
     composeTestRule.onNodeWithTag("analytics_range_1").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule
+      .onNodeWithTag("analytics_lazy_column")
+      .performScrollToNode(hasTestTag("focus_deviation_card"))
+    composeTestRule.onNodeWithTag("focus_deviation_card").assertIsDisplayed()
     composeTestRule
       .onNodeWithTag("analytics_lazy_column")
       .performScrollToNode(hasTestTag("category_completion_chart_card"))
@@ -258,5 +278,148 @@ class StudyPlannerTest {
       composeTestRule.onAllNodesWithTag("auto_sync_interval_dropdown").fetchSemanticsNodes().isNotEmpty()
     }
     composeTestRule.onNodeWithTag("auto_sync_interval_dropdown").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `formatters and session helpers compute overtime and deviation accurately`() {
+    assertEquals("01:30", StudyFormatters.formatTimerRemaining(90))
+    assertEquals("+01:15", StudyFormatters.formatTimerRemaining(-75))
+    assertEquals("2 分 32 秒", StudyFormatters.formatDurationSeconds(152))
+    assertEquals("準時 (0 秒)", StudyFormatters.formatDeviationSeconds(0))
+    assertEquals("+1 分 15 秒", StudyFormatters.formatDeviationSeconds(75))
+    assertEquals("-45 秒", StudyFormatters.formatDeviationSeconds(-45))
+
+    val legacySession =
+      PomodoroSessionEntity(
+        mode = PomodoroMode.FOCUS,
+        durationMinutes = 25,
+        actualElapsedSeconds = 0,
+        deviationSeconds = 0,
+        dateKey = "2026-12-17",
+      )
+    assertEquals(1500, legacySession.effectiveActualSeconds())
+
+    val trackedSession =
+      PomodoroSessionEntity(
+        mode = PomodoroMode.FOCUS,
+        durationMinutes = 26,
+        actualElapsedSeconds = 1575,
+        deviationSeconds = 75,
+        dateKey = "2026-12-17",
+      )
+    assertEquals(1575, trackedSession.effectiveActualSeconds())
+    assertEquals(1500, trackedSession.inferredPlannedSeconds())
+  }
+
+  @Test
+  fun `database migration from v2 to v4 preserves all tasks courses and sessions`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dbName = "migration_test_v2_to_v4.db"
+    context.deleteDatabase(dbName)
+
+    val helper =
+      FrameworkSQLiteOpenHelperFactory()
+        .create(
+          SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(
+              object : SupportSQLiteOpenHelper.Callback(2) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `study_tasks` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `title` TEXT NOT NULL,
+                      `courseName` TEXT NOT NULL,
+                      `category` TEXT NOT NULL,
+                      `priority` TEXT NOT NULL,
+                      `notes` TEXT NOT NULL,
+                      `startTimeMillis` INTEGER NOT NULL,
+                      `dueTimeMillis` INTEGER NOT NULL,
+                      `isCompleted` INTEGER NOT NULL,
+                      `calendarEventId` INTEGER,
+                      `syncEnabled` INTEGER NOT NULL,
+                      `isDeleted` INTEGER NOT NULL,
+                      `updatedAtMillis` INTEGER NOT NULL,
+                      `lastSyncedAtMillis` INTEGER,
+                      `lastSyncedHash` TEXT
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_schedules` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `courseName` TEXT NOT NULL,
+                      `dayOfWeek` INTEGER NOT NULL,
+                      `startMinuteOfDay` INTEGER NOT NULL,
+                      `endMinuteOfDay` INTEGER NOT NULL,
+                      `classroom` TEXT NOT NULL,
+                      `instructor` TEXT NOT NULL,
+                      `colorIndex` INTEGER NOT NULL,
+                      `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `pomodoro_sessions` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `taskId` INTEGER,
+                      `taskTitleSnapshot` TEXT,
+                      `mode` TEXT NOT NULL,
+                      `durationMinutes` INTEGER NOT NULL,
+                      `completedAtMillis` INTEGER NOT NULL,
+                      `dateKey` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    "INSERT INTO `study_tasks` VALUES (1, '舊版作業', '計算機概論', 'HOMEWORK', 'HIGH', '', 1000, 2000, 0, NULL, 1, 0, 1000, NULL, NULL)"
+                  )
+                  db.execSQL(
+                    "INSERT INTO `course_schedules` VALUES (1, '線性代數', 1, 550, 660, 'E101', '陳教授', 0, 1000)"
+                  )
+                  db.execSQL(
+                    "INSERT INTO `pomodoro_sessions` VALUES (1, 1, '舊版作業', 'FOCUS', 25, 1500, '2026-12-17')"
+                  )
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+              }
+            )
+            .build()
+        )
+    helper.writableDatabase.close()
+
+    val migratedDb =
+      Room.databaseBuilder(context, StudyDatabase::class.java, dbName)
+        .addMigrations(
+          StudyDatabase.MIGRATION_1_2,
+          StudyDatabase.MIGRATION_2_3,
+          StudyDatabase.MIGRATION_3_4,
+        )
+        .allowMainThreadQueries()
+        .build()
+
+    try {
+      val tasks = migratedDb.studyTaskDao().observeActiveTasks().first()
+      assertEquals(1, tasks.size)
+      assertEquals("舊版作業", tasks.first().title)
+
+      val courses = migratedDb.courseScheduleDao().getAllCourses()
+      assertEquals(1, courses.size)
+      assertEquals("線性代數", courses.first().courseName)
+      assertEquals("114-2", courses.first().semester)
+
+      val sessions = migratedDb.pomodoroSessionDao().observeAllFocusSessions().first()
+      assertEquals(1, sessions.size)
+      assertEquals(25, sessions.first().durationMinutes)
+      assertEquals(0, sessions.first().actualElapsedSeconds)
+      assertEquals(1500, sessions.first().effectiveActualSeconds())
+    } finally {
+      migratedDb.close()
+      context.deleteDatabase(dbName)
+    }
   }
 }

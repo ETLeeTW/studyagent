@@ -303,8 +303,8 @@ private fun MonthlyCalendarCard(
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-              if (allCalendars.isEmpty()) "日曆篩選"
-              else "日曆 ($visibleCount/${allCalendars.size})"
+              if (allCalendars.isEmpty()) ""
+              else "($visibleCount/${allCalendars.size})"
             )
           }
         }

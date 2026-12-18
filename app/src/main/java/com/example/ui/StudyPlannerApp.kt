@@ -35,6 +35,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,7 +114,10 @@ private val NAV_TABS =
   )
 
 @Composable
-fun StudyPlannerApp() {
+fun StudyPlannerApp(
+  requestedTab: String? = null,
+  onRequestedTabConsumed: () -> Unit = {},
+) {
   val navController = rememberNavController()
   val navBackStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_SCHEDULE
@@ -129,6 +133,14 @@ fun StudyPlannerApp() {
       popUpTo(navController.graph.findStartDestination().id) { saveState = true }
       launchSingleTop = true
       restoreState = true
+    }
+  }
+
+  LaunchedEffect(requestedTab) {
+    val target = requestedTab
+    if (target != null && NAV_TABS.any { it.route == target }) {
+      navigateToTab(target)
+      onRequestedTabConsumed()
     }
   }
 

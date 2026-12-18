@@ -69,6 +69,14 @@ object StudyFormatters {
     return String.format(Locale.US, "%02d:%02d", mins, secs)
   }
 
+  fun formatTimerRemaining(remainingSeconds: Int): String {
+    val prefix = if (remainingSeconds < 0) "+" else ""
+    val absSeconds = kotlin.math.abs(remainingSeconds)
+    val mins = absSeconds / 60
+    val secs = absSeconds % 60
+    return String.format(Locale.US, "%s%02d:%02d", prefix, mins, secs)
+  }
+
   fun formatDurationMinutes(totalMinutes: Int): String {
     if (totalMinutes <= 0) return "0 分鐘"
     val hours = totalMinutes / 60
@@ -77,6 +85,36 @@ object StudyFormatters {
       hours > 0 && mins > 0 -> "${hours} 小時 ${mins} 分"
       hours > 0 -> "${hours} 小時"
       else -> "${mins} 分鐘"
+    }
+  }
+
+  fun formatDurationSeconds(totalSeconds: Int): String {
+    if (totalSeconds <= 0) return "0 秒"
+    val hours = totalSeconds / 3600
+    val mins = (totalSeconds % 3600) / 60
+    val secs = totalSeconds % 60
+    return when {
+      hours > 0 && mins > 0 -> "${hours} 小時 ${mins} 分"
+      hours > 0 -> "${hours} 小時"
+      mins > 0 && secs > 0 -> "${mins} 分 ${secs} 秒"
+      mins > 0 -> "${mins} 分鐘"
+      else -> "${secs} 秒"
+    }
+  }
+
+  fun formatDeviationSeconds(deviationSeconds: Int): String {
+    if (deviationSeconds == 0) return "準時 (0 秒)"
+    val sign = if (deviationSeconds > 0) "+" else "-"
+    val absSec = kotlin.math.abs(deviationSeconds)
+    val hours = absSec / 3600
+    val mins = (absSec % 3600) / 60
+    val secs = absSec % 60
+    return when {
+      hours > 0 && mins > 0 -> "${sign}${hours} 小時 ${mins} 分"
+      hours > 0 -> "${sign}${hours} 小時"
+      mins > 0 && secs > 0 -> "${sign}${mins} 分 ${secs} 秒"
+      mins > 0 -> "${sign}${mins} 分"
+      else -> "${sign}${secs} 秒"
     }
   }
 
