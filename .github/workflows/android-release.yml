@@ -3,6 +3,7 @@ name: Android Release APK
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 concurrency:
@@ -10,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build_release_apk:
@@ -93,6 +94,47 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           retention-days: 90
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          SOURCE_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          if [ -z "$SOURCE_APK" ] || [ ! -f "$SOURCE_APK" ]; then
+            echo "::error::Release APK not found."
+            exit 1
+          fi
+
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+            RELEASE_TITLE="StudyPlanner $RELEASE_TAG"
+            PRERELEASE_FLAG=""
+          else
+            SHORT_SHA="${GITHUB_SHA:0:7}"
+            RELEASE_TAG="build-${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
+            RELEASE_TITLE="StudyPlanner Build #${GITHUB_RUN_NUMBER} (${SHORT_SHA})"
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          ASSET_PATH="$RUNNER_TEMP/StudyPlanner-${RELEASE_TAG}.apk"
+          cp "$SOURCE_APK" "$ASSET_PATH"
+
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$ASSET_PATH" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$ASSET_PATH" \
+              --target "$GITHUB_SHA" \
+              --title "$RELEASE_TITLE" \
+              --generate-notes \
+              $PRERELEASE_FLAG
+          fi
+
+          rm -f "$ASSET_PATH"
 
       - name: Remove decoded keystore
         if: always()
