@@ -10,6 +10,9 @@ import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskCategory
+import com.example.domain.SessionDeviationSummary
+import com.example.domain.breakOnly
+import com.example.domain.focusOnly
 import com.example.util.StudyFormatters
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -93,6 +96,10 @@ data class AnalyticsUiState(
   val overtimeSessionCountInRange: Int = 0,
   val earlySessionCountInRange: Int = 0,
   val onTimeSessionCountInRange: Int = 0,
+  val focusDeviationInRange: SessionDeviationSummary = SessionDeviationSummary(),
+  val breakDeviationInRange: SessionDeviationSummary = SessionDeviationSummary(),
+  val recentFocusDeviationItems: List<FocusSessionDeviationItem> = emptyList(),
+  val recentBreakDeviationItems: List<FocusSessionDeviationItem> = emptyList(),
   val recentDeviationItems: List<FocusSessionDeviationItem> = emptyList(),
   val availableTasks: List<StudyTaskEntity> = emptyList(),
   val totalTasks: Int = 0,
@@ -110,12 +117,11 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
   val uiState: StateFlow<AnalyticsUiState> =
     combine(
         repository.activeTasks,
-        repository.allFocusSessions,
-        repository.recentPomodoroSessions,
+        repository.allPomodoroSessions,
         repository.allCourses,
         selectedRange,
-      ) { tasks, focusSessions, recentAllSessions, courses, range ->
-        buildAnalyticsState(tasks, focusSessions, recentAllSessions, courses, range)
+      ) { tasks, allSessions, courses, range ->
+        buildAnalyticsState(tasks, allSessions, courses, range)
       }
       .flowOn(Dispatchers.Default)
       .stateIn(
@@ -140,28 +146,34 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
 
   private fun buildAnalyticsState(
     tasks: List<StudyTaskEntity>,
-    focusSessions: List<PomodoroSessionEntity>,
-    recentAllSessions: List<PomodoroSessionEntity>,
+    allSessions: List<PomodoroSessionEntity>,
     courses: List<CourseScheduleEntity>,
     range: AnalyticsRange,
   ): AnalyticsUiState {
+    val focusSessions = allSessions.focusOnly()
+    val breakSessions = allSessions.breakOnly()
+
     val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     val shortFmt = SimpleDateFormat("MM/dd", Locale.US)
     val fullFmt = SimpleDateFormat("MM/dd (E)", Locale.TRADITIONAL_CHINESE)
 
-    val sessionsByDate = focusSessions.groupBy { it.dateKey }
+    val focusByDate = focusSessions.groupBy { it.dateKey }
+    val breakByDate = breakSessions.groupBy { it.dateKey }
     val dailyStats = mutableListOf<DailyFocusStat>()
-    val sessionsInRange = mutableListOf<PomodoroSessionEntity>()
+    val focusSessionsInRange = mutableListOf<PomodoroSessionEntity>()
+    val breakSessionsInRange = mutableListOf<PomodoroSessionEntity>()
     val cal = Calendar.getInstance()
     cal.add(Calendar.DAY_OF_YEAR, -(range.days - 1))
 
     repeat(range.days) {
       val date = cal.time
       val key = keyFmt.format(date)
-      val daySessions = sessionsByDate[key].orEmpty()
-      sessionsInRange.addAll(daySessions)
-      val dayActualSec = daySessions.sumOf { it.effectiveActualSeconds() }
-      val dayDevSec = daySessions.sumOf { it.deviationSeconds }
+      val dayFocusSessions = focusByDate[key].orEmpty()
+      val dayBreakSessions = breakByDate[key].orEmpty()
+      focusSessionsInRange.addAll(dayFocusSessions)
+      breakSessionsInRange.addAll(dayBreakSessions)
+      val dayActualSec = dayFocusSessions.sumOf { it.effectiveActualSeconds() }
+      val dayDevSec = dayFocusSessions.sumOf { it.deviationSeconds }
       dailyStats.add(
         DailyFocusStat(
           dateKey = key,
@@ -170,7 +182,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
           actualSeconds = dayActualSec,
           deviationSeconds = dayDevSec,
           minutes = dayActualSec / 60,
-          sessionCount = daySessions.size,
+          sessionCount = dayFocusSessions.size,
         )
       )
       cal.add(Calendar.DAY_OF_YEAR, 1)
@@ -182,30 +194,25 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
     val avgDailySec = if (dailyStats.isEmpty()) 0 else rangeSeconds / dailyStats.size
     val avgDailyMin = if (dailyStats.isEmpty()) 0f else (rangeSeconds / 60f) / dailyStats.size
 
-    val allTimeSec = focusSessions.sumOf { it.effectiveActualSeconds() }
-    val allTimeMin = allTimeSec / 60
-    val rangeDeviationSec = sessionsInRange.sumOf { it.deviationSeconds }
-    val allTimeDeviationSec = focusSessions.sumOf { it.deviationSeconds }
-    val avgDeviationSec =
-      if (sessionsInRange.isEmpty()) 0 else rangeDeviationSec / sessionsInRange.size
+    val focusDeviationInRange = SessionDeviationSummary.fromSessions(focusSessionsInRange)
+    val breakDeviationInRange = SessionDeviationSummary.fromSessions(breakSessionsInRange)
+    val allTimeFocusDeviation = SessionDeviationSummary.fromSessions(focusSessions)
 
-    val overtimeCount = sessionsInRange.count { it.deviationSeconds > 0 }
-    val earlyCount = sessionsInRange.count { it.deviationSeconds < 0 }
-    val onTimeCount = sessionsInRange.count { it.deviationSeconds == 0 }
+    fun PomodoroSessionEntity.toDeviationItem(): FocusSessionDeviationItem =
+      FocusSessionDeviationItem(
+        id = id,
+        taskId = taskId,
+        mode = mode,
+        title = taskTitleSnapshot?.takeIf { it.isNotBlank() } ?: "${mode.label}時段",
+        plannedSeconds = inferredPlannedSeconds(),
+        actualSeconds = effectiveActualSeconds(),
+        deviationSeconds = deviationSeconds,
+        completedAtMillis = completedAtMillis,
+      )
 
-    val recentItems =
-      recentAllSessions.take(8).map { session ->
-        FocusSessionDeviationItem(
-          id = session.id,
-          taskId = session.taskId,
-          mode = session.mode,
-          title = session.taskTitleSnapshot?.takeIf { it.isNotBlank() } ?: "${session.mode.label}時段",
-          plannedSeconds = session.inferredPlannedSeconds(),
-          actualSeconds = session.effectiveActualSeconds(),
-          deviationSeconds = session.deviationSeconds,
-          completedAtMillis = session.completedAtMillis,
-        )
-      }
+    val recentFocusItems = focusSessionsInRange.sortedByDescending { it.completedAtMillis }.take(6).map { it.toDeviationItem() }
+    val recentBreakItems = breakSessionsInRange.sortedByDescending { it.completedAtMillis }.take(6).map { it.toDeviationItem() }
+    val recentItems = allSessions.take(8).map { it.toDeviationItem() }
 
     val completedTasks = tasks.count { it.isCompleted }
     val totalTasks = tasks.size
@@ -242,15 +249,19 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
       totalFocusSessionsInRange = rangeSessions,
       averageDailyFocusSeconds = avgDailySec,
       averageDailyFocusMinutes = avgDailyMin,
-      allTimeFocusSeconds = allTimeSec,
-      allTimeFocusMinutes = allTimeMin,
-      allTimeFocusSessions = focusSessions.size,
-      totalDeviationSecondsInRange = rangeDeviationSec,
-      allTimeDeviationSeconds = allTimeDeviationSec,
-      averageDeviationSecondsInRange = avgDeviationSec,
-      overtimeSessionCountInRange = overtimeCount,
-      earlySessionCountInRange = earlyCount,
-      onTimeSessionCountInRange = onTimeCount,
+      allTimeFocusSeconds = allTimeFocusDeviation.totalActualSeconds,
+      allTimeFocusMinutes = allTimeFocusDeviation.totalActualSeconds / 60,
+      allTimeFocusSessions = allTimeFocusDeviation.sessionCount,
+      totalDeviationSecondsInRange = focusDeviationInRange.totalDeviationSeconds,
+      allTimeDeviationSeconds = allTimeFocusDeviation.totalDeviationSeconds,
+      averageDeviationSecondsInRange = focusDeviationInRange.averageDeviationSeconds,
+      overtimeSessionCountInRange = focusDeviationInRange.overtimeCount,
+      earlySessionCountInRange = focusDeviationInRange.earlyCount,
+      onTimeSessionCountInRange = focusDeviationInRange.onTimeCount,
+      focusDeviationInRange = focusDeviationInRange,
+      breakDeviationInRange = breakDeviationInRange,
+      recentFocusDeviationItems = recentFocusItems,
+      recentBreakDeviationItems = recentBreakItems,
       recentDeviationItems = recentItems,
       availableTasks = tasks,
       totalTasks = totalTasks,

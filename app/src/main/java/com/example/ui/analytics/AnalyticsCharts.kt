@@ -54,7 +54,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskCategory
+import com.example.domain.SessionDeviationSummary
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
@@ -287,12 +289,10 @@ fun DailyFocusBarChartCard(
 
 @Composable
 fun FocusDeviationCard(
-  totalDeviationSeconds: Int,
-  averageDeviationSeconds: Int,
-  overtimeCount: Int,
-  earlyCount: Int,
-  onTimeCount: Int,
-  recentItems: List<FocusSessionDeviationItem>,
+  focusSummary: SessionDeviationSummary,
+  breakSummary: SessionDeviationSummary,
+  recentFocusItems: List<FocusSessionDeviationItem>,
+  recentBreakItems: List<FocusSessionDeviationItem>,
   onEditSession: ((FocusSessionDeviationItem) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
@@ -302,75 +302,35 @@ fun FocusDeviationCard(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
-    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "計時偏差與實際耗時分析",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-          )
-          Text(
-            text = "比較設定目標與實際手動停止時間的偏差值",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        Surface(
-          shape = MaterialTheme.shapes.medium,
-          color =
-            when {
-              totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.errorContainer
-              totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.tertiaryContainer
-              else -> MaterialTheme.colorScheme.surfaceVariant
-            },
-        ) {
-          Text(
-            text = "平均 ${StudyFormatters.formatDeviationSeconds(averageDeviationSeconds)}",
-            style = MonoBadgeTextStyle,
-            color =
-              when {
-                totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.onErrorContainer
-                totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-              },
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-          )
-        }
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        DeviationCountPill(
-          label = "超時",
-          count = overtimeCount,
-          containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
-          contentColor = MaterialTheme.colorScheme.onErrorContainer,
-          modifier = Modifier.weight(1f),
+    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+      Column {
+        Text(
+          text = "計時偏差與實際耗時分析",
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
         )
-        DeviationCountPill(
-          label = "準時",
-          count = onTimeCount,
-          containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-          modifier = Modifier.weight(1f),
-        )
-        DeviationCountPill(
-          label = "提前",
-          count = earlyCount,
-          containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
-          contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-          modifier = Modifier.weight(1f),
+        Text(
+          text = "分別統計專注與休息的超時、準時及提前結束情況",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
 
-      if (recentItems.isEmpty()) {
+      DeviationSummarySection(
+        title = "專注（${focusSummary.sessionCount} 次）",
+        summary = focusSummary,
+        tagPrefix = "focus_deviation",
+        accentColor = MaterialTheme.colorScheme.secondary,
+      )
+
+      DeviationSummarySection(
+        title = "休息（${breakSummary.sessionCount} 次）",
+        summary = breakSummary,
+        tagPrefix = "break_deviation",
+        accentColor = MaterialTheme.colorScheme.tertiary,
+      )
+
+      if (recentFocusItems.isEmpty() && recentBreakItems.isEmpty()) {
         Box(
           modifier =
             Modifier.fillMaxWidth()
@@ -380,91 +340,219 @@ fun FocusDeviationCard(
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = "尚無計時偏差紀錄，完成番茄鐘或休息計時後將顯示設定與實際耗時差異",
+            text = "尚無計時偏差紀錄，完成番茄鐘或休息計時後將分別顯示設定與實際耗時差異",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       } else {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          recentItems.forEach { item ->
-            Surface(
-              modifier =
-                Modifier.fillMaxWidth()
-                  .clip(MaterialTheme.shapes.small)
-                  .let { base ->
-                    if (onEditSession != null) base.clickable { onEditSession(item) } else base
-                  }
-                  .testTag("analytics_session_row_${item.id}"),
-              shape = MaterialTheme.shapes.small,
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
-            ) {
-              Row(
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .padding(
-                      start = 12.dp,
-                      end = if (onEditSession != null) 4.dp else 12.dp,
-                      top = 8.dp,
-                      bottom = 8.dp,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = "[${item.mode.label}] ${item.title}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                  )
-                  Text(
-                    text =
-                      "設定 ${StudyFormatters.formatDurationSeconds(item.plannedSeconds)} → 實際 ${StudyFormatters.formatDurationSeconds(item.actualSeconds)}",
-                    style = MonoBadgeTextStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                  Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color =
-                      when {
-                        item.deviationSeconds > 0 -> MaterialTheme.colorScheme.errorContainer
-                        item.deviationSeconds < 0 -> MaterialTheme.colorScheme.tertiaryContainer
-                        else -> MaterialTheme.colorScheme.surfaceVariant
-                      },
-                  ) {
-                    Text(
-                      text = StudyFormatters.formatDeviationSeconds(item.deviationSeconds),
-                      style = MonoBadgeTextStyle,
-                      color =
-                        when {
-                          item.deviationSeconds > 0 -> MaterialTheme.colorScheme.onErrorContainer
-                          item.deviationSeconds < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
-                          else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                  }
-                  if (onEditSession != null) {
-                    IconButton(
-                      onClick = { onEditSession(item) },
-                      modifier = Modifier.testTag("analytics_edit_session_${item.id}"),
-                    ) {
-                      Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "變更所屬項目",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                      )
-                    }
-                  }
-                }
-              }
+        if (recentFocusItems.isNotEmpty()) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "近期專注紀錄",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.secondary,
+            )
+            recentFocusItems.forEach { item ->
+              DeviationSessionRow(
+                item = item,
+                onEditSession = onEditSession,
+              )
             }
+          }
+        }
+        if (recentBreakItems.isNotEmpty()) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = "近期休息紀錄",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.tertiary,
+            )
+            recentBreakItems.forEach { item ->
+              DeviationSessionRow(
+                item = item,
+                onEditSession = if (item.mode == PomodoroMode.FOCUS) onEditSession else null,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DeviationSummarySection(
+  title: String,
+  summary: SessionDeviationSummary,
+  tagPrefix: String,
+  accentColor: Color,
+) {
+  Column(
+    modifier = Modifier.fillMaxWidth().testTag("${tagPrefix}_section"),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Box(
+          modifier = Modifier.size(10.dp).clip(CircleShape).background(accentColor)
+        )
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+        )
+      }
+      Surface(
+        shape = MaterialTheme.shapes.medium,
+        color =
+          when {
+            summary.totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.errorContainer
+            summary.totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.tertiaryContainer
+            else -> MaterialTheme.colorScheme.surfaceVariant
+          },
+      ) {
+        Text(
+          text =
+            if (summary.sessionCount > 0) {
+              "平均 ${StudyFormatters.formatDeviationSeconds(summary.averageDeviationSeconds)}"
+            } else {
+              "尚無紀錄"
+            },
+          style = MonoBadgeTextStyle,
+          color =
+            when {
+              summary.totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.onErrorContainer
+              summary.totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
+              else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      DeviationCountPill(
+        label = "超時",
+        count = summary.overtimeCount,
+        durationSubtext =
+          if (summary.totalOvertimeSeconds > 0) "+${StudyFormatters.formatDurationSeconds(summary.totalOvertimeSeconds)}"
+          else null,
+        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.weight(1f).testTag("${tagPrefix}_overtime_pill"),
+      )
+      DeviationCountPill(
+        label = "準時",
+        count = summary.onTimeCount,
+        durationSubtext = null,
+        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.weight(1f).testTag("${tagPrefix}_ontime_pill"),
+      )
+      DeviationCountPill(
+        label = "提前",
+        count = summary.earlyCount,
+        durationSubtext =
+          if (summary.totalEarlySeconds > 0) "-${StudyFormatters.formatDurationSeconds(summary.totalEarlySeconds)}"
+          else null,
+        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        modifier = Modifier.weight(1f).testTag("${tagPrefix}_early_pill"),
+      )
+    }
+  }
+}
+
+@Composable
+private fun DeviationSessionRow(
+  item: FocusSessionDeviationItem,
+  onEditSession: ((FocusSessionDeviationItem) -> Unit)?,
+) {
+  Surface(
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(MaterialTheme.shapes.small)
+        .let { base ->
+          if (onEditSession != null) base.clickable { onEditSession(item) } else base
+        }
+        .testTag("analytics_session_row_${item.id}"),
+    shape = MaterialTheme.shapes.small,
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+  ) {
+    Row(
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(
+            start = 12.dp,
+            end = if (onEditSession != null) 4.dp else 12.dp,
+            top = 8.dp,
+            bottom = 8.dp,
+          ),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "[${item.mode.label}] ${item.title}",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text =
+            "設定 ${StudyFormatters.formatDurationSeconds(item.plannedSeconds)} → 實際 ${StudyFormatters.formatDurationSeconds(item.actualSeconds)}",
+          style = MonoBadgeTextStyle,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        Surface(
+          shape = MaterialTheme.shapes.small,
+          color =
+            when {
+              item.deviationSeconds > 0 -> MaterialTheme.colorScheme.errorContainer
+              item.deviationSeconds < 0 -> MaterialTheme.colorScheme.tertiaryContainer
+              else -> MaterialTheme.colorScheme.surfaceVariant
+            },
+        ) {
+          Text(
+            text = StudyFormatters.formatDeviationSeconds(item.deviationSeconds),
+            style = MonoBadgeTextStyle,
+            color =
+              when {
+                item.deviationSeconds > 0 -> MaterialTheme.colorScheme.onErrorContainer
+                item.deviationSeconds < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+              },
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          )
+        }
+        if (onEditSession != null) {
+          IconButton(
+            onClick = { onEditSession(item) },
+            modifier = Modifier.testTag("analytics_edit_session_${item.id}"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.Edit,
+              contentDescription = "變更所屬項目",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(18.dp),
+            )
           }
         }
       }
@@ -476,6 +564,7 @@ fun FocusDeviationCard(
 private fun DeviationCountPill(
   label: String,
   count: Int,
+  durationSubtext: String?,
   containerColor: Color,
   contentColor: Color,
   modifier: Modifier = Modifier,
@@ -486,7 +575,7 @@ private fun DeviationCountPill(
     color = containerColor,
   ) {
     Column(
-      modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+      modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       Text(
@@ -500,6 +589,13 @@ private fun DeviationCountPill(
         style = MaterialTheme.typography.labelSmall,
         color = contentColor,
       )
+      if (durationSubtext != null) {
+        Text(
+          text = durationSubtext,
+          style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+          color = contentColor,
+        )
+      }
     }
   }
 }

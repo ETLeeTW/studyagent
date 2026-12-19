@@ -312,6 +312,23 @@ fun PomodoroScreen(
                 )
               }
             }
+            if (uiState.todayBreakSessions.isNotEmpty()) {
+              item(key = "pomodoro_break_sessions_header") {
+                Text(
+                  text = "今日休息紀錄",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.tertiary,
+                )
+              }
+              items(uiState.todayBreakSessions, key = { it.id }) { session ->
+                PomodoroSessionRow(
+                  session = session,
+                  onEditTask = null,
+                  modifier = Modifier.animateItem(),
+                )
+              }
+            }
           }
         }
       } else {
@@ -425,6 +442,26 @@ fun PomodoroScreen(
               PomodoroSessionRow(
                 session = session,
                 onEditTask = { editingSession = session },
+                modifier = Modifier.animateItem(),
+              )
+            }
+          }
+
+          if (uiState.todayBreakSessions.isNotEmpty()) {
+            item(key = "pomodoro_break_sessions_header") {
+              Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                  text = "今日休息紀錄",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.tertiary,
+                )
+              }
+            }
+            items(uiState.todayBreakSessions, key = { it.id }) { session ->
+              PomodoroSessionRow(
+                session = session,
+                onEditTask = null,
                 modifier = Modifier.animateItem(),
               )
             }
@@ -1095,23 +1132,47 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
           )
         }
       }
-      if (uiState.todayFocusCount > 0) {
+      val focusDev = uiState.todayFocusDeviation
+      if (focusDev.sessionCount > 0) {
         Surface(
-          modifier = Modifier.align(Alignment.CenterHorizontally),
+          modifier = Modifier.align(Alignment.CenterHorizontally).testTag("today_focus_deviation_summary"),
           shape = MaterialTheme.shapes.small,
           color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
         ) {
           Text(
-            text = "今日累計偏差：${StudyFormatters.formatDeviationSeconds(uiState.todayDeviationSeconds)}",
+            text =
+              "專注偏差：超時 ${focusDev.overtimeCount} 次 (+${StudyFormatters.formatDurationSeconds(focusDev.totalOvertimeSeconds)}) · 提前 ${focusDev.earlyCount} 次 (-${StudyFormatters.formatDurationSeconds(focusDev.totalEarlySeconds)})",
             style = MonoBadgeTextStyle,
-            color =
-              when {
-                uiState.todayDeviationSeconds > 0 -> MaterialTheme.colorScheme.error
-                uiState.todayDeviationSeconds < 0 -> MaterialTheme.colorScheme.tertiary
-                else -> MaterialTheme.colorScheme.onSurface
-              },
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
+        }
+      }
+      val breakDev = uiState.todayBreakDeviation
+      if (breakDev.sessionCount > 0) {
+        Surface(
+          modifier = Modifier.fillMaxWidth().testTag("today_break_deviation_summary"),
+          shape = MaterialTheme.shapes.medium,
+          color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            Text(
+              text =
+                "今日休息 ${breakDev.sessionCount} 次 · 實際 ${StudyFormatters.formatDurationSeconds(breakDev.totalActualSeconds)}",
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            Text(
+              text =
+                "休息偏差：超時 ${breakDev.overtimeCount} 次 (+${StudyFormatters.formatDurationSeconds(breakDev.totalOvertimeSeconds)}) · 提前 ${breakDev.earlyCount} 次 (-${StudyFormatters.formatDurationSeconds(breakDev.totalEarlySeconds)})",
+              style = MonoBadgeTextStyle,
+              color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+          }
         }
       }
     }
@@ -1121,22 +1182,30 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
 @Composable
 private fun PomodoroSessionRow(
   session: PomodoroSessionEntity,
-  onEditTask: () -> Unit,
+  onEditTask: (() -> Unit)?,
   modifier: Modifier = Modifier,
 ) {
   val actualSec = session.effectiveActualSeconds()
   val deviationSec = session.deviationSeconds
+  val isFocus = session.mode == PomodoroMode.FOCUS
   Surface(
     modifier =
       modifier.fillMaxWidth()
         .clip(MaterialTheme.shapes.small)
-        .clickable(onClick = onEditTask)
+        .let { base -> if (onEditTask != null) base.clickable(onClick = onEditTask) else base }
         .testTag("pomodoro_session_row_${session.id}"),
     shape = MaterialTheme.shapes.small,
     color = MaterialTheme.colorScheme.surface,
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(
+            start = 14.dp,
+            end = if (onEditTask != null) 6.dp else 14.dp,
+            top = 8.dp,
+            bottom = 8.dp,
+          ),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -1148,12 +1217,16 @@ private fun PomodoroSessionRow(
         Icon(
           imageVector = Icons.Default.Timer,
           contentDescription = null,
-          tint = MaterialTheme.colorScheme.secondary,
+          tint =
+            if (isFocus) MaterialTheme.colorScheme.secondary
+            else MaterialTheme.colorScheme.tertiary,
           modifier = Modifier.size(18.dp),
         )
         Column {
           Text(
-            text = session.taskTitleSnapshot ?: "自由專注時段",
+            text =
+              if (isFocus) session.taskTitleSnapshot ?: "自由專注時段"
+              else "${session.mode.label}時段",
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1190,16 +1263,18 @@ private fun PomodoroSessionRow(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
           )
         }
-        IconButton(
-          onClick = onEditTask,
-          modifier = Modifier.testTag("edit_session_task_${session.id}"),
-        ) {
-          Icon(
-            imageVector = Icons.Default.Edit,
-            contentDescription = "變更所屬項目",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-          )
+        if (onEditTask != null) {
+          IconButton(
+            onClick = onEditTask,
+            modifier = Modifier.testTag("edit_session_task_${session.id}"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.Edit,
+              contentDescription = "變更所屬項目",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(18.dp),
+            )
+          }
         }
       }
     }

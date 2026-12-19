@@ -42,11 +42,15 @@ class StudyRepository(
   fun observeCoursesBySemester(semester: String): Flow<List<CourseScheduleEntity>> =
     courseDao.observeCoursesBySemester(semester)
   val allFocusSessions: Flow<List<PomodoroSessionEntity>> = pomodoroDao.observeAllFocusSessions()
+  val allPomodoroSessions: Flow<List<PomodoroSessionEntity>> = pomodoroDao.observeAllSessions()
   val recentPomodoroSessions: Flow<List<PomodoroSessionEntity>> = pomodoroDao.observeRecentSessions()
   val syncPreferences: Flow<SyncPreferencesState> = preferencesRepository.preferencesFlow
 
   fun observeTodayFocusSessions(dateKey: String = todayDateKey()): Flow<List<PomodoroSessionEntity>> =
     pomodoroDao.observeTodayFocusSessions(dateKey)
+
+  fun observeTodayAllSessions(dateKey: String = todayDateKey()): Flow<List<PomodoroSessionEntity>> =
+    pomodoroDao.observeTodayAllSessions(dateKey)
 
   suspend fun saveTask(task: StudyTaskEntity): Long {
     val now = System.currentTimeMillis()

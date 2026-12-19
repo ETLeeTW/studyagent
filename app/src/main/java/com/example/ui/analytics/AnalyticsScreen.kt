@@ -121,12 +121,10 @@ fun AnalyticsScreen(
           }
           item(key = "analytics_wide_row_deviation") {
             FocusDeviationCard(
-              totalDeviationSeconds = uiState.totalDeviationSecondsInRange,
-              averageDeviationSeconds = uiState.averageDeviationSecondsInRange,
-              overtimeCount = uiState.overtimeSessionCountInRange,
-              earlyCount = uiState.earlySessionCountInRange,
-              onTimeCount = uiState.onTimeSessionCountInRange,
-              recentItems = uiState.recentDeviationItems,
+              focusSummary = uiState.focusDeviationInRange,
+              breakSummary = uiState.breakDeviationInRange,
+              recentFocusItems = uiState.recentFocusDeviationItems,
+              recentBreakItems = uiState.recentBreakDeviationItems,
               onEditSession = { editingSession = it },
             )
           }
@@ -161,12 +159,10 @@ fun AnalyticsScreen(
 
           item(key = "analytics_focus_deviation") {
             FocusDeviationCard(
-              totalDeviationSeconds = uiState.totalDeviationSecondsInRange,
-              averageDeviationSeconds = uiState.averageDeviationSecondsInRange,
-              overtimeCount = uiState.overtimeSessionCountInRange,
-              earlyCount = uiState.earlySessionCountInRange,
-              onTimeCount = uiState.onTimeSessionCountInRange,
-              recentItems = uiState.recentDeviationItems,
+              focusSummary = uiState.focusDeviationInRange,
+              breakSummary = uiState.breakDeviationInRange,
+              recentFocusItems = uiState.recentFocusDeviationItems,
+              recentBreakItems = uiState.recentBreakDeviationItems,
               onEditSession = { editingSession = it },
             )
           }
@@ -261,7 +257,7 @@ private fun ExpressiveHeroAnalyticsCard(uiState: AnalyticsUiState) {
             )
             if (uiState.allTimeFocusSessions > 0) {
               Text(
-                text = "累計偏差 ${StudyFormatters.formatDeviationSeconds(uiState.allTimeDeviationSeconds)}",
+                text = "累計專注偏差 ${StudyFormatters.formatDeviationSeconds(uiState.allTimeDeviationSeconds)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.testTag("analytics_all_time_deviation_text"),

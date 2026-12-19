@@ -35,6 +35,9 @@ import com.example.domain.CsvTimetableParser
 import com.example.domain.NotesChecklistCodec
 import com.example.domain.ScheduleBatchParser
 import com.example.domain.ScheduleImportFormat
+import com.example.domain.SessionDeviationSummary
+import com.example.domain.breakOnly
+import com.example.domain.focusOnly
 import com.example.ui.pomodoro.PomodoroNotificationHelper
 import com.example.ui.pomodoro.PomodoroTimerController
 import com.example.ui.pomodoro.PomodoroTimerSnapshot
@@ -648,6 +651,77 @@ class StudyPlannerTest {
     assertEquals(runningTotal, controller.state.value.totalSeconds)
 
     controller.resetTimer()
+  }
+
+  @Test
+  fun `focus and break overtime and early finish deviations are calculated separately`() = runBlocking {
+    val todayKey = StudyRepository.todayDateKey()
+    db.pomodoroSessionDao().insert(
+      PomodoroSessionEntity(
+        mode = PomodoroMode.FOCUS,
+        durationMinutes = 28,
+        actualElapsedSeconds = 1680,
+        deviationSeconds = 180, // +3 min overtime
+        dateKey = todayKey,
+      )
+    )
+    db.pomodoroSessionDao().insert(
+      PomodoroSessionEntity(
+        mode = PomodoroMode.FOCUS,
+        durationMinutes = 22,
+        actualElapsedSeconds = 1320,
+        deviationSeconds = -180, // -3 min early (nets to 0, but counts stay separate!)
+        dateKey = todayKey,
+      )
+    )
+    db.pomodoroSessionDao().insert(
+      PomodoroSessionEntity(
+        mode = PomodoroMode.SHORT_BREAK,
+        durationMinutes = 7,
+        actualElapsedSeconds = 420,
+        deviationSeconds = 120, // +2 min overtime
+        dateKey = todayKey,
+      )
+    )
+    db.pomodoroSessionDao().insert(
+      PomodoroSessionEntity(
+        mode = PomodoroMode.LONG_BREAK,
+        durationMinutes = 14,
+        actualElapsedSeconds = 840,
+        deviationSeconds = -60, // -1 min early
+        dateKey = todayKey,
+      )
+    )
+    db.pomodoroSessionDao().insert(
+      PomodoroSessionEntity(
+        mode = PomodoroMode.SHORT_BREAK,
+        durationMinutes = 5,
+        actualElapsedSeconds = 300,
+        deviationSeconds = 0, // on time
+        dateKey = todayKey,
+      )
+    )
+
+    val allToday = db.pomodoroSessionDao().observeTodayAllSessions(todayKey).first()
+    assertEquals(5, allToday.size)
+
+    val focusSummary = SessionDeviationSummary.fromSessions(allToday.focusOnly())
+    assertEquals(2, focusSummary.sessionCount)
+    assertEquals(1, focusSummary.overtimeCount)
+    assertEquals(180, focusSummary.totalOvertimeSeconds)
+    assertEquals(1, focusSummary.earlyCount)
+    assertEquals(180, focusSummary.totalEarlySeconds)
+    assertEquals(0, focusSummary.onTimeCount)
+    assertEquals(0, focusSummary.totalDeviationSeconds)
+
+    val breakSummary = SessionDeviationSummary.fromSessions(allToday.breakOnly())
+    assertEquals(3, breakSummary.sessionCount)
+    assertEquals(1, breakSummary.overtimeCount)
+    assertEquals(120, breakSummary.totalOvertimeSeconds)
+    assertEquals(1, breakSummary.earlyCount)
+    assertEquals(60, breakSummary.totalEarlySeconds)
+    assertEquals(1, breakSummary.onTimeCount)
+    assertEquals(60, breakSummary.totalDeviationSeconds)
   }
 
   private fun waitForTagDisplayed(tag: String, timeoutMillis: Long = 5_000L) {

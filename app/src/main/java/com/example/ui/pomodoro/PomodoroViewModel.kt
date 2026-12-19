@@ -9,6 +9,9 @@ import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.model.PomodoroMode
 import com.example.data.repository.StudyRepository
+import com.example.domain.SessionDeviationSummary
+import com.example.domain.breakOnly
+import com.example.domain.focusOnly
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -33,7 +36,10 @@ data class PomodoroUiState(
   val todayActualFocusSeconds: Int = 0,
   val todayDeviationSeconds: Int = 0,
   val todayFocusMinutes: Int = 0,
+  val todayFocusDeviation: SessionDeviationSummary = SessionDeviationSummary(),
+  val todayBreakDeviation: SessionDeviationSummary = SessionDeviationSummary(),
   val todaySessions: List<PomodoroSessionEntity> = emptyList(),
+  val todayBreakSessions: List<PomodoroSessionEntity> = emptyList(),
   val lastCompletedMessage: String? = null,
   val isLiveNotificationDismissed: Boolean = false,
 ) {
@@ -61,15 +67,17 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     combine(
         controller.state,
         repository.activeTasks,
-        repository.observeTodayFocusSessions(StudyRepository.todayDateKey()),
-      ) { snapshot, allActiveTasks, sessions ->
+        repository.observeTodayAllSessions(StudyRepository.todayDateKey()),
+      ) { snapshot, allActiveTasks, allTodaySessions ->
         val unfinished = allActiveTasks.filter { !it.isCompleted }
         val matchedTask = unfinished.firstOrNull { it.id == snapshot.boundTaskId }
         if (matchedTask != null && snapshot.boundTaskTitle != matchedTask.title) {
           controller.syncBoundTaskTitle(matchedTask.id, matchedTask.title)
         }
-        val actualTotalSeconds = sessions.sumOf { it.effectiveActualSeconds() }
-        val totalDeviation = sessions.sumOf { it.deviationSeconds }
+        val focusSessions = allTodaySessions.focusOnly()
+        val breakSessions = allTodaySessions.breakOnly()
+        val focusSummary = SessionDeviationSummary.fromSessions(focusSessions)
+        val breakSummary = SessionDeviationSummary.fromSessions(breakSessions)
         PomodoroUiState(
           mode = snapshot.mode,
           focusDurationMinutes = snapshot.focusDurationMinutes,
@@ -83,11 +91,14 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
           boundTask = matchedTask,
           unfinishedTasks = unfinished,
           allTasks = allActiveTasks,
-          todayFocusCount = sessions.size,
-          todayActualFocusSeconds = actualTotalSeconds,
-          todayDeviationSeconds = totalDeviation,
-          todayFocusMinutes = actualTotalSeconds / 60,
-          todaySessions = sessions,
+          todayFocusCount = focusSummary.sessionCount,
+          todayActualFocusSeconds = focusSummary.totalActualSeconds,
+          todayDeviationSeconds = focusSummary.totalDeviationSeconds,
+          todayFocusMinutes = focusSummary.totalActualSeconds / 60,
+          todayFocusDeviation = focusSummary,
+          todayBreakDeviation = breakSummary,
+          todaySessions = focusSessions,
+          todayBreakSessions = breakSessions,
           lastCompletedMessage = snapshot.lastCompletedMessage,
           isLiveNotificationDismissed = snapshot.isLiveNotificationDismissed,
         )
