@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenRotation
@@ -48,13 +49,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.AppThemeMode
 import com.example.data.model.AppThemePalette
@@ -65,6 +74,7 @@ import com.example.ui.components.ExpressiveDropdownField
 import com.example.ui.components.ExpressiveMorphingLoader
 import com.example.ui.components.ExpressivePillButton
 import com.example.ui.components.ExpressiveSectionCard
+import com.example.ui.pomodoro.PomodoroNotificationHelper
 import com.example.util.StudyFormatters
 
 private val AUTO_SYNC_HOURS_OPTIONS = listOf(1, 6, 12, 24)
@@ -77,6 +87,31 @@ fun SyncScreen(
   modifier: Modifier = Modifier,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var hasNotificationPermission by remember(context) {
+    mutableStateOf(PomodoroNotificationHelper.hasNotificationPermission(context))
+  }
+  var canPostPromoted by remember(context) {
+    mutableStateOf(PomodoroNotificationHelper.canPostPromotedNotifications(context))
+  }
+
+  DisposableEffect(lifecycleOwner, context) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        hasNotificationPermission = PomodoroNotificationHelper.hasNotificationPermission(context)
+        canPostPromoted = PomodoroNotificationHelper.canPostPromotedNotifications(context)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  val notificationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+      hasNotificationPermission = PomodoroNotificationHelper.hasNotificationPermission(context)
+      canPostPromoted = PomodoroNotificationHelper.canPostPromotedNotifications(context)
+    }
 
   val permissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -145,6 +180,16 @@ fun SyncScreen(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
           ) {
+            LiveUpdateSettingsCard(
+              hasNotificationPermission = hasNotificationPermission,
+              canPostPromoted = canPostPromoted,
+              onRequestNotificationPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+              },
+              onOpenPromotionSettings = { PomodoroNotificationHelper.openPromotionSettings(context) },
+            )
             CalendarPermissionCard(
               hasPermissions = uiState.hasPermissions,
               onRequestPermission = {
@@ -180,6 +225,20 @@ fun SyncScreen(
               onToggleDynamicColor = viewModel::setDynamicColorEnabled,
               onSelectOrientation = viewModel::setScreenOrientationMode,
               onSelectPomodoroDefault = viewModel::setPomodoroFocusMinutes,
+              modifier = Modifier.animateItem(),
+            )
+          }
+
+          item(key = "live_update_settings_card") {
+            LiveUpdateSettingsCard(
+              hasNotificationPermission = hasNotificationPermission,
+              canPostPromoted = canPostPromoted,
+              onRequestNotificationPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+              },
+              onOpenPromotionSettings = { PomodoroNotificationHelper.openPromotionSettings(context) },
               modifier = Modifier.animateItem(),
             )
           }
@@ -603,3 +662,77 @@ private fun CalendarSyncSettingsSection(
     }
   }
 }
+
+@Composable
+private fun LiveUpdateSettingsCard(
+  hasNotificationPermission: Boolean,
+  canPostPromoted: Boolean,
+  onRequestNotificationPermission: () -> Unit,
+  onOpenPromotionSettings: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val isApi36 = PomodoroNotificationHelper.isLiveUpdateApiSupported()
+  val allReady = hasNotificationPermission && (!isApi36 || canPostPromoted)
+
+  ExpressiveSectionCard(
+    title = "即時動態通知 (Live Update)",
+    subtitle =
+      if (isApi36) {
+        "Android 16 狀態列膠囊與鎖定畫面進度追蹤"
+      } else {
+        "番茄鐘通知欄倒數與超時提醒（Android 16+ 支援升級為即時動態）"
+      },
+    icon = Icons.Default.NotificationsActive,
+    modifier = modifier.testTag("live_update_settings_card"),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.weight(1f),
+      ) {
+        Icon(
+          imageVector =
+            if (allReady) Icons.Default.CheckCircle else Icons.Default.NotificationsActive,
+          contentDescription = null,
+          tint =
+            if (allReady) MaterialTheme.colorScheme.secondary
+            else MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(20.dp),
+        )
+        Text(
+          text =
+            when {
+              !hasNotificationPermission -> "尚未允許發送通知，請先授權以啟用番茄鐘即時進度"
+              isApi36 && !canPostPromoted -> "已開啟通知，請於系統設定允許「即時動態通知」以顯示狀態列膠囊"
+              isApi36 -> "已啟用 Android 16 Live Update 即時動態通知"
+              else -> "已啟用即時通知（Android 16+ 自動升級為 Live Update）"
+            },
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+
+    if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      Button(
+        onClick = onRequestNotificationPermission,
+        modifier = Modifier.fillMaxWidth().testTag("grant_notification_permission_button"),
+      ) {
+        Text("允許通知權限")
+      }
+    } else if (isApi36 && !canPostPromoted) {
+      Button(
+        onClick = onOpenPromotionSettings,
+        modifier = Modifier.fillMaxWidth().testTag("open_live_update_settings_button"),
+      ) {
+        Text("開啟即時動態通知設定")
+      }
+    }
+  }
+}
+

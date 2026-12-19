@@ -22,8 +22,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -289,6 +293,7 @@ fun FocusDeviationCard(
   earlyCount: Int,
   onTimeCount: Int,
   recentItems: List<FocusSessionDeviationItem>,
+  onEditSession: ((FocusSessionDeviationItem) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   Card(
@@ -384,12 +389,25 @@ fun FocusDeviationCard(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           recentItems.forEach { item ->
             Surface(
-              modifier = Modifier.fillMaxWidth(),
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(MaterialTheme.shapes.small)
+                  .let { base ->
+                    if (onEditSession != null) base.clickable { onEditSession(item) } else base
+                  }
+                  .testTag("analytics_session_row_${item.id}"),
               shape = MaterialTheme.shapes.small,
               color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
             ) {
               Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .padding(
+                      start = 12.dp,
+                      end = if (onEditSession != null) 4.dp else 12.dp,
+                      top = 8.dp,
+                      bottom = 8.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
@@ -406,26 +424,44 @@ fun FocusDeviationCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
-                Surface(
-                  shape = MaterialTheme.shapes.small,
-                  color =
-                    when {
-                      item.deviationSeconds > 0 -> MaterialTheme.colorScheme.errorContainer
-                      item.deviationSeconds < 0 -> MaterialTheme.colorScheme.tertiaryContainer
-                      else -> MaterialTheme.colorScheme.surfaceVariant
-                    },
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                  Text(
-                    text = StudyFormatters.formatDeviationSeconds(item.deviationSeconds),
-                    style = MonoBadgeTextStyle,
+                  Surface(
+                    shape = MaterialTheme.shapes.small,
                     color =
                       when {
-                        item.deviationSeconds > 0 -> MaterialTheme.colorScheme.onErrorContainer
-                        item.deviationSeconds < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        item.deviationSeconds > 0 -> MaterialTheme.colorScheme.errorContainer
+                        item.deviationSeconds < 0 -> MaterialTheme.colorScheme.tertiaryContainer
+                        else -> MaterialTheme.colorScheme.surfaceVariant
                       },
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                  )
+                  ) {
+                    Text(
+                      text = StudyFormatters.formatDeviationSeconds(item.deviationSeconds),
+                      style = MonoBadgeTextStyle,
+                      color =
+                        when {
+                          item.deviationSeconds > 0 -> MaterialTheme.colorScheme.onErrorContainer
+                          item.deviationSeconds < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
+                          else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                  }
+                  if (onEditSession != null) {
+                    IconButton(
+                      onClick = { onEditSession(item) },
+                      modifier = Modifier.testTag("analytics_edit_session_${item.id}"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "變更所屬項目",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  }
                 }
               }
             }

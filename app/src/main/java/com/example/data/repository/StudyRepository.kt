@@ -178,6 +178,18 @@ class StudyRepository(
     )
   }
 
+  suspend fun reassignPomodoroSessionTask(
+    sessionId: Long,
+    taskId: Long?,
+    taskTitleSnapshot: String?,
+  ) {
+    pomodoroDao.updateTaskBinding(
+      sessionId = sessionId,
+      taskId = taskId,
+      taskTitleSnapshot = taskTitleSnapshot,
+    )
+  }
+
   fun hasCalendarPermissions(): Boolean = calendarDataSource.hasCalendarPermissions()
 
   fun hasReadCalendarPermission(): Boolean = calendarDataSource.hasReadCalendarPermission()

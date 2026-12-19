@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Notification
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -34,12 +35,16 @@ import com.example.domain.CsvTimetableParser
 import com.example.domain.NotesChecklistCodec
 import com.example.domain.ScheduleBatchParser
 import com.example.domain.ScheduleImportFormat
+import com.example.ui.pomodoro.PomodoroNotificationHelper
+import com.example.ui.pomodoro.PomodoroTimerController
+import com.example.ui.pomodoro.PomodoroTimerSnapshot
 import com.example.util.StudyFormatters
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -500,6 +505,149 @@ class StudyPlannerTest {
       .onNodeWithTag("schedule_lazy_column")
       .performScrollToNode(hasText("軟體工程期末專題規劃"))
     composeTestRule.onNodeWithText("軟體工程期末專題規劃").assertIsDisplayed()
+  }
+
+  @Test
+  fun `pomodoro session task binding can be reassigned to another task or free focus`() = runBlocking {
+    val now = System.currentTimeMillis()
+    val taskAId =
+      db.studyTaskDao()
+        .insert(
+          StudyTaskEntity(
+            title = "線代作業三",
+            courseName = "線性代數",
+            category = TaskCategory.HOMEWORK,
+            priority = TaskPriority.MEDIUM,
+            startTimeMillis = now,
+            dueTimeMillis = now + 3600_000L,
+          )
+        )
+    val taskBId =
+      db.studyTaskDao()
+        .insert(
+          StudyTaskEntity(
+            title = "演算法報告",
+            courseName = "演算法",
+            category = TaskCategory.PRESENTATION,
+            priority = TaskPriority.HIGH,
+            startTimeMillis = now,
+            dueTimeMillis = now + 7200_000L,
+          )
+        )
+    val todayKey = StudyRepository.todayDateKey()
+    val sessionId =
+      db.pomodoroSessionDao()
+        .insert(
+          PomodoroSessionEntity(
+            taskId = taskAId,
+            taskTitleSnapshot = "線代作業三",
+            mode = PomodoroMode.FOCUS,
+            durationMinutes = 25,
+            dateKey = todayKey,
+          )
+        )
+
+    db.pomodoroSessionDao().updateTaskBinding(sessionId, taskBId, "演算法報告")
+    val afterReassign = db.pomodoroSessionDao().observeTodayFocusSessions(todayKey).first().single()
+    assertEquals(taskBId, afterReassign.taskId)
+    assertEquals("演算法報告", afterReassign.taskTitleSnapshot)
+
+    db.pomodoroSessionDao().updateTaskBinding(sessionId, null, null)
+    val afterClear = db.pomodoroSessionDao().observeTodayFocusSessions(todayKey).first().single()
+    assertNull(afterClear.taskId)
+    assertNull(afterClear.taskTitleSnapshot)
+  }
+
+  @Test
+  fun `pomodoro live notification meets android 16 live update requirements across states`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+
+    val runningSnapshot =
+      PomodoroTimerSnapshot(
+        mode = PomodoroMode.FOCUS,
+        totalSeconds = 1500,
+        remainingSeconds = 1200,
+        elapsedSeconds = 300,
+        isRunning = true,
+        isOvertime = false,
+        boundTaskTitle = "作業系統複習",
+      )
+    val runningNotification = PomodoroNotificationHelper.buildLiveNotification(context, runningSnapshot)
+    assertTrue((runningNotification.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+    assertTrue(runningNotification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, false))
+    assertFalse(runningNotification.extras.getBoolean(Notification.EXTRA_COLORIZED, false))
+    assertTrue((runningNotification.flags and Notification.FLAG_GROUP_SUMMARY) == 0)
+    assertTrue(runningNotification.contentView == null)
+    assertTrue(runningNotification.deleteIntent != null)
+    assertTrue(!runningNotification.extras.getCharSequence(Notification.EXTRA_TITLE).isNullOrBlank())
+
+    val overtimeSnapshot =
+      runningSnapshot.copy(
+        remainingSeconds = -75,
+        elapsedSeconds = 1575,
+        isRunning = true,
+        isOvertime = true,
+      )
+    val overtimeNotification = PomodoroNotificationHelper.buildLiveNotification(context, overtimeSnapshot)
+    assertFalse(overtimeNotification.extras.getBoolean(Notification.EXTRA_COLORIZED, false))
+    assertTrue(overtimeNotification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, false))
+    assertEquals("+01:15", overtimeNotification.shortCriticalText)
+
+    val pausedSnapshot =
+      runningSnapshot.copy(
+        isRunning = false,
+        isOvertime = false,
+      )
+    val pausedNotification = PomodoroNotificationHelper.buildLiveNotification(context, pausedSnapshot)
+    assertEquals("已暫停", pausedNotification.shortCriticalText)
+    assertTrue(pausedNotification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, false))
+  }
+
+  @Test
+  fun `active pomodoro session is not interrupted by mode duration or task bind switches`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val controller = PomodoroTimerController(appContext = context, repository = app.repository)
+
+    // Idle mode switch works normally
+    controller.selectMode(PomodoroMode.SHORT_BREAK)
+    assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
+
+    // Start active short break session
+    controller.startOrPause()
+    assertTrue(controller.state.value.isRunning)
+
+    // Attempting to switch mode (different or same) must not truncate active session
+    controller.selectMode(PomodoroMode.FOCUS)
+    assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
+    assertTrue(controller.state.value.isRunning)
+
+    controller.selectMode(PomodoroMode.SHORT_BREAK)
+    assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
+    assertTrue(controller.state.value.isRunning)
+
+    // Binding a task from another tab must not interrupt an active break session
+    controller.bindTaskById(taskId = 99L, taskTitle = "線代作業")
+    assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
+    assertTrue(controller.state.value.isRunning)
+    assertEquals(99L, controller.state.value.boundTaskId)
+
+    // Resetting stops the session and unlocks mode switching again
+    controller.resetTimer()
+    assertFalse(controller.state.value.isRunning)
+    assertEquals(0, controller.state.value.elapsedSeconds)
+
+    controller.selectMode(PomodoroMode.FOCUS)
+    assertEquals(PomodoroMode.FOCUS, controller.state.value.mode)
+
+    // Active focus session must not be truncated by selectFocusDuration
+    controller.startOrPause()
+    val runningTotal = controller.state.value.totalSeconds
+    controller.selectFocusDuration(45)
+    assertTrue(controller.state.value.isRunning)
+    assertEquals(runningTotal, controller.state.value.totalSeconds)
+
+    controller.resetTimer()
   }
 
   private fun waitForTagDisplayed(tag: String, timeoutMillis: Long = 5_000L) {

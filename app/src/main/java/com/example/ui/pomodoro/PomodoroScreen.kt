@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Link
@@ -89,10 +91,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.model.PomodoroMode
+import androidx.compose.ui.draw.clip
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
+import com.example.ui.components.ReassignSessionTaskSheet
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.MonoTimerTextStyle
@@ -108,12 +115,28 @@ fun PomodoroScreen(
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   var showTaskPickerSheet by remember { mutableStateOf(false) }
+  var editingSession by remember { mutableStateOf<PomodoroSessionEntity?>(null) }
   var isFullscreen by remember { mutableStateOf(false) }
   var askedNotificationPermission by remember { mutableStateOf(false) }
+  var canPostPromoted by remember(context) {
+    mutableStateOf(PomodoroNotificationHelper.canPostPromotedNotifications(context))
+  }
+
+  DisposableEffect(lifecycleOwner, context) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        canPostPromoted = PomodoroNotificationHelper.canPostPromotedNotifications(context)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   val notificationPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+      canPostPromoted = PomodoroNotificationHelper.canPostPromotedNotifications(context)
       // Live notification updates automatically on the next tick when permission is granted.
     }
 
@@ -200,13 +223,29 @@ fun PomodoroScreen(
               onDismiss = viewModel::dismissCompletedMessage,
             )
 
-            ExpressiveConnectedSegmentedRow(
-              items = PomodoroMode.entries,
-              selectedItem = uiState.mode,
-              onSelect = viewModel::selectMode,
-              labelOf = { it.label },
-              tagOf = { _, modeItem -> "pomodoro_mode_${modeItem.name.lowercase()}" },
-            )
+            Column(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              ExpressiveConnectedSegmentedRow(
+                items = PomodoroMode.entries,
+                selectedItem = uiState.mode,
+                onSelect = viewModel::selectMode,
+                labelOf = { it.label },
+                enabled = !uiState.hasRecordedProgress,
+                tagOf = { _, modeItem -> "pomodoro_mode_${modeItem.name.lowercase()}" },
+              )
+              if (uiState.hasRecordedProgress) {
+                Text(
+                  text = "計時進行中已鎖定模式切換，請先「停止並紀錄」或「重設」",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.testTag("pomodoro_mode_locked_hint"),
+                )
+              }
+            }
 
             if (uiState.mode == PomodoroMode.FOCUS) {
               PomodoroDurationRow(
@@ -232,7 +271,13 @@ fun PomodoroScreen(
             )
 
             if (uiState.hasRecordedProgress) {
-              PomodoroLiveNotificationPill(isOvertime = uiState.isOvertime)
+              PomodoroLiveNotificationPill(
+                isOvertime = uiState.isOvertime,
+                isDismissed = uiState.isLiveNotificationDismissed,
+                canPostPromoted = canPostPromoted,
+                onOpenPromotionSettings = { PomodoroNotificationHelper.openPromotionSettings(context) },
+                onReshow = viewModel::reshowLiveNotification,
+              )
             }
           }
 
@@ -260,7 +305,11 @@ fun PomodoroScreen(
                 )
               }
               items(uiState.todaySessions, key = { it.id }) { session ->
-                PomodoroSessionRow(session = session, modifier = Modifier.animateItem())
+                PomodoroSessionRow(
+                  session = session,
+                  onEditTask = { editingSession = session },
+                  modifier = Modifier.animateItem(),
+                )
               }
             }
           }
@@ -284,13 +333,29 @@ fun PomodoroScreen(
           }
 
           item(key = "pomodoro_mode_selector") {
-            ExpressiveConnectedSegmentedRow(
-              items = PomodoroMode.entries,
-              selectedItem = uiState.mode,
-              onSelect = viewModel::selectMode,
-              labelOf = { it.label },
-              tagOf = { _, modeItem -> "pomodoro_mode_${modeItem.name.lowercase()}" },
-            )
+            Column(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              ExpressiveConnectedSegmentedRow(
+                items = PomodoroMode.entries,
+                selectedItem = uiState.mode,
+                onSelect = viewModel::selectMode,
+                labelOf = { it.label },
+                enabled = !uiState.hasRecordedProgress,
+                tagOf = { _, modeItem -> "pomodoro_mode_${modeItem.name.lowercase()}" },
+              )
+              if (uiState.hasRecordedProgress) {
+                Text(
+                  text = "計時進行中已鎖定模式切換，請先「停止並紀錄」或「重設」",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.testTag("pomodoro_mode_locked_hint"),
+                )
+              }
+            }
           }
 
           if (uiState.mode == PomodoroMode.FOCUS) {
@@ -324,7 +389,13 @@ fun PomodoroScreen(
 
           if (uiState.hasRecordedProgress) {
             item(key = "pomodoro_live_badge") {
-              PomodoroLiveNotificationPill(isOvertime = uiState.isOvertime)
+              PomodoroLiveNotificationPill(
+                isOvertime = uiState.isOvertime,
+                isDismissed = uiState.isLiveNotificationDismissed,
+                canPostPromoted = canPostPromoted,
+                onOpenPromotionSettings = { PomodoroNotificationHelper.openPromotionSettings(context) },
+                onReshow = viewModel::reshowLiveNotification,
+              )
             }
           }
 
@@ -351,7 +422,11 @@ fun PomodoroScreen(
               }
             }
             items(uiState.todaySessions, key = { it.id }) { session ->
-              PomodoroSessionRow(session = session, modifier = Modifier.animateItem())
+              PomodoroSessionRow(
+                session = session,
+                onEditTask = { editingSession = session },
+                modifier = Modifier.animateItem(),
+              )
             }
           }
         }
@@ -368,6 +443,21 @@ fun PomodoroScreen(
       onStartOrPause = handleStartOrPause,
       onFinishNow = viewModel::finishCurrentSessionNow,
       onExitFullscreen = { isFullscreen = false },
+    )
+  }
+
+  val targetSession = editingSession
+  if (targetSession != null) {
+    ReassignSessionTaskSheet(
+      sessionSummary =
+        "實際 ${StudyFormatters.formatDurationSeconds(targetSession.effectiveActualSeconds())} · ${StudyFormatters.formatTimeOnly(targetSession.completedAtMillis)}",
+      currentTaskId = targetSession.taskId,
+      tasks = uiState.allTasks,
+      onSelectTask = { selectedTask ->
+        viewModel.reassignSessionTask(targetSession.id, selectedTask)
+        editingSession = null
+      },
+      onDismiss = { editingSession = null },
     )
   }
 
@@ -612,33 +702,75 @@ private fun PomodoroOvertimeWarningBanner(uiState: PomodoroUiState) {
 }
 
 @Composable
-private fun PomodoroLiveNotificationPill(isOvertime: Boolean) {
+private fun PomodoroLiveNotificationPill(
+  isOvertime: Boolean,
+  isDismissed: Boolean,
+  canPostPromoted: Boolean,
+  onOpenPromotionSettings: () -> Unit,
+  onReshow: () -> Unit,
+) {
+  val needsPromotionSetting =
+    PomodoroNotificationHelper.isLiveUpdateApiSupported() && !canPostPromoted
+  val onClickAction: (() -> Unit)? =
+    when {
+      isDismissed -> onReshow
+      needsPromotionSetting -> onOpenPromotionSettings
+      else -> null
+    }
+  val containerColor =
+    when {
+      isOvertime -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f)
+      needsPromotionSetting -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+      isDismissed -> MaterialTheme.colorScheme.surfaceVariant
+      else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)
+    }
+  val contentColor =
+    when {
+      isOvertime -> MaterialTheme.colorScheme.onErrorContainer
+      needsPromotionSetting -> MaterialTheme.colorScheme.onTertiaryContainer
+      isDismissed -> MaterialTheme.colorScheme.onSurfaceVariant
+      else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+  val message =
+    when {
+      isDismissed -> "已略過即時動態通知 · 點擊重新顯示"
+      needsPromotionSetting -> "點擊開啟「即時動態 (Live Update)」顯示權限"
+      isOvertime -> "即時動態已同步超時狀態（可在狀態列或通知欄停止）"
+      PomodoroNotificationHelper.isLiveUpdateApiSupported() -> "Live Update 即時動態同步中"
+      else -> "即時通知欄倒數同步中"
+    }
+
   Surface(
     shape = MaterialTheme.shapes.large,
-    color =
-      if (isOvertime) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
-      else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-    modifier = Modifier.testTag("pomodoro_live_notification_pill"),
+    color = containerColor,
+    modifier =
+      Modifier.let { base ->
+          if (onClickAction != null) {
+            base
+              .heightIn(min = 48.dp)
+              .clip(MaterialTheme.shapes.large)
+              .clickable(onClick = onClickAction)
+          } else {
+            base.clip(MaterialTheme.shapes.large)
+          }
+        }
+        .testTag("pomodoro_live_notification_pill"),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Icon(
         imageVector = Icons.Default.NotificationsActive,
         contentDescription = null,
-        tint =
-          if (isOvertime) MaterialTheme.colorScheme.onErrorContainer
-          else MaterialTheme.colorScheme.onSecondaryContainer,
+        tint = contentColor,
         modifier = Modifier.size(16.dp),
       )
       Text(
-        text = if (isOvertime) "即時通知已同步超時狀態（可在通知欄停止並紀錄）" else "即時通知欄倒數同步中",
+        text = message,
         style = MaterialTheme.typography.labelMedium,
-        color =
-          if (isOvertime) MaterialTheme.colorScheme.onErrorContainer
-          else MaterialTheme.colorScheme.onSecondaryContainer,
+        color = contentColor,
       )
     }
   }
@@ -989,17 +1121,22 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
 @Composable
 private fun PomodoroSessionRow(
   session: PomodoroSessionEntity,
+  onEditTask: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val actualSec = session.effectiveActualSeconds()
   val deviationSec = session.deviationSeconds
   Surface(
-    modifier = modifier.fillMaxWidth(),
+    modifier =
+      modifier.fillMaxWidth()
+        .clip(MaterialTheme.shapes.small)
+        .clickable(onClick = onEditTask)
+        .testTag("pomodoro_session_row_${session.id}"),
     shape = MaterialTheme.shapes.small,
     color = MaterialTheme.colorScheme.surface,
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+      modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -1028,26 +1165,42 @@ private fun PomodoroSessionRow(
           )
         }
       }
-      Surface(
-        shape = MaterialTheme.shapes.small,
-        color =
-          when {
-            deviationSec > 0 -> MaterialTheme.colorScheme.errorContainer
-            deviationSec < 0 -> MaterialTheme.colorScheme.tertiaryContainer
-            else -> MaterialTheme.colorScheme.surfaceVariant
-          },
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
       ) {
-        Text(
-          text = StudyFormatters.formatDeviationSeconds(deviationSec),
-          style = MonoBadgeTextStyle,
+        Surface(
+          shape = MaterialTheme.shapes.small,
           color =
             when {
-              deviationSec > 0 -> MaterialTheme.colorScheme.onErrorContainer
-              deviationSec < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
-              else -> MaterialTheme.colorScheme.onSurfaceVariant
+              deviationSec > 0 -> MaterialTheme.colorScheme.errorContainer
+              deviationSec < 0 -> MaterialTheme.colorScheme.tertiaryContainer
+              else -> MaterialTheme.colorScheme.surfaceVariant
             },
-          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+        ) {
+          Text(
+            text = StudyFormatters.formatDeviationSeconds(deviationSec),
+            style = MonoBadgeTextStyle,
+            color =
+              when {
+                deviationSec > 0 -> MaterialTheme.colorScheme.onErrorContainer
+                deviationSec < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+              },
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          )
+        }
+        IconButton(
+          onClick = onEditTask,
+          modifier = Modifier.testTag("edit_session_task_${session.id}"),
+        ) {
+          Icon(
+            imageVector = Icons.Default.Edit,
+            contentDescription = "變更所屬項目",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+          )
+        }
       }
     }
   }

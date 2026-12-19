@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 @Immutable
 data class PomodoroUiState(
@@ -27,12 +28,14 @@ data class PomodoroUiState(
   val isOvertime: Boolean = false,
   val boundTask: StudyTaskEntity? = null,
   val unfinishedTasks: List<StudyTaskEntity> = emptyList(),
+  val allTasks: List<StudyTaskEntity> = emptyList(),
   val todayFocusCount: Int = 0,
   val todayActualFocusSeconds: Int = 0,
   val todayDeviationSeconds: Int = 0,
   val todayFocusMinutes: Int = 0,
   val todaySessions: List<PomodoroSessionEntity> = emptyList(),
   val lastCompletedMessage: String? = null,
+  val isLiveNotificationDismissed: Boolean = false,
 ) {
   val progress: Float
     get() =
@@ -57,9 +60,10 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
   val uiState: StateFlow<PomodoroUiState> =
     combine(
         controller.state,
-        repository.unfinishedTasks,
+        repository.activeTasks,
         repository.observeTodayFocusSessions(StudyRepository.todayDateKey()),
-      ) { snapshot, unfinished, sessions ->
+      ) { snapshot, allActiveTasks, sessions ->
+        val unfinished = allActiveTasks.filter { !it.isCompleted }
         val matchedTask = unfinished.firstOrNull { it.id == snapshot.boundTaskId }
         if (matchedTask != null && snapshot.boundTaskTitle != matchedTask.title) {
           controller.syncBoundTaskTitle(matchedTask.id, matchedTask.title)
@@ -78,12 +82,14 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
           isOvertime = snapshot.isOvertime,
           boundTask = matchedTask,
           unfinishedTasks = unfinished,
+          allTasks = allActiveTasks,
           todayFocusCount = sessions.size,
           todayActualFocusSeconds = actualTotalSeconds,
           todayDeviationSeconds = totalDeviation,
           todayFocusMinutes = actualTotalSeconds / 60,
           todaySessions = sessions,
           lastCompletedMessage = snapshot.lastCompletedMessage,
+          isLiveNotificationDismissed = snapshot.isLiveNotificationDismissed,
         )
       }
       .stateIn(
@@ -126,5 +132,19 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
 
   fun dismissCompletedMessage() {
     controller.dismissCompletedMessage()
+  }
+
+  fun reshowLiveNotification() {
+    controller.reshowLiveNotification()
+  }
+
+  fun reassignSessionTask(sessionId: Long, task: StudyTaskEntity?) {
+    viewModelScope.launch {
+      repository.reassignPomodoroSessionTask(
+        sessionId = sessionId,
+        taskId = task?.id,
+        taskTitleSnapshot = task?.title,
+      )
+    }
   }
 }

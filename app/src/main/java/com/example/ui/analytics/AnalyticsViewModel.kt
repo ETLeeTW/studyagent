@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 enum class AnalyticsRange(val days: Int, val label: String) {
   SEVEN_DAYS(7, "近 7 天"),
@@ -45,6 +46,7 @@ data class DailyFocusStat(
 @Immutable
 data class FocusSessionDeviationItem(
   val id: Long,
+  val taskId: Long?,
   val mode: PomodoroMode,
   val title: String,
   val plannedSeconds: Int,
@@ -92,6 +94,7 @@ data class AnalyticsUiState(
   val earlySessionCountInRange: Int = 0,
   val onTimeSessionCountInRange: Int = 0,
   val recentDeviationItems: List<FocusSessionDeviationItem> = emptyList(),
+  val availableTasks: List<StudyTaskEntity> = emptyList(),
   val totalTasks: Int = 0,
   val completedTasks: Int = 0,
   val completionRate: Float = 0f,
@@ -123,6 +126,16 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
 
   fun selectRange(range: AnalyticsRange) {
     selectedRange.value = range
+  }
+
+  fun reassignSessionTask(sessionId: Long, task: StudyTaskEntity?) {
+    viewModelScope.launch {
+      repository.reassignPomodoroSessionTask(
+        sessionId = sessionId,
+        taskId = task?.id,
+        taskTitleSnapshot = task?.title,
+      )
+    }
   }
 
   private fun buildAnalyticsState(
@@ -184,6 +197,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
       recentAllSessions.take(8).map { session ->
         FocusSessionDeviationItem(
           id = session.id,
+          taskId = session.taskId,
           mode = session.mode,
           title = session.taskTitleSnapshot?.takeIf { it.isNotBlank() } ?: "${session.mode.label}時段",
           plannedSeconds = session.inferredPlannedSeconds(),
@@ -238,6 +252,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
       earlySessionCountInRange = earlyCount,
       onTimeSessionCountInRange = onTimeCount,
       recentDeviationItems = recentItems,
+      availableTasks = tasks,
       totalTasks = totalTasks,
       completedTasks = completedTasks,
       completionRate = completionRate,

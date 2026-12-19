@@ -37,6 +37,7 @@ data class PomodoroTimerSnapshot(
   val boundTaskId: Long? = null,
   val boundTaskTitle: String? = null,
   val lastCompletedMessage: String? = null,
+  val isLiveNotificationDismissed: Boolean = false,
 ) {
   val isActiveSession: Boolean
     get() = isRunning || elapsedSeconds > 0
@@ -86,8 +87,11 @@ class PomodoroTimerController(
   }
 
   fun selectMode(newMode: PomodoroMode) {
-    pauseTimer(keepService = false)
-    val focusMins = _state.value.focusDurationMinutes
+    val current = _state.value
+    if (newMode == current.mode || current.isActiveSession) {
+      return
+    }
+    val focusMins = current.focusDurationMinutes
     val targetMins =
       when (newMode) {
         PomodoroMode.FOCUS -> focusMins
@@ -103,6 +107,7 @@ class PomodoroTimerController(
         isRunning = false,
         isOvertime = false,
         lastCompletedMessage = null,
+        isLiveNotificationDismissed = false,
       )
     }
     stopLiveService()
@@ -111,8 +116,7 @@ class PomodoroTimerController(
   fun selectFocusDuration(minutes: Int) {
     scope.launch { repository.setPomodoroFocusMinutes(minutes) }
     val current = _state.value
-    if (current.mode == PomodoroMode.FOCUS) {
-      pauseTimer(keepService = false)
+    if (current.mode == PomodoroMode.FOCUS && !current.isActiveSession) {
       _state.update {
         it.copy(
           focusDurationMinutes = minutes,
@@ -123,7 +127,6 @@ class PomodoroTimerController(
           isOvertime = false,
         )
       }
-      stopLiveService()
     } else {
       _state.update { it.copy(focusDurationMinutes = minutes) }
     }
@@ -134,7 +137,8 @@ class PomodoroTimerController(
   }
 
   fun bindTaskById(taskId: Long?, taskTitle: String? = null) {
-    if (_state.value.mode != PomodoroMode.FOCUS) {
+    val current = _state.value
+    if (current.mode != PomodoroMode.FOCUS && !current.isActiveSession) {
       selectMode(PomodoroMode.FOCUS)
     }
     _state.update {
@@ -171,6 +175,7 @@ class PomodoroTimerController(
         isRunning = false,
         isOvertime = false,
         lastCompletedMessage = null,
+        isLiveNotificationDismissed = false,
       )
     }
     stopLiveService()
@@ -203,6 +208,17 @@ class PomodoroTimerController(
     _state.update { it.copy(lastCompletedMessage = null) }
   }
 
+  fun markLiveNotificationDismissed() {
+    _state.update { it.copy(isLiveNotificationDismissed = true) }
+  }
+
+  fun reshowLiveNotification() {
+    _state.update { it.copy(isLiveNotificationDismissed = false) }
+    if (_state.value.isActiveSession) {
+      syncLiveService()
+    }
+  }
+
   private fun startTimer() {
     val before = _state.value
     if (before.remainingSeconds <= 0 && !before.isOvertime) {
@@ -210,7 +226,13 @@ class PomodoroTimerController(
         it.copy(remainingSeconds = it.totalSeconds, elapsedSeconds = 0, isOvertime = false)
       }
     }
-    _state.update { it.copy(isRunning = true, lastCompletedMessage = null) }
+    _state.update {
+      it.copy(
+        isRunning = true,
+        lastCompletedMessage = null,
+        isLiveNotificationDismissed = false,
+      )
+    }
     syncLiveService()
 
     timerJob?.cancel()
@@ -304,6 +326,7 @@ class PomodoroTimerController(
           elapsedSeconds = 0,
           isRunning = false,
           isOvertime = false,
+          isLiveNotificationDismissed = false,
           lastCompletedMessage =
             "已紀錄實際專注 $actualText$devText，建議切換至${nextBreak.label}。",
         )
@@ -318,6 +341,7 @@ class PomodoroTimerController(
           elapsedSeconds = 0,
           isRunning = false,
           isOvertime = false,
+          isLiveNotificationDismissed = false,
           lastCompletedMessage =
             "${finishedMode.label}已結束（實際 $actualText$devText），準備好開始下一輪專注吧！",
         )

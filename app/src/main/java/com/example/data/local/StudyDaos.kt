@@ -109,4 +109,9 @@ interface PomodoroSessionDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(session: PomodoroSessionEntity): Long
+
+  @Query(
+    "UPDATE pomodoro_sessions SET taskId = :taskId, taskTitleSnapshot = :taskTitleSnapshot WHERE id = :sessionId"
+  )
+  suspend fun updateTaskBinding(sessionId: Long, taskId: Long?, taskTitleSnapshot: String?)
 }

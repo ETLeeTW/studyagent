@@ -35,6 +35,10 @@ class PomodoroTimerService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val controller = (application as StudyPlannerApplication).pomodoroController
     when (intent?.action) {
+      PomodoroNotificationHelper.ACTION_NOTIFICATION_DISMISSED -> {
+        controller.markLiveNotificationDismissed()
+        return START_NOT_STICKY
+      }
       PomodoroNotificationHelper.ACTION_TOGGLE_PAUSE -> controller.startOrPause()
       PomodoroNotificationHelper.ACTION_STOP_AND_RECORD -> controller.finishCurrentSessionNow()
       PomodoroNotificationHelper.ACTION_RESET -> controller.resetTimer()
@@ -42,7 +46,9 @@ class PomodoroTimerService : Service() {
 
     val snapshot = controller.state.value
     if (snapshot.isActiveSession) {
-      promoteToForeground(snapshot)
+      if (!snapshot.isLiveNotificationDismissed) {
+        promoteToForeground(snapshot)
+      }
     } else {
       stopForegroundAndSelf()
     }
@@ -58,7 +64,7 @@ class PomodoroTimerService : Service() {
           if (snapshot.isActiveSession) {
             if (!hasStartedForeground) {
               promoteToForeground(snapshot)
-            } else {
+            } else if (!snapshot.isLiveNotificationDismissed) {
               updateNotification(snapshot)
             }
           } else {
@@ -88,6 +94,7 @@ class PomodoroTimerService : Service() {
   }
 
   private fun updateNotification(snapshot: PomodoroTimerSnapshot) {
+    if (snapshot.isLiveNotificationDismissed) return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
       ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
         PackageManager.PERMISSION_GRANTED

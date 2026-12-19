@@ -22,6 +22,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -31,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.components.ExpressiveWavyProgressBar
+import com.example.ui.components.ReassignSessionTaskSheet
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.util.StudyFormatters
 import kotlin.math.roundToInt
@@ -42,6 +46,7 @@ fun AnalyticsScreen(
   modifier: Modifier = Modifier,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  var editingSession by remember { mutableStateOf<FocusSessionDeviationItem?>(null) }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -122,6 +127,7 @@ fun AnalyticsScreen(
               earlyCount = uiState.earlySessionCountInRange,
               onTimeCount = uiState.onTimeSessionCountInRange,
               recentItems = uiState.recentDeviationItems,
+              onEditSession = { editingSession = it },
             )
           }
           item(key = "analytics_wide_row_2") {
@@ -161,6 +167,7 @@ fun AnalyticsScreen(
               earlyCount = uiState.earlySessionCountInRange,
               onTimeCount = uiState.onTimeSessionCountInRange,
               recentItems = uiState.recentDeviationItems,
+              onEditSession = { editingSession = it },
             )
           }
 
@@ -185,6 +192,21 @@ fun AnalyticsScreen(
         }
       }
     }
+  }
+
+  val targetSession = editingSession
+  if (targetSession != null) {
+    ReassignSessionTaskSheet(
+      sessionSummary =
+        "[${targetSession.mode.label}] 實際 ${StudyFormatters.formatDurationSeconds(targetSession.actualSeconds)} · ${StudyFormatters.formatTimeOnly(targetSession.completedAtMillis)}",
+      currentTaskId = targetSession.taskId,
+      tasks = uiState.availableTasks,
+      onSelectTask = { selectedTask ->
+        viewModel.reassignSessionTask(targetSession.id, selectedTask)
+        editingSession = null
+      },
+      onDismiss = { editingSession = null },
+    )
   }
 }
 

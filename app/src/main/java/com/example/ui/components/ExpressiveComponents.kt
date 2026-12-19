@@ -85,6 +85,7 @@ fun <T> ExpressiveConnectedSegmentedRow(
   onSelect: (T) -> Unit,
   labelOf: (T) -> String,
   modifier: Modifier = Modifier,
+  enabled: Boolean = true,
   tagPrefix: String = "expressive_seg",
   tagOf: ((Int, T) -> String)? = null,
 ) {
@@ -124,16 +125,23 @@ fun <T> ExpressiveConnectedSegmentedRow(
       val containerColor by
         animateColorAsState(
           targetValue =
-            if (selected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+            when {
+              selected && enabled -> MaterialTheme.colorScheme.primary
+              selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+              enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+              else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
+            },
           animationSpec = ExpressiveMotion.effectsSpring(),
           label = "seg_bg_$index",
         )
       val contentColor by
         animateColorAsState(
           targetValue =
-            if (selected) MaterialTheme.colorScheme.onPrimary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            when {
+              selected -> MaterialTheme.colorScheme.onPrimary
+              enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+              else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+            },
           animationSpec = ExpressiveMotion.effectsSpring(),
           label = "seg_fg_$index",
         )
@@ -151,12 +159,13 @@ fun <T> ExpressiveConnectedSegmentedRow(
           Modifier.weight(1f)
             .defaultMinSize(minHeight = 48.dp)
             .graphicsLayer {
-              val s = scaleState.value
+              val s = if (enabled) scaleState.value else 1f
               scaleX = s
               scaleY = s
             }
             .clip(shape)
             .clickable(
+              enabled = enabled,
               interactionSource = interactionSource,
               indication = androidx.compose.material3.ripple(),
               role = Role.RadioButton,
