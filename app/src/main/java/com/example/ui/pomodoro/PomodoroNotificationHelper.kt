@@ -212,8 +212,15 @@ object PomodoroNotificationHelper {
         .addAction(0, "停止並紀錄", stopPendingIntent)
         .build()
 
-    runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+        PackageManager.PERMISSION_GRANTED
+    ) {
+      return
+    }
+    try {
       NotificationManagerCompat.from(context).notify(OVERTIME_ALERT_NOTIFICATION_ID, notification)
+    } catch (_: SecurityException) {
     }
   }
 

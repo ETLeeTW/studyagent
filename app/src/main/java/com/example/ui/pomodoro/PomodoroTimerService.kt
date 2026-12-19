@@ -1,12 +1,15 @@
 package com.example.ui.pomodoro
 
+import android.Manifest
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.example.StudyPlannerApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,11 +88,17 @@ class PomodoroTimerService : Service() {
   }
 
   private fun updateNotification(snapshot: PomodoroTimerSnapshot) {
-    if (!PomodoroNotificationHelper.hasNotificationPermission(this)) return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+        PackageManager.PERMISSION_GRANTED
+    ) {
+      return
+    }
     val notification = PomodoroNotificationHelper.buildLiveNotification(this, snapshot)
-    runCatching {
+    try {
       NotificationManagerCompat.from(this)
         .notify(PomodoroNotificationHelper.LIVE_NOTIFICATION_ID, notification)
+    } catch (_: SecurityException) {
     }
   }
 

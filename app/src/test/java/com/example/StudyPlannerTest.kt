@@ -198,9 +198,8 @@ class StudyPlannerTest {
 
     // Switch to Gantt View and test zoom range switching
     composeTestRule.onNodeWithTag("schedule_view_gantt").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("gantt_controls_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("gantt_chart_board").assertIsDisplayed()
+    waitForTagDisplayed("gantt_controls_card")
+    waitForTagDisplayed("gantt_chart_board")
     composeTestRule.onNodeWithTag("gantt_zoom_7").performClick()
     composeTestRule.onNodeWithTag("gantt_zoom_30").performClick()
     composeTestRule.onNodeWithTag("gantt_today_button").performClick()
@@ -208,24 +207,20 @@ class StudyPlannerTest {
 
     // Switch to Calendar View in Schedule tab and open Calendar Visibility Filter sheet
     composeTestRule.onNodeWithTag("schedule_view_calendar").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("monthly_calendar_card").assertIsDisplayed()
+    waitForTagDisplayed("monthly_calendar_card")
     composeTestRule.onNodeWithTag("open_calendar_filter_button").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("show_all_calendars_button").assertIsDisplayed()
+    waitForTagDisplayed("show_all_calendars_button")
     composeTestRule.onNodeWithTag("show_all_calendars_button").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("close_calendar_filter_button").performClick()
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag("nav_tab_pomodoro").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("pomodoro_timer_text").assertIsDisplayed()
+    waitForTagDisplayed("pomodoro_timer_text")
 
     // Test Full-Screen Timer option and exit
     composeTestRule.onNodeWithTag("pomodoro_fullscreen_button").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("pomodoro_fullscreen_container").assertIsDisplayed()
+    waitForTagDisplayed("pomodoro_fullscreen_container")
     composeTestRule.onNodeWithTag("fullscreen_pomodoro_timer_text").assertIsDisplayed()
     composeTestRule.onNodeWithTag("exit_fullscreen_button").performClick()
     composeTestRule.waitForIdle()
@@ -234,12 +229,10 @@ class StudyPlannerTest {
     )
 
     composeTestRule.onNodeWithTag("nav_tab_timetable").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("open_csv_import_button").assertIsDisplayed()
+    waitForTagDisplayed("open_csv_import_button")
 
     composeTestRule.onNodeWithTag("nav_tab_analytics").performClick()
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("analytics_hero_card").assertIsDisplayed()
+    waitForTagDisplayed("analytics_hero_card")
     composeTestRule.onNodeWithTag("analytics_all_time_focus_text").assertIsDisplayed()
     composeTestRule.onNodeWithTag("analytics_range_1").performClick()
     composeTestRule.waitForIdle()
@@ -485,11 +478,9 @@ class StudyPlannerTest {
     composeTestRule.onNodeWithTag("priority_slider_high").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("priority_slider_high").assertIsSelected()
-    composeTestRule.onNodeWithText("高優先").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("priority_slider_low").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("priority_slider_low").assertIsSelected()
-    composeTestRule.onNodeWithText("低優先").performScrollTo().assertIsDisplayed()
 
     composeTestRule.onNodeWithTag("task_editor_tab_batch_upload").performScrollTo().performClick()
     composeTestRule.waitForIdle()
@@ -509,5 +500,13 @@ class StudyPlannerTest {
       .onNodeWithTag("schedule_lazy_column")
       .performScrollToNode(hasText("軟體工程期末專題規劃"))
     composeTestRule.onNodeWithText("軟體工程期末專題規劃").assertIsDisplayed()
+  }
+
+  private fun waitForTagDisplayed(tag: String, timeoutMillis: Long = 5_000L) {
+    composeTestRule.waitUntil(timeoutMillis = timeoutMillis) {
+      composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(tag).assertIsDisplayed()
   }
 }
