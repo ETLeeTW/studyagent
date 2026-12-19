@@ -80,6 +80,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -594,6 +595,15 @@ private fun PomodoroFullScreenOverlay(
     }
   }
 
+  val overlayBackgroundColor =
+    if (uiState.isOvertime) {
+      MaterialTheme.colorScheme.errorContainer
+        .copy(alpha = 0.24f)
+        .compositeOver(MaterialTheme.colorScheme.background)
+    } else {
+      MaterialTheme.colorScheme.background
+    }
+
   Dialog(
     onDismissRequest = onExitFullscreen,
     properties =
@@ -605,23 +615,22 @@ private fun PomodoroFullScreenOverlay(
     BackHandler(onBack = onExitFullscreen)
     Surface(
       modifier = Modifier.fillMaxSize().testTag("pomodoro_fullscreen_container"),
-      color =
-        if (uiState.isOvertime) {
-          MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f)
-        } else {
-          MaterialTheme.colorScheme.background
-        },
+      color = overlayBackgroundColor,
     ) {
       BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),
+        modifier =
+          Modifier.fillMaxSize()
+            .safeDrawingPadding()
+            .padding(horizontal = 16.dp, vertical = 16.dp),
       ) {
-        val compactHeight = maxHeight < 520.dp
-        val ringSize = if (compactHeight) 210.dp else 300.dp
+        val reservedForChrome = if (uiState.isOvertime) 260.dp else 170.dp
+        val maxRingByHeight = (maxHeight - reservedForChrome).coerceAtLeast(180.dp)
+        val maxRingByWidth = (maxWidth - 24.dp).coerceAtLeast(180.dp)
+        val ringSize = minOf(maxRingByHeight, maxRingByWidth, 300.dp)
 
         Column(
-          modifier = Modifier.fillMaxSize(),
+          modifier = Modifier.fillMaxSize().padding(bottom = 12.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.SpaceBetween,
         ) {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -633,6 +642,7 @@ private fun PomodoroFullScreenOverlay(
               color =
                 if (uiState.isOvertime) MaterialTheme.colorScheme.errorContainer
                 else MaterialTheme.colorScheme.secondaryContainer,
+              modifier = Modifier.weight(1f, fill = false),
             ) {
               Text(
                 text =
@@ -648,6 +658,8 @@ private fun PomodoroFullScreenOverlay(
               )
             }
 
+            Spacer(modifier = Modifier.width(12.dp))
+
             FilledTonalButton(
               onClick = onExitFullscreen,
               contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -659,23 +671,28 @@ private fun PomodoroFullScreenOverlay(
                 modifier = Modifier.size(18.dp),
               )
               Spacer(modifier = Modifier.width(6.dp))
-              Text("退出全螢幕")
+              Text("退出全螢幕", maxLines = 1, softWrap = false)
             }
           }
 
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+          Box(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentAlignment = Alignment.Center,
           ) {
-            PomodoroOvertimeWarningBanner(uiState = uiState)
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+              PomodoroOvertimeWarningBanner(uiState = uiState)
 
-            PomodoroTimerRing(
-              uiState = uiState,
-              animatedProgressState = animatedProgressState,
-              ringColor = ringColor,
-              ringSize = ringSize,
-              useFullscreenTimerTestTag = true,
-            )
+              PomodoroTimerRing(
+                uiState = uiState,
+                animatedProgressState = animatedProgressState,
+                ringColor = ringColor,
+                ringSize = ringSize,
+                useFullscreenTimerTestTag = true,
+              )
+            }
           }
 
           Column(
@@ -694,6 +711,7 @@ private fun PomodoroFullScreenOverlay(
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               textAlign = TextAlign.Center,
+              modifier = Modifier.testTag("fullscreen_keep_screen_on_hint"),
             )
           }
         }
@@ -967,16 +985,21 @@ private fun PomodoroControlButtons(
 ) {
   Row(
     modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     OutlinedButton(
       onClick = onReset,
+      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
       modifier = Modifier.testTag("pomodoro_reset_button"),
     ) {
-      Icon(imageVector = Icons.Default.Refresh, contentDescription = "重設計時器")
-      Spacer(modifier = Modifier.width(6.dp))
-      Text("重設")
+      Icon(
+        imageVector = Icons.Default.Refresh,
+        contentDescription = "重設計時器",
+        modifier = Modifier.size(18.dp),
+      )
+      Spacer(modifier = Modifier.width(4.dp))
+      Text("重設", maxLines = 1, softWrap = false)
     }
 
     val startCorner by
@@ -989,19 +1012,25 @@ private fun PomodoroControlButtons(
       onClick = onStartOrPause,
       shape = RoundedCornerShape(startCorner.coerceAtLeast(0.dp)),
       colors = ButtonDefaults.buttonColors(containerColor = ringColor),
-      contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+      contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
       modifier = Modifier.testTag("pomodoro_start_pause_button"),
     ) {
       Icon(
         imageVector = if (uiState.isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
         contentDescription = null,
+        modifier = Modifier.size(18.dp),
       )
-      Spacer(modifier = Modifier.width(8.dp))
-      Text(if (uiState.isRunning) "暫停" else if (uiState.elapsedSeconds > 0) "繼續" else "開始")
+      Spacer(modifier = Modifier.width(6.dp))
+      Text(
+        text = if (uiState.isRunning) "暫停" else if (uiState.elapsedSeconds > 0) "繼續" else "開始",
+        maxLines = 1,
+        softWrap = false,
+      )
     }
 
     FilledTonalButton(
       onClick = onFinishNow,
+      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
       colors =
         if (uiState.isOvertime) {
           ButtonDefaults.filledTonalButtonColors(
@@ -1016,9 +1045,15 @@ private fun PomodoroControlButtons(
       Icon(
         imageVector = if (uiState.hasRecordedProgress) Icons.Default.Stop else Icons.Default.SkipNext,
         contentDescription = "停止並紀錄",
+        modifier = Modifier.size(18.dp),
       )
       Spacer(modifier = Modifier.width(4.dp))
-      Text(if (uiState.hasRecordedProgress) "停止並紀錄" else "完成")
+      Text(
+        text = if (uiState.hasRecordedProgress) "停止並紀錄" else "完成",
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+      )
     }
   }
 }
