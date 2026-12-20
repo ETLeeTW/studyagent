@@ -280,7 +280,10 @@ class StudyPlannerTest {
     composeTestRule.onNodeWithTag("settings_screen_title").assertIsDisplayed()
     composeTestRule.onNodeWithTag("theme_mode_dark").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("theme_palette_dropdown").performClick()
+    composeTestRule
+      .onNodeWithTag("theme_palette_dropdown")
+      .performScrollTo()
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
     waitForTagDisplayed("palette_option_terracotta")
     composeTestRule.onNodeWithTag("palette_option_terracotta").performClick()
     composeTestRule.waitForIdle()
@@ -295,7 +298,9 @@ class StudyPlannerTest {
     composeTestRule
       .onNodeWithTag("settings_lazy_column")
       .performScrollToNode(hasTestTag("conflict_strategy_dropdown"))
-    composeTestRule.onNodeWithTag("conflict_strategy_dropdown").performClick()
+    composeTestRule
+      .onNodeWithTag("conflict_strategy_dropdown")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
     waitForTagDisplayed("strategy_app_wins")
     composeTestRule.onNodeWithTag("strategy_app_wins").performClick()
     composeTestRule.waitForIdle()
@@ -1342,8 +1347,12 @@ class StudyPlannerTest {
   }
 
   private fun waitForTagDisplayed(tag: String, timeoutMillis: Long = 5_000L) {
-    composeTestRule.waitUntil(timeoutMillis = timeoutMillis) {
-      composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    try {
+      composeTestRule.waitUntil(timeoutMillis = timeoutMillis) {
+        composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+      }
+    } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+      throw AssertionError("Timed out after ${timeoutMillis}ms waiting for testTag='$tag'", e)
     }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag(tag).assertIsDisplayed()

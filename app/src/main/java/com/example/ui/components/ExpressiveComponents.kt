@@ -53,6 +53,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -222,11 +223,18 @@ fun <T> ExpressiveDropdownField(
       label = "dropdown_chevron_rot",
     )
 
+  val currentEnabled by rememberUpdatedState(enabled)
+  val currentHasOptions by rememberUpdatedState(options.isNotEmpty())
+  val handleExpandedChange = remember {
+    { nextExpanded: Boolean ->
+      expanded = nextExpanded && currentEnabled && currentHasOptions
+    }
+  }
+  val handleDismissRequest = remember { { expanded = false } }
+
   ExposedDropdownMenuBox(
     expanded = expanded && enabled && options.isNotEmpty(),
-    onExpandedChange = { nextExpanded ->
-      expanded = nextExpanded && enabled && options.isNotEmpty()
-    },
+    onExpandedChange = handleExpandedChange,
     modifier = modifier.fillMaxWidth(),
   ) {
     val selectedSwatch = selectedOption?.let { swatchColorOf?.invoke(it) }
@@ -285,7 +293,7 @@ fun <T> ExpressiveDropdownField(
 
     ExposedDropdownMenu(
       expanded = expanded && enabled && options.isNotEmpty(),
-      onDismissRequest = { expanded = false },
+      onDismissRequest = handleDismissRequest,
       shape = RoundedCornerShape(20.dp),
       containerColor = MaterialTheme.colorScheme.surface,
     ) {
