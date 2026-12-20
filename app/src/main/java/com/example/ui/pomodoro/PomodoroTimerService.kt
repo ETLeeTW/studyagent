@@ -34,25 +34,47 @@ class PomodoroTimerService : Service() {
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val controller = (application as StudyPlannerApplication).pomodoroController
-    when (intent?.action) {
-      PomodoroNotificationHelper.ACTION_NOTIFICATION_DISMISSED -> {
-        controller.markLiveNotificationDismissed()
-        return START_NOT_STICKY
+    val action = intent?.action
+
+    if (action == PomodoroNotificationHelper.ACTION_NOTIFICATION_DISMISSED) {
+      controller.markLiveNotificationDismissed()
+      return START_NOT_STICKY
+    }
+
+    if (!controller.isInitialRestoreComplete()) {
+      val currentSnapshot = controller.state.value
+      if (!currentSnapshot.isLiveNotificationDismissed) {
+        promoteToForeground(currentSnapshot)
       }
+      if (action != null) {
+        serviceScope.launch {
+          controller.awaitInitialRestore()
+          handleServiceAction(controller, action)
+        }
+      }
+      return START_STICKY
+    }
+
+    handleServiceAction(controller, action)
+
+    val snapshot = controller.state.value
+    return if (snapshot.isActiveSession) {
+      if (!snapshot.isLiveNotificationDismissed) {
+        promoteToForeground(snapshot)
+      }
+      START_STICKY
+    } else {
+      stopForegroundAndSelf()
+      START_NOT_STICKY
+    }
+  }
+
+  private fun handleServiceAction(controller: PomodoroTimerController, action: String?) {
+    when (action) {
       PomodoroNotificationHelper.ACTION_TOGGLE_PAUSE -> controller.startOrPause()
       PomodoroNotificationHelper.ACTION_STOP_AND_RECORD -> controller.finishCurrentSessionNow()
       PomodoroNotificationHelper.ACTION_RESET -> controller.resetTimer()
     }
-
-    val snapshot = controller.state.value
-    if (snapshot.isActiveSession) {
-      if (!snapshot.isLiveNotificationDismissed) {
-        promoteToForeground(snapshot)
-      }
-    } else {
-      stopForegroundAndSelf()
-    }
-    return START_NOT_STICKY
   }
 
   private fun observeControllerState() {
@@ -60,6 +82,7 @@ class PomodoroTimerService : Service() {
     stateJob?.cancel()
     stateJob =
       serviceScope.launch {
+        controller.awaitInitialRestore()
         controller.state.collectLatest { snapshot ->
           if (snapshot.isActiveSession) {
             if (!hasStartedForeground) {

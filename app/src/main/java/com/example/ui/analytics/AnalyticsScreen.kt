@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -83,13 +84,16 @@ fun AnalyticsScreen(
       )
     },
   ) { innerPadding ->
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+    BoxWithConstraints(
+      modifier = Modifier.fillMaxSize().padding(innerPadding),
+      contentAlignment = Alignment.TopCenter,
+    ) {
       val isWide = maxWidth >= 600.dp
 
       LazyColumn(
-        modifier = Modifier.fillMaxSize().testTag("analytics_lazy_column"),
+        modifier = Modifier.fillMaxSize().widthIn(max = 1040.dp).testTag("analytics_lazy_column"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         item(key = "analytics_hero") {
           ExpressiveHeroAnalyticsCard(
@@ -108,11 +112,18 @@ fun AnalyticsScreen(
           )
         }
 
+        item(key = "analytics_section_focus") {
+          AnalyticsSectionHeader(
+            title = "專注分析",
+            badge = uiState.selectedRange.label,
+          )
+        }
+
         if (isWide) {
-          item(key = "analytics_wide_row_1") {
+          item(key = "analytics_wide_focus_row") {
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(16.dp),
+              horizontalArrangement = Arrangement.spacedBy(14.dp),
               verticalAlignment = Alignment.Top,
             ) {
               DailyFocusBarChartCard(
@@ -124,39 +135,48 @@ fun AnalyticsScreen(
                 totalSessions = uiState.totalFocusSessionsInRange,
                 modifier = Modifier.weight(1f),
               )
+              FocusDeviationCard(
+                focusSummary = uiState.focusDeviationInRange,
+                breakSummary = uiState.breakDeviationInRange,
+                recentFocusItems = uiState.recentFocusDeviationItems,
+                recentBreakItems = uiState.recentBreakDeviationItems,
+                onEditSession = { editingSession = it },
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+
+          item(key = "analytics_section_tasks") {
+            AnalyticsSectionHeader(
+              title = "任務與課表",
+              badge = "整體概況",
+            )
+          }
+
+          item(key = "analytics_wide_tasks_row") {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(14.dp),
+              verticalAlignment = Alignment.Top,
+            ) {
               CategoryDonutChartCard(
                 categoryStats = uiState.categoryStats,
                 totalTasks = uiState.totalTasks,
                 completedTasks = uiState.completedTasks,
                 modifier = Modifier.weight(1f),
               )
-            }
-          }
-          item(key = "analytics_wide_row_deviation") {
-            FocusDeviationCard(
-              focusSummary = uiState.focusDeviationInRange,
-              breakSummary = uiState.breakDeviationInRange,
-              recentFocusItems = uiState.recentFocusDeviationItems,
-              recentBreakItems = uiState.recentBreakDeviationItems,
-              onEditSession = { editingSession = it },
-            )
-          }
-          item(key = "analytics_wide_row_2") {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(16.dp),
-              verticalAlignment = Alignment.Top,
-            ) {
               CategoryCompletionChartCard(
                 categoryStats = uiState.categoryStats,
                 modifier = Modifier.weight(1f),
               )
-              WeeklyCourseLoadChartCard(
-                weeklyStats = uiState.weeklyCourseStats,
-                totalWeeklyMinutes = uiState.totalWeeklyCourseMinutes,
-                modifier = Modifier.weight(1f),
-              )
             }
+          }
+
+          item(key = "analytics_weekly_course") {
+            WeeklyCourseLoadChartCard(
+              weeklyStats = uiState.weeklyCourseStats,
+              totalWeeklyMinutes = uiState.totalWeeklyCourseMinutes,
+            )
           }
         } else {
           item(key = "analytics_daily_focus") {
@@ -177,6 +197,13 @@ fun AnalyticsScreen(
               recentFocusItems = uiState.recentFocusDeviationItems,
               recentBreakItems = uiState.recentBreakDeviationItems,
               onEditSession = { editingSession = it },
+            )
+          }
+
+          item(key = "analytics_section_tasks") {
+            AnalyticsSectionHeader(
+              title = "任務與課表",
+              badge = "整體概況",
             )
           }
 
@@ -228,6 +255,31 @@ fun AnalyticsScreen(
         showGoalDialog = false
       },
       onDismiss = { showGoalDialog = false },
+    )
+  }
+}
+
+@Composable
+private fun AnalyticsSectionHeader(
+  title: String,
+  badge: String,
+  modifier: Modifier = Modifier,
+) {
+  Row(
+    modifier = modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = title,
+      style = MaterialTheme.typography.titleMedium,
+      fontWeight = FontWeight.Bold,
+      color = MaterialTheme.colorScheme.onBackground,
+    )
+    Text(
+      text = badge,
+      style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
   }
 }

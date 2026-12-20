@@ -1,0 +1,72 @@
+# 學程規劃（StudyPlanner）專案說明文件
+
+> **文件同步規則**：本專案同時維護給開發者閱讀的 [`README.md`](./README.md) 與給 AI Agent 查詢的 [`AGENTS.md`](./AGENTS.md)。每次調整功能、頁面結構、資料表或測試流程後，請務必同步更新這兩個檔案。
+
+---
+
+## 專案簡介
+
+**學程規劃（StudyPlanner）** 是一款以 **Kotlin + Jetpack Compose + Material 3（Expressive 風格）** 打造的 Android 學習時間與課業管理 App，支援單手與平板雙欄自適應排版，並完整以 **Room + DataStore + WorkManager** 在本機運作。
+
+### 核心功能一覽
+
+1. **時程管理（清單 / 月曆 / 甘特圖）**
+   - **排程清單**：支援搜尋、多條件篩選（自訂與預設類型、優先度、狀態、到期日、課程、日曆同步狀態）與多種排序；採用 Material 3 Expressive 分段圓角清單，預設分頁顯示並於底部提供「載入更多／收合清單」按鈕，以及左滑移除手勢（附「復原」Snackbar）。
+   - **任務編輯與批次匯入**：支援子任務待辦清單、到期前提醒通知、CSV / JSON 批次匯入，以及自由新增／編輯／刪除任務類型（刪除已有任務使用的類型時會自動歸類至「其他」）。
+   - **月曆視圖**：整合本機日曆事件與排程任務，每日行程分頁收折且任務同樣支援左滑移除。
+   - **甘特圖**：支援不同時間跨度縮放與快速跳轉至今日或指定任務。
+2. **番茄鐘計時器**
+   - 支援專注、短休息、長休息模式、自訂時長、任務綁定與全螢幕模式。
+   - **背景與跨更新持續倒數**：以目標時間戳搭配記憶體控制器、DataStore 持久化、`ForegroundService`（`START_STICKY`）、`AlarmManager` 喚醒與開機／更新復原廣播，確保切換背景、手機重開機或 App 覆蓋更新後倒數仍正確延續。
+   - **Android 16 Live Updates**：依「正常進行中、即將結束、已結束、超時」動態更新通知樣式、進度段與狀態膠囊文字（Chip）。
+3. **課表與學期管理**
+   - 提供週課表網格與每日清單切換，支援多學期建立／切換、單科增刪、整學期課表一鍵刪除，以及含 UTF-8 BOM 的課表 CSV 匯入（覆蓋或合併）。
+4. **學習統計**
+   - 頂部總覽卡呈現任務達成率、累計專注時長、日／週專注目標進度與連續達標天數，支援近 7 / 14 / 30 天切換與專注趨勢長條圖、類型分佈圓環圖、類型完成率及每週課時圖表。
+   - 計時偏差卡片分開統計專注與休息的超時／準時／提前次數，近期紀錄清單預設各保留最新 3 筆並收折其餘紀錄。
+5. **設定、日曆雙向同步與備份還原**
+   - 支援深淺主題模式、調色盤、動態色彩（Dynamic Color）、螢幕方向鎖定。
+   - 支援 `CalendarContract` 本機日曆雙向同步與多日曆顯示篩選。
+   - 支援完整 JSON 備份匯出與匯入（合併或覆蓋還原）。
+
+---
+
+## 技術架構與目錄導覽
+
+```text
+app/src/main/java/com/example/
+├── MainActivity.kt                  # 單一 Activity、Edge-to-Edge、方向設定與通知 Intent 導頁
+├── StudyPlannerApplication.kt       # 全域單例初始化（Room、DataStore、Repository、計時控制器）
+├── data/
+│   ├── local/                       # Room v5 資料庫、Entities（Task / Course / Session / Category）、DAOs 與 Migration 1→5
+│   ├── model/                       # 列舉與狀態模型（分類、優先度、番茄鐘模式、主題、偏好設定）
+│   ├── preferences/                 # DataStore 使用者偏好儲存庫
+│   ├── repository/                  # StudyRepository 單一資料來源（CRUD、復原、日曆同步、備份還原）
+│   ├── calendar/                    # CalendarContract 讀寫與 WorkManager 背景日曆同步
+│   └── reminder/                    # WorkManager 任務到期提醒與通知快速完成接收器
+├── domain/                          # 純 Kotlin 商業邏輯（CSV/JSON 解析、待辦編解碼、目標與偏差計算、備份編解碼）
+├── ui/
+│   ├── StudyPlannerApp.kt           # 導覽列（手機 Bottom Bar / 寬螢幕 Navigation Rail）與 5 大分頁路由
+│   ├── components/                  # Expressive 分段清單元件、左滑刪除容器、載入更多列、通用按鈕與進度條
+│   ├── schedule/                    # 時程畫面、篩選器、編輯彈窗、類型管理、月曆與甘特圖區塊
+│   ├── pomodoro/                    # 番茄鐘畫面、前景服務、Live Updates 通知、鬧鐘排程與更新復原接收器
+│   ├── timetable/                   # 課表網格、學期管理與 CSV 匯入介面
+│   ├── analytics/                   # 統計主畫面、Canvas 圖表與可收折近期紀錄清單
+│   ├── sync/                        # 設定、主題、日曆同步與 JSON 備份還原介面
+│   └── theme/                       # Material 3 色彩、字體排版與 Expressive 彈簧動畫參數
+└── util/                            # 日期、時間與偏差格式工具
+```
+
+---
+
+## 開發環境與測試指令
+
+- **建置規格**：`compileSdk 36.1`、`targetSdk 36`、`minSdk 24`、Compose BOM `2024.09.00`、Room `2.7.0`（KSP）。
+- **離線執行全部 Robolectric 單元與介面測試**：
+  ```bash
+  JAVA_TOOL_OPTIONS="-Drobolectric.offline=true -Drobolectric.dependency.dir=/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7" ./gradlew :app:testDebugUnitTest --console=plain
+  ```
+- **執行單一測試**：於上述指令後方加上 `--tests "com.example.StudyPlannerTest.<測試名稱>"`。
+- **專案注意事項**：
+  - 請勿修改 `app/build.gradle.kts` 中的 `signingConfigs` / `signingConfig` 或簽章金鑰檔案。
+  - 若變更 App 名稱，需同步更新 `app/src/main/res/values/strings.xml` 與根目錄 `metadata.json`。

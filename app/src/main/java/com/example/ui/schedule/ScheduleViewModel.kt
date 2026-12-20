@@ -48,10 +48,15 @@ enum class GanttZoomRange(val days: Int, val label: String) {
   MONTH(30, "30 天"),
 }
 
+const val SCHEDULE_PAGE_SIZE = 6
+
 @Immutable
 data class ScheduleUiState(
   val viewMode: ScheduleViewMode = ScheduleViewMode.LIST,
   val tasks: List<StudyTaskEntity> = emptyList(),
+  val displayedTasks: List<StudyTaskEntity> = emptyList(),
+  val remainingTaskCount: Int = 0,
+  val pageSize: Int = SCHEDULE_PAGE_SIZE,
   val allActiveTasks: List<StudyTaskEntity> = emptyList(),
   val categories: List<TaskCategoryEntity> = TaskCategoryEntity.defaults(),
   val categoriesByKey: Map<String, TaskCategoryEntity> =
@@ -92,6 +97,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
 
   private val viewMode = MutableStateFlow(ScheduleViewMode.LIST)
   private val filterState = MutableStateFlow(ScheduleFilterState())
+  private val visibleTaskLimit = MutableStateFlow(SCHEDULE_PAGE_SIZE)
   private val isSyncing = MutableStateFlow(false)
   private val permissionRefreshTrigger = MutableStateFlow(0)
 
@@ -111,6 +117,9 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
 
   private val _snackbarMessage = MutableStateFlow<String?>(null)
   val snackbarMessage: StateFlow<String?> = _snackbarMessage
+
+  private val _lastDeletedTask = MutableStateFlow<StudyTaskEntity?>(null)
+  val lastDeletedTask: StateFlow<StudyTaskEntity?> = _lastDeletedTask.asStateFlow()
 
   private val calendarDisplayStateFlow =
     combine(
@@ -147,6 +156,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         isSyncing,
         permissionRefreshTrigger,
         calendarDisplayStateFlow,
+        visibleTaskLimit,
       ) { values ->
         @Suppress("UNCHECKED_CAST")
         val allTasks = values[0] as List<StudyTaskEntity>
@@ -158,6 +168,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         val filters = values[4] as ScheduleFilterState
         val syncing = values[5] as Boolean
         val calState = values[7] as CalendarDisplayState
+        val limit = (values[8] as Int).coerceAtLeast(SCHEDULE_PAGE_SIZE)
 
         val categories = rawCategories.ifEmpty { TaskCategoryEntity.defaults() }
         val categoriesByKey = categories.associateBy { it.categoryKey }
@@ -166,12 +177,17 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         val completed = allTasks.count { it.isCompleted }
         val overdue = allTasks.count { !it.isCompleted && it.dueTimeMillis < now }
         val filtered = filterAndSortTasks(allTasks, filters, now, categoriesByKey)
+        val displayed = filtered.take(limit)
+        val remaining = (filtered.size - displayed.size).coerceAtLeast(0)
         val taskCourses =
           allTasks.map { it.courseName.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
 
         ScheduleUiState(
           viewMode = calState.viewMode,
           tasks = filtered,
+          displayedTasks = displayed,
+          remainingTaskCount = remaining,
+          pageSize = SCHEDULE_PAGE_SIZE,
           allActiveTasks = allTasks,
           categories = categories,
           categoriesByKey = categoriesByKey,
@@ -284,14 +300,28 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     ganttWindowStartMillis.value = startOfDayMillis(cal.timeInMillis)
   }
 
+  fun loadMoreTasks() {
+    visibleTaskLimit.update { it + SCHEDULE_PAGE_SIZE }
+  }
+
+  fun collapseTasks() {
+    visibleTaskLimit.value = SCHEDULE_PAGE_SIZE
+  }
+
+  private fun resetVisibleLimit() {
+    visibleTaskLimit.value = SCHEDULE_PAGE_SIZE
+  }
+
   fun setSearchQuery(query: String) {
     filterState.update { it.copy(searchQuery = query) }
+    resetVisibleLimit()
   }
 
   fun setCategoryFilter(categoryKey: String?) {
     filterState.update {
       it.copy(selectedCategories = if (categoryKey == null) emptySet() else setOf(categoryKey))
     }
+    resetVisibleLimit()
   }
 
   fun toggleCategoryFilter(categoryKey: String) {
@@ -301,6 +331,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         else current.selectedCategories + categoryKey
       current.copy(selectedCategories = next)
     }
+    resetVisibleLimit()
   }
 
   fun togglePriorityFilter(priority: TaskPriority) {
@@ -310,14 +341,17 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         else current.selectedPriorities + priority
       current.copy(selectedPriorities = next)
     }
+    resetVisibleLimit()
   }
 
   fun setStatusFilter(status: TaskStatusFilter) {
     filterState.update { it.copy(statusFilter = status) }
+    resetVisibleLimit()
   }
 
   fun setDueDateFilter(dueDate: TaskDueDateFilter) {
     filterState.update { it.copy(dueDateFilter = dueDate) }
+    resetVisibleLimit()
   }
 
   fun toggleCourseFilter(course: String) {
@@ -327,20 +361,24 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         else current.selectedCourses + course
       current.copy(selectedCourses = next)
     }
+    resetVisibleLimit()
   }
 
   fun setSyncFilter(syncFilter: TaskSyncFilter) {
     filterState.update { it.copy(syncFilter = syncFilter) }
+    resetVisibleLimit()
   }
 
   fun setSortOption(sortOption: TaskSortOption) {
     filterState.update { it.copy(sortOption = sortOption) }
+    resetVisibleLimit()
   }
 
   fun resetFilters(keepSearch: Boolean = true) {
     filterState.update { current ->
       ScheduleFilterState(searchQuery = if (keepSearch) current.searchQuery else "")
     }
+    resetVisibleLimit()
   }
 
   fun toggleShowCompleted() {
@@ -350,6 +388,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         else TaskStatusFilter.UNFINISHED
       current.copy(statusFilter = nextStatus)
     }
+    resetVisibleLimit()
   }
 
   fun refreshPermissions() {
@@ -514,7 +553,18 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       repository.deleteTask(task.id)
       refreshCalendarViewData()
-      _snackbarMessage.value = "已刪除「${task.title}」"
+      _lastDeletedTask.value = task
+      _snackbarMessage.value = "已移除「${task.title}」"
+    }
+  }
+
+  fun undoLastDelete() {
+    val task = _lastDeletedTask.value ?: return
+    _lastDeletedTask.value = null
+    viewModelScope.launch {
+      repository.restoreTask(task)
+      refreshCalendarViewData()
+      _snackbarMessage.value = "已復原「${task.title}」"
     }
   }
 
@@ -525,12 +575,14 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
       val result = repository.syncWithLocalCalendar()
       isSyncing.value = false
       refreshCalendarViewData()
+      _lastDeletedTask.value = null
       _snackbarMessage.value = result.message
     }
   }
 
   fun clearSnackbar() {
     _snackbarMessage.value = null
+    _lastDeletedTask.value = null
   }
 
   fun updateImportInput(text: String) {

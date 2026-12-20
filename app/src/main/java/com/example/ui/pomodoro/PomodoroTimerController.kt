@@ -1,17 +1,22 @@
 package com.example.ui.pomodoro
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.compose.runtime.Immutable
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.data.model.PomodoroMode
 import com.example.data.repository.StudyRepository
 import com.example.util.StudyFormatters
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class PomodoroTimerSnapshot(
@@ -47,6 +53,11 @@ data class PomodoroTimerSnapshot(
 class PomodoroTimerController(
   private val appContext: Context,
   private val repository: StudyRepository,
+  private val stateStore: PomodoroTimerStateStore = PomodoroTimerStateStore(appContext),
+  private val alarmScheduler: PomodoroAlarmScheduler = PomodoroAlarmScheduler(appContext),
+  private val elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() },
+  private val epochMillisProvider: () -> Long = { System.currentTimeMillis() },
+  private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -56,8 +67,28 @@ class PomodoroTimerController(
   private var timerJob: Job? = null
   private var latestTodayFocusCount: Int = 0
 
+  private val initialRestoreDeferred = CompletableDeferred<Unit>()
+  private var mutationVersion: Long = 0L
+
+  private var activeTargetElapsedRealtimeMs: Long = 0L
+  private var activeTargetEpochMs: Long = 0L
+  private var overtimeAlertPosted: Boolean = false
+
+  private val persistLock = Any()
+  private var pendingPersistState: PersistedPomodoroState? = null
+  private var isPersistLoopRunning: Boolean = false
+  private var persistLoopJob: Job? = null
+
   init {
     scope.launch {
+      try {
+        restoreFromPersistenceInternal(forceWallClockRebase = false, skipIfUserMutated = true)
+      } finally {
+        if (!initialRestoreDeferred.isCompleted) {
+          initialRestoreDeferred.complete(Unit)
+        }
+      }
+
       repository.syncPreferences.collect { prefs ->
         val savedFocus = prefs.pomodoroFocusMinutes.coerceIn(1, 180)
         val savedShort = prefs.pomodoroShortBreakMinutes.coerceIn(1, 60)
@@ -97,11 +128,70 @@ class PomodoroTimerController(
     }
   }
 
+  internal fun disposeForTest() {
+    timerJob?.cancel()
+    timerJob = null
+    scope.coroutineContext[Job]?.cancel()
+  }
+
+  fun isInitialRestoreComplete(): Boolean = initialRestoreDeferred.isCompleted
+
+  suspend fun awaitInitialRestore() {
+    initialRestoreDeferred.await()
+  }
+
+  fun hasPendingPersistence(): Boolean =
+    synchronized(persistLock) { isPersistLoopRunning || pendingPersistState != null }
+
+  suspend fun flushPersistence() {
+    while (true) {
+      val job = synchronized(persistLock) { persistLoopJob } ?: break
+      job.join()
+      val hasMore = synchronized(persistLock) { isPersistLoopRunning || pendingPersistState != null }
+      if (!hasMore) break
+    }
+  }
+
+  suspend fun restoreAndResumeIfNeeded(forceWallClockRebase: Boolean = false) {
+    awaitInitialRestore()
+    val current = _state.value
+    if (current.isRunning && activeTargetElapsedRealtimeMs != 0L) {
+      if (forceWallClockRebase && activeTargetEpochMs > 0L) {
+        val nowElapsed = elapsedRealtimeProvider()
+        val nowEpoch = epochMillisProvider()
+        val remainingMs = activeTargetEpochMs - nowEpoch
+        activeTargetElapsedRealtimeMs = nowElapsed + remainingMs
+        persistCurrentState(nowElapsed = nowElapsed)
+      }
+      syncRunningClockTick()
+      ensureTimerLoopRunning()
+      val remainingMs = activeTargetElapsedRealtimeMs - elapsedRealtimeProvider()
+      if (remainingMs > 0L) {
+        alarmScheduler.scheduleExpiry(activeTargetElapsedRealtimeMs)
+      } else {
+        alarmScheduler.cancel()
+      }
+      if (!_state.value.isLiveNotificationDismissed) {
+        syncLiveService()
+      }
+    } else if (current.isActiveSession) {
+      if (!current.isLiveNotificationDismissed) {
+        syncLiveService()
+      }
+    } else if (mutationVersion == 0L) {
+      restoreFromPersistenceInternal(
+        forceWallClockRebase = forceWallClockRebase,
+        skipIfUserMutated = true,
+      )
+    }
+  }
+
   fun selectMode(newMode: PomodoroMode) {
     val current = _state.value
     if (newMode == current.mode || current.isActiveSession) {
       return
     }
+    mutationVersion++
     val targetMins =
       when (newMode) {
         PomodoroMode.FOCUS -> current.focusDurationMinutes
@@ -120,11 +210,17 @@ class PomodoroTimerController(
         isLiveNotificationDismissed = false,
       )
     }
+    activeTargetElapsedRealtimeMs = 0L
+    activeTargetEpochMs = 0L
+    overtimeAlertPosted = false
+    alarmScheduler.cancel()
+    persistCurrentState()
     stopLiveService()
   }
 
   fun selectFocusDuration(minutes: Int) {
     val safeMinutes = minutes.coerceIn(1, 180)
+    mutationVersion++
     scope.launch { repository.setPomodoroFocusMinutes(safeMinutes) }
     val current = _state.value
     if (current.mode == PomodoroMode.FOCUS && !current.isActiveSession) {
@@ -138,8 +234,12 @@ class PomodoroTimerController(
           isOvertime = false,
         )
       }
+      persistCurrentState()
     } else {
       _state.update { it.copy(focusDurationMinutes = safeMinutes) }
+      if (current.isActiveSession) {
+        persistCurrentState()
+      }
     }
   }
 
@@ -147,6 +247,7 @@ class PomodoroTimerController(
     val safeFocus = focusMinutes.coerceIn(1, 180)
     val safeShort = shortBreakMinutes.coerceIn(1, 60)
     val safeLong = longBreakMinutes.coerceIn(1, 90)
+    mutationVersion++
     scope.launch { repository.setPomodoroDurations(safeFocus, safeShort, safeLong) }
     _state.update { current ->
       if (!current.isActiveSession) {
@@ -174,10 +275,13 @@ class PomodoroTimerController(
         )
       }
     }
+    persistCurrentState()
   }
 
   fun bindTask(taskId: Long?, taskTitle: String?) {
+    mutationVersion++
     _state.update { it.copy(boundTaskId = taskId, boundTaskTitle = taskTitle) }
+    persistCurrentState()
   }
 
   fun bindTaskById(taskId: Long?, taskTitle: String? = null) {
@@ -185,18 +289,23 @@ class PomodoroTimerController(
     if (current.mode != PomodoroMode.FOCUS && !current.isActiveSession) {
       selectMode(PomodoroMode.FOCUS)
     }
+    mutationVersion++
     _state.update {
       it.copy(
         boundTaskId = taskId,
         boundTaskTitle = taskTitle ?: if (taskId == it.boundTaskId) it.boundTaskTitle else null,
       )
     }
+    persistCurrentState()
   }
 
   fun syncBoundTaskTitle(taskId: Long?, resolvedTitle: String?) {
     val current = _state.value
     if (current.boundTaskId == taskId && current.boundTaskTitle != resolvedTitle) {
       _state.update { it.copy(boundTaskTitle = resolvedTitle) }
+      if (current.isActiveSession) {
+        persistCurrentState()
+      }
     }
   }
 
@@ -209,7 +318,8 @@ class PomodoroTimerController(
   }
 
   fun resetTimer() {
-    pauseTimer(keepService = false)
+    mutationVersion++
+    pauseTimer(keepService = false, persistAfterPause = false)
     PomodoroNotificationHelper.cancelOvertimeAlert(appContext)
     PomodoroNotificationHelper.cancelEndedNotification(appContext)
     val total = _state.value.totalSeconds
@@ -224,20 +334,35 @@ class PomodoroTimerController(
         isEnded = false,
       )
     }
+    activeTargetElapsedRealtimeMs = 0L
+    activeTargetEpochMs = 0L
+    overtimeAlertPosted = false
+    alarmScheduler.cancel()
+    persistCurrentState()
     stopLiveService()
   }
 
   fun finishCurrentSessionNow() {
+    mutationVersion++
+    if (_state.value.isRunning && activeTargetElapsedRealtimeMs != 0L) {
+      syncRunningClockTick(allowPersist = false)
+    }
     val current = _state.value
     val actualSec = current.elapsedSeconds.coerceAtLeast(1)
-    pauseTimer(keepService = false)
+    pauseTimer(keepService = false, persistAfterPause = false)
     PomodoroNotificationHelper.cancelOvertimeAlert(appContext)
     stopLiveService()
     PomodoroNotificationHelper.postEndedNotification(appContext, current, actualSec)
     recordAndAdvance(finishedSnapshot = current, actualSec = actualSec)
+    activeTargetElapsedRealtimeMs = 0L
+    activeTargetEpochMs = 0L
+    overtimeAlertPosted = false
+    alarmScheduler.cancel()
+    persistCurrentState()
   }
 
   fun completeBoundTask() {
+    mutationVersion++
     val taskId = _state.value.boundTaskId ?: return
     scope.launch {
       repository.toggleTaskCompleted(taskId, true)
@@ -248,6 +373,7 @@ class PomodoroTimerController(
           lastCompletedMessage = "已將綁定任務標記為完成！",
         )
       }
+      persistCurrentState()
     }
   }
 
@@ -256,17 +382,24 @@ class PomodoroTimerController(
   }
 
   fun markLiveNotificationDismissed() {
+    mutationVersion++
     _state.update { it.copy(isLiveNotificationDismissed = true) }
+    if (_state.value.isActiveSession) {
+      persistCurrentState()
+    }
   }
 
   fun reshowLiveNotification() {
+    mutationVersion++
     _state.update { it.copy(isLiveNotificationDismissed = false) }
     if (_state.value.isActiveSession) {
+      persistCurrentState()
       syncLiveService()
     }
   }
 
   private fun startTimer() {
+    mutationVersion++
     PomodoroNotificationHelper.cancelEndedNotification(appContext)
     val before = _state.value
     if (before.remainingSeconds <= 0 && !before.isOvertime) {
@@ -274,6 +407,16 @@ class PomodoroTimerController(
         it.copy(remainingSeconds = it.totalSeconds, elapsedSeconds = 0, isOvertime = false)
       }
     }
+    if (_state.value.elapsedSeconds == 0) {
+      overtimeAlertPosted = false
+    }
+
+    val nowElapsed = elapsedRealtimeProvider()
+    val nowEpoch = epochMillisProvider()
+    val remainingMs = _state.value.remainingSeconds * 1000L
+    activeTargetElapsedRealtimeMs = nowElapsed + remainingMs
+    activeTargetEpochMs = nowEpoch + remainingMs
+
     _state.update {
       it.copy(
         isRunning = true,
@@ -282,51 +425,209 @@ class PomodoroTimerController(
         isEnded = false,
       )
     }
+    persistCurrentState(nowElapsed = nowElapsed)
+
+    if (remainingMs > 0L) {
+      alarmScheduler.scheduleExpiry(activeTargetElapsedRealtimeMs)
+    } else {
+      alarmScheduler.cancel()
+    }
+
     syncLiveService()
+    ensureTimerLoopRunning()
+  }
 
-    timerJob?.cancel()
-    val startElapsed = SystemClock.elapsedRealtime()
-    val initialElapsed = _state.value.elapsedSeconds
-    val targetTotal = _state.value.totalSeconds
-
+  private fun ensureTimerLoopRunning() {
+    if (timerJob?.isActive == true) return
     timerJob =
       scope.launch {
         while (_state.value.isRunning) {
-          val tickElapsed =
-            initialElapsed + ((SystemClock.elapsedRealtime() - startElapsed) / 1000L).toInt()
-          val rem = targetTotal - tickElapsed
-          val enteredOvertimeNow = rem <= 0 && !_state.value.isOvertime
-          val nextOvertime = _state.value.isOvertime || rem <= 0
-
-          if (tickElapsed != _state.value.elapsedSeconds ||
-              rem != _state.value.remainingSeconds ||
-              enteredOvertimeNow
-          ) {
-            _state.update {
-              it.copy(
-                elapsedSeconds = tickElapsed,
-                remainingSeconds = rem,
-                isOvertime = nextOvertime,
-              )
-            }
-          }
-
-          if (enteredOvertimeNow) {
-            triggerVibration()
-            PomodoroNotificationHelper.postOvertimeAlert(appContext, _state.value)
-          }
-
+          syncRunningClockTick()
           delay(250L)
         }
       }
   }
 
-  private fun pauseTimer(keepService: Boolean) {
+  private fun syncRunningClockTick(allowPersist: Boolean = true) {
+    val current = _state.value
+    if (!current.isRunning || activeTargetElapsedRealtimeMs == 0L) return
+
+    val nowElapsed = elapsedRealtimeProvider()
+    val remainingMs = activeTargetElapsedRealtimeMs - nowElapsed
+    val targetTotal = current.totalSeconds.coerceAtLeast(1)
+    val elapsedMs = (targetTotal * 1000L - remainingMs).coerceAtLeast(0L)
+    val tickElapsed = (elapsedMs / 1000L).toInt()
+    val rem = targetTotal - tickElapsed
+    val enteredOvertimeNow = rem <= 0 && !overtimeAlertPosted
+    val nextOvertime = current.isOvertime || rem <= 0
+
+    if (tickElapsed != current.elapsedSeconds ||
+        rem != current.remainingSeconds ||
+        nextOvertime != current.isOvertime ||
+        enteredOvertimeNow
+    ) {
+      _state.update {
+        it.copy(
+          elapsedSeconds = tickElapsed,
+          remainingSeconds = rem,
+          isOvertime = nextOvertime,
+        )
+      }
+    }
+
+    if (enteredOvertimeNow) {
+      overtimeAlertPosted = true
+      alarmScheduler.cancel()
+      if (allowPersist) {
+        persistCurrentState(nowElapsed = nowElapsed)
+      }
+      triggerVibration()
+      PomodoroNotificationHelper.postOvertimeAlert(appContext, _state.value)
+    }
+  }
+
+  private fun pauseTimer(keepService: Boolean, persistAfterPause: Boolean = true) {
+    if (keepService && _state.value.isRunning && activeTargetElapsedRealtimeMs != 0L) {
+      syncRunningClockTick(allowPersist = false)
+    }
+    mutationVersion++
     timerJob?.cancel()
     timerJob = null
+    alarmScheduler.cancel()
+    activeTargetElapsedRealtimeMs = 0L
+    activeTargetEpochMs = 0L
     _state.update { it.copy(isRunning = false) }
-    if (keepService && _state.value.isActiveSession) {
+    if (persistAfterPause) {
+      persistCurrentState()
+    }
+    if (keepService && _state.value.isActiveSession && !_state.value.isLiveNotificationDismissed) {
       syncLiveService()
+    }
+  }
+
+  private suspend fun restoreFromPersistenceInternal(
+    forceWallClockRebase: Boolean,
+    skipIfUserMutated: Boolean,
+  ) {
+    val versionAtStart = mutationVersion
+    val persisted = withContext(ioDispatcher) { runCatching { stateStore.readSnapshot() }.getOrNull() }
+      ?: return
+
+    if (skipIfUserMutated && mutationVersion != versionAtStart) {
+      return
+    }
+
+    val nowElapsed = elapsedRealtimeProvider()
+    val nowEpoch = epochMillisProvider()
+    val resolved =
+      persisted.resolve(
+        nowElapsedMs = nowElapsed,
+        nowEpochMs = nowEpoch,
+        forceWallClockRebase = forceWallClockRebase,
+      )
+
+    if (skipIfUserMutated && mutationVersion != versionAtStart) {
+      return
+    }
+
+    _state.value = resolved.snapshot
+    overtimeAlertPosted = resolved.overtimeAlertPosted
+
+    when (resolved.status) {
+      PersistedTimerStatus.RUNNING -> {
+        activeTargetElapsedRealtimeMs = resolved.targetElapsedRealtimeMs
+        activeTargetEpochMs = resolved.targetEpochMs
+
+        val crossedTargetBeforeAlert = resolved.snapshot.isOvertime && !overtimeAlertPosted
+        if (crossedTargetBeforeAlert) {
+          overtimeAlertPosted = true
+          alarmScheduler.cancel()
+          persistCurrentState(nowElapsed = nowElapsed)
+          triggerVibration()
+          PomodoroNotificationHelper.postOvertimeAlert(appContext, resolved.snapshot)
+        } else if (resolved.didRebaseAfterReboot) {
+          persistCurrentState(nowElapsed = nowElapsed)
+        }
+
+        if (resolved.remainingMillis > 0L) {
+          alarmScheduler.scheduleExpiry(activeTargetElapsedRealtimeMs)
+        } else {
+          alarmScheduler.cancel()
+        }
+
+        ensureTimerLoopRunning()
+        if (!resolved.snapshot.isLiveNotificationDismissed) {
+          syncLiveService()
+        }
+      }
+
+      PersistedTimerStatus.PAUSED -> {
+        activeTargetElapsedRealtimeMs = 0L
+        activeTargetEpochMs = 0L
+        alarmScheduler.cancel()
+        if (!resolved.snapshot.isLiveNotificationDismissed && resolved.snapshot.isActiveSession) {
+          syncLiveService()
+        }
+      }
+
+      PersistedTimerStatus.IDLE -> {
+        activeTargetElapsedRealtimeMs = 0L
+        activeTargetEpochMs = 0L
+        alarmScheduler.cancel()
+      }
+    }
+  }
+
+  private fun persistCurrentState(nowElapsed: Long = elapsedRealtimeProvider()) {
+    val snapshot = _state.value
+    val status =
+      when {
+        snapshot.isRunning -> PersistedTimerStatus.RUNNING
+        snapshot.isActiveSession -> PersistedTimerStatus.PAUSED
+        else -> PersistedTimerStatus.IDLE
+      }
+    val persisted =
+      PersistedPomodoroState(
+        status = status,
+        mode = snapshot.mode,
+        focusDurationMinutes = snapshot.focusDurationMinutes,
+        shortBreakMinutes = snapshot.shortBreakMinutes,
+        longBreakMinutes = snapshot.longBreakMinutes,
+        totalSeconds = snapshot.totalSeconds,
+        targetElapsedRealtimeMs = if (status == PersistedTimerStatus.RUNNING) activeTargetElapsedRealtimeMs else 0L,
+        targetEpochMs = if (status == PersistedTimerStatus.RUNNING) activeTargetEpochMs else 0L,
+        savedAtElapsedRealtimeMs = nowElapsed,
+        pausedElapsedSeconds = if (status == PersistedTimerStatus.PAUSED) snapshot.elapsedSeconds else 0,
+        pausedRemainingSeconds = if (status == PersistedTimerStatus.PAUSED) snapshot.remainingSeconds else snapshot.totalSeconds,
+        overtimeAlertPosted = overtimeAlertPosted,
+        boundTaskId = snapshot.boundTaskId,
+        boundTaskTitle = snapshot.boundTaskTitle,
+        isLiveNotificationDismissed = snapshot.isLiveNotificationDismissed,
+      )
+    enqueuePersist(persisted)
+  }
+
+  private fun enqueuePersist(state: PersistedPomodoroState) {
+    synchronized(persistLock) {
+      pendingPersistState = state
+      if (!isPersistLoopRunning) {
+        isPersistLoopRunning = true
+        persistLoopJob =
+          scope.launch(ioDispatcher) {
+            while (true) {
+              val next =
+                synchronized(persistLock) {
+                  val item = pendingPersistState
+                  pendingPersistState = null
+                  if (item == null) {
+                    isPersistLoopRunning = false
+                  }
+                  item
+                } ?: break
+              runCatching { stateStore.save(next) }
+            }
+          }
+      }
     }
   }
 
@@ -399,13 +700,32 @@ class PomodoroTimerController(
   }
 
   private fun syncLiveService() {
-    runCatching {
-      val intent = Intent(appContext, PomodoroTimerService::class.java)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        ContextCompat.startForegroundService(appContext, intent)
-      } else {
-        appContext.startService(intent)
+    val result =
+      runCatching {
+        val intent = Intent(appContext, PomodoroTimerService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          ContextCompat.startForegroundService(appContext, intent)
+        } else {
+          appContext.startService(intent)
+        }
       }
+    if (result.isFailure) {
+      postLiveNotificationFallback(_state.value)
+    }
+  }
+
+  private fun postLiveNotificationFallback(snapshot: PomodoroTimerSnapshot) {
+    if (!snapshot.isActiveSession || snapshot.isLiveNotificationDismissed) return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) !=
+        PackageManager.PERMISSION_GRANTED
+    ) {
+      return
+    }
+    runCatching {
+      val notification = PomodoroNotificationHelper.buildLiveNotification(appContext, snapshot)
+      NotificationManagerCompat.from(appContext)
+        .notify(PomodoroNotificationHelper.LIVE_NOTIFICATION_ID, notification)
     }
   }
 

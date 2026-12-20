@@ -47,4 +47,10 @@ class StudyPlannerApplication : Application(), Configuration.Provider {
       repository = repository,
     )
   }
+
+  override fun onCreate() {
+    super.onCreate()
+    // Eagerly trigger controller restoration on process startup so timers survive updates & restarts.
+    pomodoroController
+  }
 }

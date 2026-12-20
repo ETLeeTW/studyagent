@@ -1,7 +1,9 @@
 package com.example
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.content.Context
+import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
@@ -16,8 +18,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -44,10 +49,14 @@ import com.example.domain.SessionDeviationSummary
 import com.example.domain.StudyBackupCodec
 import com.example.domain.breakOnly
 import com.example.domain.focusOnly
+import com.example.ui.pomodoro.PomodoroAlarmScheduler
 import com.example.ui.pomodoro.PomodoroLiveState
 import com.example.ui.pomodoro.PomodoroNotificationHelper
+import com.example.ui.pomodoro.PomodoroRecoveryReceiver
 import com.example.ui.pomodoro.PomodoroTimerController
 import com.example.ui.pomodoro.PomodoroTimerSnapshot
+import com.example.ui.pomodoro.PomodoroTimerStateStore
+import com.example.ui.schedule.SCHEDULE_PAGE_SIZE
 import com.example.ui.schedule.ScheduleFilterState
 import com.example.ui.schedule.TaskDueDateFilter
 import com.example.ui.schedule.TaskSortOption
@@ -55,6 +64,11 @@ import com.example.ui.schedule.TaskStatusFilter
 import com.example.ui.schedule.TaskSyncFilter
 import com.example.ui.schedule.filterAndSortTasks
 import com.example.util.StudyFormatters
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -67,6 +81,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -1344,6 +1359,480 @@ class StudyPlannerTest {
     assertNull(TaskReminderScheduler.computeDelayMillis(now - 1000L, 15, now))
     assertEquals(45 * 60_000L, TaskReminderScheduler.computeDelayMillis(due, 15, now))
     assertEquals(0L, TaskReminderScheduler.computeDelayMillis(now + 5 * 60_000L, 30, now))
+  }
+
+  @Test
+  fun `pomodoro timer persists running countdown across process restart and app update`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val storeFile = File(context.cacheDir, "pomodoro_persist_running_${System.nanoTime()}.preferences_pb")
+    val dataStore = PreferenceDataStoreFactory.create(scope = storeScope, produceFile = { storeFile })
+    val stateStore = PomodoroTimerStateStore(dataStore)
+
+    val scheduledTargets = mutableListOf<Long>()
+    var cancelCount = 0
+    val fakeScheduler =
+      object : PomodoroAlarmScheduler(context) {
+        override fun scheduleExpiry(triggerAtElapsedRealtimeMs: Long) {
+          scheduledTargets.add(triggerAtElapsedRealtimeMs)
+        }
+
+        override fun cancel() {
+          cancelCount++
+        }
+      }
+
+    var fakeElapsed = 100_000L
+    var fakeEpoch = 1_700_000_000_000L
+
+    val firstController =
+      PomodoroTimerController(
+        appContext = context,
+        repository = app.repository,
+        stateStore = stateStore,
+        alarmScheduler = fakeScheduler,
+        elapsedRealtimeProvider = { fakeElapsed },
+        epochMillisProvider = { fakeEpoch },
+      )
+
+    try {
+      awaitMainCondition { firstController.isInitialRestoreComplete() }
+      firstController.bindTask(77L, "計算機結構")
+      firstController.startOrPause()
+      awaitMainCondition { !firstController.hasPendingPersistence() }
+
+      assertTrue(firstController.state.value.isRunning)
+      assertEquals(100_000L + 1_500_000L, scheduledTargets.last())
+      firstController.disposeForTest()
+
+      // Simulate 10 minutes passing while app was killed or updating
+      fakeElapsed += 600_000L
+      fakeEpoch += 600_000L
+
+      val secondController =
+        PomodoroTimerController(
+          appContext = context,
+          repository = app.repository,
+          stateStore = stateStore,
+          alarmScheduler = fakeScheduler,
+          elapsedRealtimeProvider = { fakeElapsed },
+          epochMillisProvider = { fakeEpoch },
+        )
+      try {
+        awaitMainCondition { secondController.isInitialRestoreComplete() }
+        val restored = secondController.state.value
+        assertTrue(restored.isRunning)
+        assertFalse(restored.isOvertime)
+        assertEquals(600, restored.elapsedSeconds)
+        assertEquals(900, restored.remainingSeconds)
+        assertEquals(77L, restored.boundTaskId)
+        assertEquals("計算機結構", restored.boundTaskTitle)
+        secondController.disposeForTest()
+
+        // Simulate crossing target into overtime while app was closed/updating (+15s overtime)
+        fakeElapsed += 915_000L
+        fakeEpoch += 915_000L
+
+        val thirdController =
+          PomodoroTimerController(
+            appContext = context,
+            repository = app.repository,
+            stateStore = stateStore,
+            alarmScheduler = fakeScheduler,
+            elapsedRealtimeProvider = { fakeElapsed },
+            epochMillisProvider = { fakeEpoch },
+          )
+        try {
+          awaitMainCondition { thirdController.isInitialRestoreComplete() }
+          val overtimeState = thirdController.state.value
+          assertTrue(overtimeState.isRunning)
+          assertTrue(overtimeState.isOvertime)
+          assertEquals(1515, overtimeState.elapsedSeconds)
+          assertEquals(-15, overtimeState.remainingSeconds)
+          assertTrue(cancelCount > 0)
+        } finally {
+          thirdController.resetTimer()
+          awaitMainCondition { !thirdController.hasPendingPersistence() }
+          thirdController.disposeForTest()
+        }
+      } finally {
+        secondController.disposeForTest()
+      }
+    } finally {
+      firstController.disposeForTest()
+      storeScope.cancel()
+      storeFile.delete()
+    }
+  }
+
+  @Test
+  fun `pomodoro timer restores paused state accurately and rebases across device reboot`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val storeFile = File(context.cacheDir, "pomodoro_persist_reboot_${System.nanoTime()}.preferences_pb")
+    val dataStore = PreferenceDataStoreFactory.create(scope = storeScope, produceFile = { storeFile })
+    val stateStore = PomodoroTimerStateStore(dataStore)
+
+    var fakeElapsed = 500_000L
+    var fakeEpoch = 1_700_000_000_000L
+
+    val controller1 =
+      PomodoroTimerController(
+        appContext = context,
+        repository = app.repository,
+        stateStore = stateStore,
+        elapsedRealtimeProvider = { fakeElapsed },
+        epochMillisProvider = { fakeEpoch },
+      )
+
+    try {
+      awaitMainCondition { controller1.isInitialRestoreComplete() }
+      controller1.startOrPause()
+
+      // Run for 5 minutes then pause
+      fakeElapsed += 300_000L
+      fakeEpoch += 300_000L
+      controller1.startOrPause()
+      awaitMainCondition { !controller1.hasPendingPersistence() }
+
+      assertFalse(controller1.state.value.isRunning)
+      assertEquals(300, controller1.state.value.elapsedSeconds)
+      assertEquals(1200, controller1.state.value.remainingSeconds)
+      controller1.disposeForTest()
+
+      // Advance clock 1 hour while paused & killed -> must stay frozen at 300s
+      fakeElapsed += 3_600_000L
+      fakeEpoch += 3_600_000L
+
+      val controller2 =
+        PomodoroTimerController(
+          appContext = context,
+          repository = app.repository,
+          stateStore = stateStore,
+          elapsedRealtimeProvider = { fakeElapsed },
+          epochMillisProvider = { fakeEpoch },
+        )
+      try {
+        awaitMainCondition { controller2.isInitialRestoreComplete() }
+        assertFalse(controller2.state.value.isRunning)
+        assertEquals(300, controller2.state.value.elapsedSeconds)
+        assertEquals(1200, controller2.state.value.remainingSeconds)
+
+        // Resume, run 2 minutes, then simulate device reboot (elapsed resets < savedAt, epoch + 3m)
+        controller2.startOrPause()
+        fakeElapsed += 120_000L
+        fakeEpoch += 120_000L
+        awaitMainCondition { !controller2.hasPendingPersistence() }
+        controller2.disposeForTest()
+
+        // Device rebooted: elapsedRealtime dropped to 5_000ms while 3 minutes of wall clock passed
+        fakeElapsed = 5_000L
+        fakeEpoch += 180_000L
+
+        val controller3 =
+          PomodoroTimerController(
+            appContext = context,
+            repository = app.repository,
+            stateStore = stateStore,
+            elapsedRealtimeProvider = { fakeElapsed },
+            epochMillisProvider = { fakeEpoch },
+          )
+        try {
+          awaitMainCondition { controller3.isInitialRestoreComplete() }
+          assertTrue(controller3.state.value.isRunning)
+          // 5m initial + 2m pre-reboot + 3m across reboot = 10m = 600s
+          assertEquals(600, controller3.state.value.elapsedSeconds)
+          assertEquals(900, controller3.state.value.remainingSeconds)
+        } finally {
+          controller3.resetTimer()
+          awaitMainCondition { !controller3.hasPendingPersistence() }
+          controller3.disposeForTest()
+        }
+      } finally {
+        controller2.disposeForTest()
+      }
+    } finally {
+      controller1.disposeForTest()
+      storeScope.cancel()
+      storeFile.delete()
+    }
+  }
+
+  @Test
+  fun `pomodoro recovery receiver handles package replace and alarm expiry cleanly`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val controller = app.pomodoroController
+    awaitMainCondition { controller.isInitialRestoreComplete() }
+
+    try {
+      controller.startOrPause()
+      awaitMainCondition { !controller.hasPendingPersistence() }
+      assertTrue(controller.state.value.isRunning)
+
+      val receiver = PomodoroRecoveryReceiver()
+      receiver.onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+      receiver.onReceive(context, Intent(PomodoroAlarmScheduler.ACTION_TIMER_TARGET_REACHED))
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+      assertTrue(controller.state.value.isRunning)
+    } finally {
+      controller.resetTimer()
+      awaitMainCondition { !controller.hasPendingPersistence() }
+    }
+  }
+
+  private fun awaitMainCondition(timeoutMs: Long = 5_000L, condition: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    while (!condition()) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      if (System.currentTimeMillis() > deadline) {
+        throw AssertionError("Timed out after ${timeoutMs}ms waiting for main looper condition")
+      }
+      Thread.sleep(10)
+    }
+  }
+
+  @Test
+  fun `pomodoro alarm scheduler schedules and cancels elapsed wakeup alarm`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    val shadowAlarmManager = Shadows.shadowOf(alarmManager)
+    val scheduler = PomodoroAlarmScheduler(context)
+
+    scheduler.scheduleExpiry(android.os.SystemClock.elapsedRealtime() + 60_000L)
+    val scheduled = shadowAlarmManager.nextScheduledAlarm
+    assertTrue(scheduled != null)
+
+    scheduler.cancel()
+    assertNull(shadowAlarmManager.nextScheduledAlarm)
+  }
+
+  @Test
+  fun `schedule list paginates tasks with load more and collapse buttons`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val now = System.currentTimeMillis()
+    val totalTasks = SCHEDULE_PAGE_SIZE + 2
+
+    val insertedIds = runBlocking {
+      val existing = app.repository.activeTasks.first()
+      existing.forEach { app.repository.deleteTask(it.id) }
+      (1..totalTasks).map { i ->
+        app.repository.saveTask(
+          StudyTaskEntity(
+            title = "分頁測試任務_$i",
+            categoryKey = TaskCategory.KEY_HOMEWORK,
+            startTimeMillis = now + i * 60_000L,
+            dueTimeMillis = now + (i + 1) * 3_600_000L,
+          )
+        )
+      }
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("empty_add_task_button").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule.waitForIdle()
+
+    // Scroll to the load more footer and verify only the first page is shown initially.
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("task_card_${insertedIds.first()}"))
+    composeTestRule.onNodeWithTag("task_card_${insertedIds.first()}").assertIsDisplayed()
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("load_more_tasks_button"))
+    composeTestRule.onNodeWithTag("load_more_tasks_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("載入更多（剩餘 2 項）").assertIsDisplayed()
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("task_card_${insertedIds.last()}").fetchSemanticsNodes().isEmpty()
+    )
+
+    // Load more reveals remaining tasks and shows collapse button.
+    composeTestRule.onNodeWithTag("load_more_tasks_button").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("task_card_${insertedIds.last()}"))
+    composeTestRule.onNodeWithTag("task_card_${insertedIds.last()}").assertIsDisplayed()
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("collapse_tasks_button"))
+    composeTestRule.onNodeWithTag("collapse_tasks_button").assertIsDisplayed()
+
+    // Collapse returns list back to initial page size.
+    composeTestRule.onNodeWithTag("collapse_tasks_button").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("load_more_tasks_button").fetchSemanticsNodes().isNotEmpty()
+    }
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("task_card_${insertedIds.last()}").fetchSemanticsNodes().isEmpty()
+    )
+  }
+
+  @Test
+  fun `schedule list left swipe removes task and undo restores it`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val now = System.currentTimeMillis()
+
+    val taskId = runBlocking {
+      val existing = app.repository.activeTasks.first()
+      existing.forEach { app.repository.deleteTask(it.id) }
+      app.repository.saveTask(
+        StudyTaskEntity(
+          title = "左滑刪除測試",
+          categoryKey = TaskCategory.KEY_HOMEWORK,
+          startTimeMillis = now,
+          dueTimeMillis = now + 3_600_000L,
+        )
+      )
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("empty_add_task_button").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("task_swipe_$taskId"))
+    val fabBounds = composeTestRule.onNodeWithTag("add_task_fab").fetchSemanticsNode().boundsInRoot
+    val swipeBounds = composeTestRule.onNodeWithTag("task_swipe_$taskId").fetchSemanticsNode().boundsInRoot
+    composeTestRule.onNodeWithTag("task_swipe_$taskId").performTouchInput {
+      val safeY = (if (swipeBounds.top < fabBounds.top) (fabBounds.top - swipeBounds.top) * 0.5f else height * 0.2f).coerceIn(8f, height - 8f)
+      swipe(
+        start = Offset(width * 0.9f, safeY),
+        end = Offset(width * 0.05f, safeY),
+        durationMillis = 300,
+      )
+    }
+    composeTestRule.mainClock.advanceTimeBy(1_000L)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      runBlocking { app.repository.activeTasks.first().none { it.id == taskId } }
+    }
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithText("復原").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithText("復原").performClick()
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      runBlocking { app.repository.activeTasks.first().any { it.id == taskId && it.title == "左滑刪除測試" } }
+    }
+  }
+
+  @Test
+  fun `repository restoreTask preserves task id and fields`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val repo = app.repository
+    val now = System.currentTimeMillis()
+    val originalId =
+      repo.saveTask(
+        StudyTaskEntity(
+          title = "復原驗證任務",
+          categoryKey = TaskCategory.KEY_EXAM,
+          priority = TaskPriority.HIGH,
+          startTimeMillis = now,
+          dueTimeMillis = now + 7_200_000L,
+          notes = "保留備註",
+        )
+      )
+    val saved = repo.activeTasks.first().first { it.id == originalId }
+    repo.deleteTask(saved.id)
+    assertTrue(repo.activeTasks.first().none { it.id == originalId })
+
+    repo.restoreTask(saved)
+    val restored = repo.activeTasks.first().firstOrNull { it.id == originalId }
+    assertTrue(restored != null)
+    assertEquals("復原驗證任務", restored?.title)
+    assertEquals("保留備註", restored?.notes)
+    assertEquals(TaskCategory.KEY_EXAM, restored?.categoryKey)
+  }
+
+  @Test
+  fun `analytics recent focus and break lists show 3 items and fold the rest`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+
+    runBlocking {
+      repeat(5) { idx ->
+        app.repository.recordPomodoroSession(
+          taskId = null,
+          taskTitleSnapshot = "專注折疊測試_${idx + 1}",
+          mode = PomodoroMode.FOCUS,
+          durationMinutes = 25,
+          actualElapsedSeconds = 1500 + idx * 10,
+          deviationSeconds = idx * 10,
+        )
+        Thread.sleep(5)
+      }
+      repeat(5) { idx ->
+        app.repository.recordPomodoroSession(
+          taskId = null,
+          taskTitleSnapshot = "休息折疊測試_${idx + 1}",
+          mode = PomodoroMode.SHORT_BREAK,
+          durationMinutes = 5,
+          actualElapsedSeconds = 300 + idx * 5,
+          deviationSeconds = idx * 5,
+        )
+        Thread.sleep(5)
+      }
+    }
+
+    val focusOldestId =
+      runBlocking {
+        app.repository.allPomodoroSessions.first()
+          .first { it.taskTitleSnapshot == "專注折疊測試_1" }
+          .id
+      }
+    val breakOldestId =
+      runBlocking {
+        app.repository.allPomodoroSessions.first()
+          .first { it.taskTitleSnapshot == "休息折疊測試_1" }
+          .id
+      }
+
+    composeTestRule.onNodeWithTag("nav_tab_analytics").performClick()
+    waitForTagDisplayed("analytics_hero_card")
+    composeTestRule
+      .onNodeWithTag("analytics_lazy_column")
+      .performScrollToNode(hasTestTag("focus_recent_toggle_button"))
+    composeTestRule.onNodeWithTag("focus_recent_toggle_button").performScrollTo().assertIsDisplayed()
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("analytics_session_row_$focusOldestId").fetchSemanticsNodes().isEmpty()
+    )
+
+    // Expand focus list -> oldest focus row appears
+    composeTestRule.onNodeWithTag("focus_recent_toggle_button").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("analytics_session_row_$focusOldestId").fetchSemanticsNodes().isNotEmpty()
+    }
+    // Collapse focus list -> oldest focus row hides again
+    composeTestRule
+      .onNodeWithTag("analytics_lazy_column")
+      .performScrollToNode(hasTestTag("focus_recent_toggle_button"))
+    composeTestRule.onNodeWithTag("focus_recent_toggle_button").performScrollTo().performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("analytics_session_row_$focusOldestId").fetchSemanticsNodes().isEmpty()
+    }
+
+    // Verify break list is also folded to 3 items and expands/collapses cleanly
+    composeTestRule
+      .onNodeWithTag("analytics_lazy_column")
+      .performScrollToNode(hasTestTag("break_recent_toggle_button"))
+    composeTestRule.onNodeWithTag("break_recent_toggle_button").performScrollTo().assertIsDisplayed()
+    assertTrue(
+      composeTestRule.onAllNodesWithTag("analytics_session_row_$breakOldestId").fetchSemanticsNodes().isEmpty()
+    )
+    composeTestRule.onNodeWithTag("break_recent_toggle_button").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("analytics_session_row_$breakOldestId").fetchSemanticsNodes().isNotEmpty()
+    }
   }
 
   private fun waitForTagDisplayed(tag: String, timeoutMillis: Long = 5_000L) {

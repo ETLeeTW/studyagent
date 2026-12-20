@@ -203,6 +203,12 @@ class StudyRepository(
     }
   }
 
+  suspend fun restoreTask(task: StudyTaskEntity) {
+    val restored = task.copy(isDeleted = false, updatedAtMillis = System.currentTimeMillis())
+    val savedId = taskDao.insert(restored)
+    TaskReminderScheduler.scheduleOrCancel(appContext, restored.copy(id = savedId))
+  }
+
   suspend fun getAllCourses(): List<CourseScheduleEntity> = courseDao.getAllCourses()
 
   suspend fun importCourses(courses: List<CourseScheduleEntity>, overwrite: Boolean) {

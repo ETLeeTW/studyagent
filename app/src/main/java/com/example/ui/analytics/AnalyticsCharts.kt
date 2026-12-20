@@ -3,6 +3,10 @@ package com.example.ui.analytics
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,8 +16,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,8 +30,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,15 +65,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.PomodoroMode
 import com.example.domain.SessionDeviationSummary
+import com.example.ui.components.ExpressiveSegmentedSurface
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
 import java.util.Locale
 import kotlin.math.roundToInt
+
+const val RECENT_DEVIATION_PREVIEW_COUNT = 3
 
 @Composable
 fun DailyFocusBarChartCard(
@@ -92,7 +108,7 @@ fun DailyFocusBarChartCard(
 
   Card(
     modifier = modifier.fillMaxWidth().testTag("daily_focus_chart_card"),
-    shape = MaterialTheme.shapes.large,
+    shape = MaterialTheme.shapes.extraLarge,
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
@@ -293,9 +309,12 @@ fun FocusDeviationCard(
   onEditSession: ((FocusSessionDeviationItem) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
+  var focusExpanded by rememberSaveable { mutableStateOf(false) }
+  var breakExpanded by rememberSaveable { mutableStateOf(false) }
+
   Card(
     modifier = modifier.fillMaxWidth().testTag("focus_deviation_card"),
-    shape = MaterialTheme.shapes.large,
+    shape = MaterialTheme.shapes.extraLarge,
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
@@ -312,6 +331,8 @@ fun FocusDeviationCard(
         tagPrefix = "focus_deviation",
         accentColor = MaterialTheme.colorScheme.secondary,
       )
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
 
       DeviationSummarySection(
         title = "休息（${breakSummary.sessionCount} 次）",
@@ -336,15 +357,116 @@ fun FocusDeviationCard(
           )
         }
       } else {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+
         if (recentFocusItems.isNotEmpty()) {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              text = "近期專注",
-              style = MaterialTheme.typography.titleSmall,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.secondary,
-            )
-            recentFocusItems.forEach { item ->
+          CollapsibleDeviationSessionGroup(
+            title = "近期專注",
+            items = recentFocusItems,
+            accentColor = MaterialTheme.colorScheme.secondary,
+            expanded = focusExpanded,
+            onToggleExpanded = { focusExpanded = !focusExpanded },
+            toggleTestTag = "focus_recent_toggle_button",
+            onEditSession = onEditSession,
+          )
+        }
+        if (recentBreakItems.isNotEmpty()) {
+          CollapsibleDeviationSessionGroup(
+            title = "近期休息",
+            items = recentBreakItems,
+            accentColor = MaterialTheme.colorScheme.tertiary,
+            expanded = breakExpanded,
+            onToggleExpanded = { breakExpanded = !breakExpanded },
+            toggleTestTag = "break_recent_toggle_button",
+            onEditSession = null,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun CollapsibleDeviationSessionGroup(
+  title: String,
+  items: List<FocusSessionDeviationItem>,
+  accentColor: Color,
+  expanded: Boolean,
+  onToggleExpanded: () -> Unit,
+  toggleTestTag: String,
+  onEditSession: ((FocusSessionDeviationItem) -> Unit)?,
+) {
+  val previewItems = items.take(RECENT_DEVIATION_PREVIEW_COUNT)
+  val hiddenItems = items.drop(RECENT_DEVIATION_PREVIEW_COUNT)
+  val hasOverflow = hiddenItems.isNotEmpty()
+  val isExpanded = hasOverflow && expanded
+  val visibleTotal = if (isExpanded) items.size else previewItems.size
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(accentColor))
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+      ) {
+        Text(
+          text =
+            if (hasOverflow && !isExpanded) "顯示 ${previewItems.size} / ${items.size} 筆"
+            else "${items.size} 筆",
+          style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+      }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      previewItems.forEachIndexed { index, item ->
+        ExpressiveSegmentedSurface(
+          index = index,
+          totalCount = visibleTotal,
+          containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
+          tonalElevation = 0.dp,
+        ) { _ ->
+          DeviationSessionRow(
+            item = item,
+            onEditSession = onEditSession,
+          )
+        }
+      }
+
+      AnimatedVisibility(
+        visible = isExpanded,
+        enter =
+          expandVertically(animationSpec = ExpressiveMotion.spatialSpring()) +
+            fadeIn(animationSpec = ExpressiveMotion.effectsSpring()),
+        exit =
+          shrinkVertically(animationSpec = ExpressiveMotion.spatialSpring()) +
+            fadeOut(animationSpec = ExpressiveMotion.effectsSpring()),
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+          hiddenItems.forEachIndexed { offset, item ->
+            ExpressiveSegmentedSurface(
+              index = previewItems.size + offset,
+              totalCount = items.size,
+              containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
+              tonalElevation = 0.dp,
+            ) { _ ->
               DeviationSessionRow(
                 item = item,
                 onEditSession = onEditSession,
@@ -352,22 +474,35 @@ fun FocusDeviationCard(
             }
           }
         }
-        if (recentBreakItems.isNotEmpty()) {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              text = "近期休息",
-              style = MaterialTheme.typography.titleSmall,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.tertiary,
-            )
-            recentBreakItems.forEach { item ->
-              DeviationSessionRow(
-                item = item,
-                onEditSession = if (item.mode == PomodoroMode.FOCUS) onEditSession else null,
-              )
-            }
-          }
-        }
+      }
+    }
+
+    if (hasOverflow) {
+      FilledTonalButton(
+        onClick = onToggleExpanded,
+        shape = RoundedCornerShape(24.dp),
+        colors =
+          ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          ),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+        modifier =
+          Modifier.fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag(toggleTestTag),
+      ) {
+        Icon(
+          imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+          text = if (isExpanded) "收合紀錄" else "展開其餘 ${hiddenItems.size} 筆",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.SemiBold,
+        )
       }
     }
   }
@@ -471,40 +606,59 @@ private fun DeviationSessionRow(
   item: FocusSessionDeviationItem,
   onEditSession: ((FocusSessionDeviationItem) -> Unit)?,
 ) {
-  Surface(
+  Box(
     modifier =
       Modifier.fillMaxWidth()
-        .clip(MaterialTheme.shapes.small)
         .let { base ->
           if (onEditSession != null) base.clickable { onEditSession(item) } else base
         }
         .testTag("analytics_session_row_${item.id}"),
-    shape = MaterialTheme.shapes.small,
-    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
   ) {
     Row(
       modifier =
         Modifier.fillMaxWidth()
           .padding(
-            start = 12.dp,
-            end = if (onEditSession != null) 4.dp else 12.dp,
-            top = 8.dp,
-            bottom = 8.dp,
+            start = 14.dp,
+            end = if (onEditSession != null) 4.dp else 14.dp,
+            top = 10.dp,
+            bottom = 10.dp,
           ),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = "[${item.mode.label}] ${item.title}",
-          style = MaterialTheme.typography.labelLarge,
-          fontWeight = FontWeight.SemiBold,
-        )
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (item.mode != PomodoroMode.FOCUS) {
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+            ) {
+              Text(
+                text = item.mode.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+          }
+          Text(
+            text = item.title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
         Text(
           text =
-            "設定 ${StudyFormatters.formatDurationSeconds(item.plannedSeconds)} → 實際 ${StudyFormatters.formatDurationSeconds(item.actualSeconds)}",
-          style = MonoBadgeTextStyle,
+            "${StudyFormatters.formatDurationSeconds(item.plannedSeconds)} → ${StudyFormatters.formatDurationSeconds(item.actualSeconds)} · ${StudyFormatters.formatTimeOnly(item.completedAtMillis)}",
+          style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
       Row(
@@ -512,7 +666,7 @@ private fun DeviationSessionRow(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         Surface(
-          shape = MaterialTheme.shapes.small,
+          shape = RoundedCornerShape(8.dp),
           color =
             when {
               item.deviationSeconds > 0 -> MaterialTheme.colorScheme.errorContainer
@@ -522,7 +676,8 @@ private fun DeviationSessionRow(
         ) {
           Text(
             text = StudyFormatters.formatDeviationSeconds(item.deviationSeconds),
-            style = MonoBadgeTextStyle,
+            style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+            fontWeight = FontWeight.SemiBold,
             color =
               when {
                 item.deviationSeconds > 0 -> MaterialTheme.colorScheme.onErrorContainer
@@ -612,7 +767,7 @@ fun CategoryDonutChartCard(
 
   Card(
     modifier = modifier.fillMaxWidth().testTag("category_donut_chart_card"),
-    shape = MaterialTheme.shapes.large,
+    shape = MaterialTheme.shapes.extraLarge,
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
@@ -750,7 +905,7 @@ fun CategoryCompletionChartCard(
 
   Card(
     modifier = modifier.fillMaxWidth().testTag("category_completion_chart_card"),
-    shape = MaterialTheme.shapes.large,
+    shape = MaterialTheme.shapes.extraLarge,
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
@@ -839,7 +994,7 @@ fun WeeklyCourseLoadChartCard(
 
   Card(
     modifier = modifier.fillMaxWidth().testTag("weekly_course_chart_card"),
-    shape = MaterialTheme.shapes.large,
+    shape = MaterialTheme.shapes.extraLarge,
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {

@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
@@ -126,6 +127,7 @@ fun TaskEditorBottomSheet(
   onLoadSampleJson: () -> Unit = {},
   onConfirmBatchImport: () -> Unit = {},
   onOpenCategoryManager: () -> Unit = {},
+  onDelete: (() -> Unit)? = null,
   onDismiss: () -> Unit,
   onSave: (
     title: String,
@@ -488,8 +490,21 @@ fun TaskEditorBottomSheet(
 
         Row(
           modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
+          if (existingTask != null && onDelete != null) {
+            IconButton(
+              onClick = onDelete,
+              modifier = Modifier.testTag("editor_delete_task_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.DeleteOutline,
+                contentDescription = "移除此排程",
+                tint = MaterialTheme.colorScheme.error,
+              )
+            }
+          }
           OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
             Text("取消")
           }

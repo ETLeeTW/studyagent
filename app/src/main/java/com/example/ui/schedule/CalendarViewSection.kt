@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -59,7 +58,10 @@ import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.DeviceCalendarInfo
 import com.example.data.model.LocalCalendarEvent
+import com.example.ui.components.ExpressiveLoadMoreFooter
 import com.example.ui.components.ExpressiveMorphingLoader
+import com.example.ui.components.ExpressiveSegmentedSurface
+import com.example.ui.components.ExpressiveSegmentedSwipeItem
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
@@ -73,6 +75,8 @@ private data class MonthCell(
   val inCurrentMonth: Boolean,
 )
 
+const val CALENDAR_DAY_PAGE_SIZE = 6
+
 fun LazyListScope.calendarViewItems(
   uiState: ScheduleUiState,
   onPreviousMonth: () -> Unit,
@@ -82,11 +86,16 @@ fun LazyListScope.calendarViewItems(
   onOpenCalendarFilter: () -> Unit,
   onRequestCalendarPermission: () -> Unit,
   onTaskClick: (StudyTaskEntity) -> Unit,
+  onDeleteTask: (StudyTaskEntity) -> Unit = {},
+  dayItemLimit: Int = CALENDAR_DAY_PAGE_SIZE,
+  onLoadMoreDayItems: () -> Unit = {},
+  onCollapseDayItems: () -> Unit = {},
 ) {
   if (!uiState.hasReadCalendarPermission) {
     item(key = "cal_perm_banner") {
-      Card(
-        modifier = Modifier.fillMaxWidth().testTag("calendar_view_permission_card"),
+      Box(modifier = Modifier.padding(bottom = 9.dp)) {
+        Card(
+          modifier = Modifier.fillMaxWidth().testTag("calendar_view_permission_card"),
         shape = MaterialTheme.shapes.large,
         colors =
           CardDefaults.cardColors(
@@ -118,26 +127,29 @@ fun LazyListScope.calendarViewItems(
           }
         }
       }
+      }
     }
   }
 
   item(key = "cal_month_grid") {
-    MonthlyCalendarCard(
-      year = uiState.displayedYear,
-      month = uiState.displayedMonth,
-      selectedDateKey = uiState.selectedDateKey,
-      allCalendars = uiState.allDeviceCalendars,
-      hiddenCalendarIds = uiState.syncPreferences.hiddenCalendarIds,
-      calendarEvents = uiState.calendarEvents,
-      tasks = uiState.allActiveTasks,
-      categoriesByKey = uiState.categoriesByKey,
-      isLoadingEvents = uiState.isLoadingCalendarEvents,
-      onPreviousMonth = onPreviousMonth,
-      onNextMonth = onNextMonth,
-      onJumpToToday = onJumpToToday,
-      onSelectDate = onSelectDate,
-      onOpenCalendarFilter = onOpenCalendarFilter,
-    )
+    Box(modifier = Modifier.padding(bottom = 9.dp)) {
+      MonthlyCalendarCard(
+        year = uiState.displayedYear,
+        month = uiState.displayedMonth,
+        selectedDateKey = uiState.selectedDateKey,
+        allCalendars = uiState.allDeviceCalendars,
+        hiddenCalendarIds = uiState.syncPreferences.hiddenCalendarIds,
+        calendarEvents = uiState.calendarEvents,
+        tasks = uiState.allActiveTasks,
+        categoriesByKey = uiState.categoriesByKey,
+        isLoadingEvents = uiState.isLoadingCalendarEvents,
+        onPreviousMonth = onPreviousMonth,
+        onNextMonth = onNextMonth,
+        onJumpToToday = onJumpToToday,
+        onSelectDate = onSelectDate,
+        onOpenCalendarFilter = onOpenCalendarFilter,
+      )
+    }
   }
 
   val dayEvents =
@@ -151,9 +163,15 @@ fun LazyListScope.calendarViewItems(
         (task.calendarEventId == null || task.calendarEventId !in linkedEventIds)
     }
 
+  val totalDayCount = dayEvents.size + dayTasks.size
+  val visibleEvents = dayEvents.take(dayItemLimit)
+  val remainingForTasks = (dayItemLimit - visibleEvents.size).coerceAtLeast(0)
+  val visibleTasks = dayTasks.take(remainingForTasks)
+  val visibleTotal = visibleEvents.size + visibleTasks.size
+
   item(key = "cal_selected_day_header") {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+      modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 5.dp, start = 4.dp, end = 4.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -163,18 +181,20 @@ fun LazyListScope.calendarViewItems(
         fontWeight = FontWeight.Bold,
       )
       Text(
-        text = "${dayEvents.size + dayTasks.size} 項",
+        text =
+          if (totalDayCount > visibleTotal) "顯示 $visibleTotal / $totalDayCount 項"
+          else "$totalDayCount 項",
         style = MonoBadgeTextStyle,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
   }
 
-  if (dayEvents.isEmpty() && dayTasks.isEmpty()) {
+  if (totalDayCount == 0) {
     item(key = "cal_day_empty") {
       Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
       ) {
         Text(
@@ -187,18 +207,48 @@ fun LazyListScope.calendarViewItems(
     }
   } else {
     itemsIndexed(
-      dayEvents,
+      items = visibleEvents,
       key = { index, event -> "cal_event_${index}_${event.calendarId}_${event.id}" },
-    ) { _, event ->
-      LocalCalendarEventCard(event = event, modifier = Modifier.animateItem())
-    }
-    items(dayTasks, key = { "cal_task_${it.id}" }) { task ->
-      CalendarTaskAgendaCard(
-        task = task,
-        categoriesByKey = uiState.categoriesByKey,
-        onClick = { onTaskClick(task) },
+    ) { index, event ->
+      LocalCalendarEventCard(
+        event = event,
+        index = index,
+        totalCount = visibleTotal,
         modifier = Modifier.animateItem(),
       )
+    }
+    itemsIndexed(
+      items = visibleTasks,
+      key = { _, task -> "cal_task_${task.id}" },
+    ) { index, task ->
+      val groupIndex = visibleEvents.size + index
+      ExpressiveSegmentedSwipeItem(
+        index = groupIndex,
+        totalCount = visibleTotal,
+        onSwipeRemove = { onDeleteTask(task) },
+        removeLabel = "移除",
+        swipeTestTag = "cal_task_swipe_${task.id}",
+        modifier = Modifier.animateItem(),
+      ) { _ ->
+        CalendarTaskAgendaCard(
+          task = task,
+          categoriesByKey = uiState.categoriesByKey,
+          onClick = { onTaskClick(task) },
+        )
+      }
+    }
+    if (totalDayCount > visibleTotal || totalDayCount > CALENDAR_DAY_PAGE_SIZE) {
+      item(key = "cal_day_load_more_footer") {
+        ExpressiveLoadMoreFooter(
+          shownCount = visibleTotal,
+          totalCount = totalDayCount,
+          initialPageSize = CALENDAR_DAY_PAGE_SIZE,
+          onLoadMore = onLoadMoreDayItems,
+          onCollapse = onCollapseDayItems,
+          loadMoreTestTag = "cal_load_more_button",
+          collapseTestTag = "cal_collapse_button",
+        )
+      }
     }
   }
 }
@@ -402,18 +452,21 @@ private fun MonthlyCalendarCard(
 @Composable
 private fun LocalCalendarEventCard(
   event: LocalCalendarEvent,
+  index: Int,
+  totalCount: Int,
   modifier: Modifier = Modifier,
 ) {
   val dotColor =
     if (event.calendarColor != 0) Color(event.calendarColor or 0xFF000000.toInt())
     else MaterialTheme.colorScheme.primary
 
-  Card(
-    modifier = modifier.fillMaxWidth().testTag("local_cal_event_${event.id}"),
-    shape = MaterialTheme.shapes.medium,
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-  ) {
+  ExpressiveSegmentedSurface(
+    index = index,
+    totalCount = totalCount,
+    modifier = modifier.testTag("local_cal_event_${event.id}"),
+    containerColor = MaterialTheme.colorScheme.surface,
+    tonalElevation = 1.dp,
+  ) { _ ->
     Row(
       modifier = Modifier.fillMaxWidth().padding(14.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -492,13 +545,10 @@ private fun CalendarTaskAgendaCard(
   val catColor = StudySemanticColors.categoryColor(task.categoryKey, categoriesByKey)
   val catLabel = TaskCategoryEntity.resolveName(task.categoryKey, categoriesByKey)
   val parsedNotes = remember(task.notes) { com.example.domain.NotesChecklistCodec.parse(task.notes) }
-  Card(
+  Box(
     modifier =
       modifier.fillMaxWidth()
-        .clip(MaterialTheme.shapes.medium)
         .clickable(onClick = onClick),
-    shape = MaterialTheme.shapes.medium,
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(14.dp),

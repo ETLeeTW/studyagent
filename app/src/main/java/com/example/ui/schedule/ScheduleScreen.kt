@@ -31,14 +31,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -58,8 +57,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -67,6 +68,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -90,7 +92,9 @@ import com.example.data.local.TaskCategoryEntity
 import com.example.domain.NotesChecklistCodec
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.components.ExpressiveFloatingToolbar
+import com.example.ui.components.ExpressiveLoadMoreFooter
 import com.example.ui.components.ExpressiveMorphingLoader
+import com.example.ui.components.ExpressiveSegmentedSwipeItem
 import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
@@ -109,6 +113,7 @@ fun ScheduleScreen(
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val importState by viewModel.importState.collectAsStateWithLifecycle()
   val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+  val lastDeletedTask by viewModel.lastDeletedTask.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
   val context = LocalContext.current
 
@@ -117,6 +122,7 @@ fun ScheduleScreen(
   var showCalendarFilterSheet by remember { mutableStateOf(false) }
   var showFilterSheet by remember { mutableStateOf(false) }
   var showCategoryManagerSheet by remember { mutableStateOf(false) }
+  var calendarDayLimit by remember(uiState.selectedDateKey) { mutableIntStateOf(CALENDAR_DAY_PAGE_SIZE) }
 
   val scheduleFileLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -139,9 +145,18 @@ fun ScheduleScreen(
       }
     }
 
-  LaunchedEffect(snackbarMessage) {
-    snackbarMessage?.let {
-      snackbarHostState.showSnackbar(it)
+  LaunchedEffect(snackbarMessage, lastDeletedTask) {
+    val msg = snackbarMessage ?: return@LaunchedEffect
+    val canUndo = lastDeletedTask != null
+    val result =
+      snackbarHostState.showSnackbar(
+        message = msg,
+        actionLabel = if (canUndo) "復原" else null,
+        duration = if (canUndo) SnackbarDuration.Short else SnackbarDuration.Short,
+      )
+    if (result == SnackbarResult.ActionPerformed && canUndo) {
+      viewModel.undoLastDelete()
+    } else {
       viewModel.clearSnackbar()
     }
   }
@@ -277,37 +292,41 @@ fun ScheduleScreen(
         LazyColumn(
           modifier = Modifier.fillMaxSize().testTag("schedule_lazy_column"),
           contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+          verticalArrangement = Arrangement.spacedBy(if (viewMode == ScheduleViewMode.GANTT) 12.dp else 3.dp),
         ) {
           when (viewMode) {
             ScheduleViewMode.LIST -> {
               item(key = "list_overview") {
-                ScheduleOverviewCard(
-                  unfinishedCount = uiState.unfinishedCount,
-                  completedCount = uiState.completedCount,
-                  overdueCount = uiState.overdueCount,
-                  calendarName = uiState.syncPreferences.selectedCalendarName,
-                  hasPermissions = uiState.hasCalendarPermissions,
-                  onOpenSyncSettings = onNavigateToSync,
-                  onOpenAnalytics = onNavigateToAnalytics,
-                )
+                Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                  ScheduleOverviewCard(
+                    unfinishedCount = uiState.unfinishedCount,
+                    completedCount = uiState.completedCount,
+                    overdueCount = uiState.overdueCount,
+                    calendarName = uiState.syncPreferences.selectedCalendarName,
+                    hasPermissions = uiState.hasCalendarPermissions,
+                    onOpenSyncSettings = onNavigateToSync,
+                    onOpenAnalytics = onNavigateToAnalytics,
+                  )
+                }
               }
 
               item(key = "list_filters") {
-                ScheduleSearchAndFilterBar(
-                  filterState = uiState.filterState,
-                  categoriesByKey = uiState.categoriesByKey,
-                  onSearchQueryChange = viewModel::setSearchQuery,
-                  onOpenFilterSheet = { showFilterSheet = true },
-                  onRemoveCategory = viewModel::toggleCategoryFilter,
-                  onRemovePriority = viewModel::togglePriorityFilter,
-                  onClearStatus = { viewModel.setStatusFilter(TaskStatusFilter.ALL) },
-                  onClearDueDate = { viewModel.setDueDateFilter(TaskDueDateFilter.ALL) },
-                  onRemoveCourse = viewModel::toggleCourseFilter,
-                  onClearSync = { viewModel.setSyncFilter(TaskSyncFilter.ALL) },
-                  onClearSort = { viewModel.setSortOption(TaskSortOption.DUE_SOONEST) },
-                  onResetAllFilters = { viewModel.resetFilters(keepSearch = true) },
-                )
+                Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                  ScheduleSearchAndFilterBar(
+                    filterState = uiState.filterState,
+                    categoriesByKey = uiState.categoriesByKey,
+                    onSearchQueryChange = viewModel::setSearchQuery,
+                    onOpenFilterSheet = { showFilterSheet = true },
+                    onRemoveCategory = viewModel::toggleCategoryFilter,
+                    onRemovePriority = viewModel::togglePriorityFilter,
+                    onClearStatus = { viewModel.setStatusFilter(TaskStatusFilter.ALL) },
+                    onClearDueDate = { viewModel.setDueDateFilter(TaskDueDateFilter.ALL) },
+                    onRemoveCourse = viewModel::toggleCourseFilter,
+                    onClearSync = { viewModel.setSyncFilter(TaskSyncFilter.ALL) },
+                    onClearSort = { viewModel.setSortOption(TaskSortOption.DUE_SOONEST) },
+                    onResetAllFilters = { viewModel.resetFilters(keepSearch = true) },
+                  )
+                }
               }
 
               if (uiState.tasks.isEmpty()) {
@@ -322,20 +341,70 @@ fun ScheduleScreen(
                   )
                 }
               } else {
-                items(uiState.tasks, key = { it.id }) { task ->
-                  StudyTaskCard(
-                    task = task,
-                    categoriesByKey = uiState.categoriesByKey,
-                    onToggleComplete = { viewModel.toggleTaskCompleted(task) },
-                    onToggleChecklistItem = { itemIdx -> viewModel.toggleChecklistItem(task, itemIdx) },
-                    onClick = {
-                      editingTask = task
-                      showTaskSheet = true
-                    },
-                    onStartPomodoro = { onStartPomodoroForTask(task.id) },
-                    onDelete = { viewModel.deleteTask(task) },
+                item(key = "list_section_header") {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = "排程清單",
+                      style = MaterialTheme.typography.titleSmall,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                      text =
+                        if (uiState.remainingTaskCount > 0)
+                          "顯示 ${uiState.displayedTasks.size} / ${uiState.tasks.size} · 左滑移除"
+                        else
+                          "${uiState.tasks.size} 項 · 左滑移除",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+
+                itemsIndexed(
+                  items = uiState.displayedTasks,
+                  key = { _, task -> task.id },
+                ) { index, task ->
+                  ExpressiveSegmentedSwipeItem(
+                    index = index,
+                    totalCount = uiState.displayedTasks.size,
+                    onSwipeRemove = { viewModel.deleteTask(task) },
+                    containerColor =
+                      if (task.isCompleted) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                      else MaterialTheme.colorScheme.surface,
+                    tonalElevation = if (task.isCompleted) 0.dp else 1.dp,
+                    removeLabel = "移除",
+                    swipeTestTag = "task_swipe_${task.id}",
                     modifier = Modifier.animateItem(),
-                  )
+                  ) { _ ->
+                    StudyTaskRowContent(
+                      task = task,
+                      categoriesByKey = uiState.categoriesByKey,
+                      onToggleComplete = { viewModel.toggleTaskCompleted(task) },
+                      onToggleChecklistItem = { itemIdx -> viewModel.toggleChecklistItem(task, itemIdx) },
+                      onClick = {
+                        editingTask = task
+                        showTaskSheet = true
+                      },
+                      onStartPomodoro = { onStartPomodoroForTask(task.id) },
+                    )
+                  }
+                }
+
+                if (uiState.remainingTaskCount > 0 || uiState.tasks.size > uiState.pageSize) {
+                  item(key = "list_load_more_footer") {
+                    ExpressiveLoadMoreFooter(
+                      shownCount = uiState.displayedTasks.size,
+                      totalCount = uiState.tasks.size,
+                      initialPageSize = uiState.pageSize,
+                      onLoadMore = viewModel::loadMoreTasks,
+                      onCollapse = viewModel::collapseTasks,
+                    )
+                  }
                 }
               }
             }
@@ -359,6 +428,10 @@ fun ScheduleScreen(
                   editingTask = task
                   showTaskSheet = true
                 },
+                onDeleteTask = { task -> viewModel.deleteTask(task) },
+                dayItemLimit = calendarDayLimit,
+                onLoadMoreDayItems = { calendarDayLimit += CALENDAR_DAY_PAGE_SIZE },
+                onCollapseDayItems = { calendarDayLimit = CALENDAR_DAY_PAGE_SIZE },
               )
             }
             ScheduleViewMode.GANTT -> {
@@ -445,6 +518,13 @@ fun ScheduleScreen(
       },
       onOpenCategoryManager = { showCategoryManagerSheet = true },
       onDismiss = { showTaskSheet = false },
+      onDelete =
+        editingTask?.let { target ->
+          {
+            viewModel.deleteTask(target)
+            showTaskSheet = false
+          }
+        },
       onSave = { title, courseName, categoryKey, priority, notes, startMillis, dueMillis, syncEnabled, reminderMinutesBefore ->
         viewModel.saveTask(
           existingTask = editingTask,
@@ -612,14 +692,13 @@ private fun OverviewMetricPill(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StudyTaskCard(
+private fun StudyTaskRowContent(
   task: StudyTaskEntity,
   categoriesByKey: Map<String, TaskCategoryEntity>,
   onToggleComplete: () -> Unit,
   onToggleChecklistItem: (Int) -> Unit,
   onClick: () -> Unit,
   onStartPomodoro: () -> Unit,
-  onDelete: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val catColor = StudySemanticColors.categoryColor(task.categoryKey, categoriesByKey)
@@ -628,27 +707,18 @@ private fun StudyTaskCard(
   val isOverdue = !task.isCompleted && task.dueTimeMillis < System.currentTimeMillis()
   val parsedNotes = remember(task.notes) { NotesChecklistCodec.parse(task.notes) }
 
-  Card(
+  Box(
     modifier =
       modifier.fillMaxWidth()
         .animateContentSize(animationSpec = ExpressiveMotion.spatialSpring())
-        .clip(MaterialTheme.shapes.medium)
         .clickable(onClick = onClick)
         .testTag("task_card_${task.id}"),
-    shape = MaterialTheme.shapes.medium,
-    colors =
-      CardDefaults.cardColors(
-        containerColor =
-          if (task.isCompleted) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-          else MaterialTheme.colorScheme.surface
-      ),
-    elevation = CardDefaults.cardElevation(defaultElevation = if (task.isCompleted) 0.dp else 1.dp),
   ) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp)) {
       Box(
         modifier =
           Modifier.width(4.dp)
-            .height(64.dp)
+            .height(52.dp)
             .align(Alignment.CenterVertically)
             .clip(RoundedCornerShape(4.dp))
             .background(catColor)
@@ -819,27 +889,15 @@ private fun StudyTaskCard(
         }
       }
 
-      Column(horizontalAlignment = Alignment.End) {
-        if (!task.isCompleted) {
-          IconButton(
-            onClick = onStartPomodoro,
-            modifier = Modifier.testTag("task_focus_${task.id}"),
-          ) {
-            Icon(
-              imageVector = Icons.Default.PlayArrow,
-              contentDescription = "以此任務開始番茄鐘專注",
-              tint = MaterialTheme.colorScheme.secondary,
-            )
-          }
-        }
+      if (!task.isCompleted) {
         IconButton(
-          onClick = onDelete,
-          modifier = Modifier.testTag("task_delete_${task.id}"),
+          onClick = onStartPomodoro,
+          modifier = Modifier.align(Alignment.CenterVertically).testTag("task_focus_${task.id}"),
         ) {
           Icon(
-            imageVector = Icons.Default.DeleteOutline,
-            contentDescription = "刪除任務",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            imageVector = Icons.Default.PlayArrow,
+            contentDescription = "以此任務開始番茄鐘專注",
+            tint = MaterialTheme.colorScheme.secondary,
           )
         }
       }

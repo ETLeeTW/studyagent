@@ -238,8 +238,10 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         completedAtMillis = completedAtMillis,
       )
 
-    val recentFocusItems = focusSessionsInRange.sortedByDescending { it.completedAtMillis }.take(6).map { it.toDeviationItem() }
-    val recentBreakItems = breakSessionsInRange.sortedByDescending { it.completedAtMillis }.take(6).map { it.toDeviationItem() }
+    val recentFocusItems =
+      focusSessionsInRange.sortedByDescending { it.completedAtMillis }.map { it.toDeviationItem() }
+    val recentBreakItems =
+      breakSessionsInRange.sortedByDescending { it.completedAtMillis }.map { it.toDeviationItem() }
     val recentItems = allSessions.take(8).map { it.toDeviationItem() }
 
     val completedTasks = tasks.count { it.isCompleted }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -77,6 +78,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -110,6 +112,8 @@ import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskPriority
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
+import com.example.ui.components.ExpressiveLoadMoreFooter
+import com.example.ui.components.ExpressiveSegmentedSurface
 import com.example.ui.components.ReassignSessionTaskSheet
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
@@ -120,6 +124,7 @@ import com.example.util.StudyFormatters
 private val FOCUS_DURATION_OPTIONS = listOf(15, 25, 45, 50)
 private val SHORT_BREAK_DURATION_OPTIONS = listOf(3, 5, 10, 15)
 private val LONG_BREAK_DURATION_OPTIONS = listOf(10, 15, 20, 30)
+private const val POMODORO_SESSION_PAGE_SIZE = 5
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,6 +139,8 @@ fun PomodoroScreen(
   var showDurationSettingsDialog by remember { mutableStateOf(false) }
   var editingSession by remember { mutableStateOf<PomodoroSessionEntity?>(null) }
   var isFullscreen by remember { mutableStateOf(false) }
+  var focusSessionLimit by remember { mutableIntStateOf(POMODORO_SESSION_PAGE_SIZE) }
+  var breakSessionLimit by remember { mutableIntStateOf(POMODORO_SESSION_PAGE_SIZE) }
   var askedNotificationPermission by remember { mutableStateOf(false) }
   var canPostPromoted by remember(context) {
     mutableStateOf(PomodoroNotificationHelper.canPostPromotedNotifications(context))
@@ -340,6 +347,7 @@ fun PomodoroScreen(
               PomodoroSummaryCard(uiState = uiState)
             }
             if (uiState.todaySessions.isNotEmpty()) {
+              val visibleFocusSessions = uiState.todaySessions.take(focusSessionLimit)
               item(key = "pomodoro_sessions_header") {
                 Text(
                   text = "今日專注紀錄",
@@ -347,15 +355,37 @@ fun PomodoroScreen(
                   fontWeight = FontWeight.SemiBold,
                 )
               }
-              items(uiState.todaySessions, key = { it.id }) { session ->
-                PomodoroSessionRow(
-                  session = session,
-                  onEditTask = { editingSession = session },
-                  modifier = Modifier.animateItem(),
-                )
+              item(key = "pomodoro_sessions_group") {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                  visibleFocusSessions.forEachIndexed { index, session ->
+                    PomodoroSessionRow(
+                      session = session,
+                      index = index,
+                      totalCount = visibleFocusSessions.size,
+                      onEditTask = { editingSession = session },
+                    )
+                  }
+                }
+              }
+              if (uiState.todaySessions.size > visibleFocusSessions.size ||
+                uiState.todaySessions.size > POMODORO_SESSION_PAGE_SIZE
+              ) {
+                item(key = "pomodoro_sessions_load_more") {
+                  ExpressiveLoadMoreFooter(
+                    shownCount = visibleFocusSessions.size,
+                    totalCount = uiState.todaySessions.size,
+                    initialPageSize = POMODORO_SESSION_PAGE_SIZE,
+                    onLoadMore = { focusSessionLimit += POMODORO_SESSION_PAGE_SIZE },
+                    onCollapse = { focusSessionLimit = POMODORO_SESSION_PAGE_SIZE },
+                    loadMoreTestTag = "pomodoro_load_more_focus_button",
+                    collapseTestTag = "pomodoro_collapse_focus_button",
+                    itemUnitLabel = "筆",
+                  )
+                }
               }
             }
             if (uiState.todayBreakSessions.isNotEmpty()) {
+              val visibleBreakSessions = uiState.todayBreakSessions.take(breakSessionLimit)
               item(key = "pomodoro_break_sessions_header") {
                 Text(
                   text = "今日休息紀錄",
@@ -364,12 +394,33 @@ fun PomodoroScreen(
                   color = MaterialTheme.colorScheme.tertiary,
                 )
               }
-              items(uiState.todayBreakSessions, key = { it.id }) { session ->
-                PomodoroSessionRow(
-                  session = session,
-                  onEditTask = null,
-                  modifier = Modifier.animateItem(),
-                )
+              item(key = "pomodoro_break_sessions_group") {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                  visibleBreakSessions.forEachIndexed { index, session ->
+                    PomodoroSessionRow(
+                      session = session,
+                      index = index,
+                      totalCount = visibleBreakSessions.size,
+                      onEditTask = null,
+                    )
+                  }
+                }
+              }
+              if (uiState.todayBreakSessions.size > visibleBreakSessions.size ||
+                uiState.todayBreakSessions.size > POMODORO_SESSION_PAGE_SIZE
+              ) {
+                item(key = "pomodoro_break_sessions_load_more") {
+                  ExpressiveLoadMoreFooter(
+                    shownCount = visibleBreakSessions.size,
+                    totalCount = uiState.todayBreakSessions.size,
+                    initialPageSize = POMODORO_SESSION_PAGE_SIZE,
+                    onLoadMore = { breakSessionLimit += POMODORO_SESSION_PAGE_SIZE },
+                    onCollapse = { breakSessionLimit = POMODORO_SESSION_PAGE_SIZE },
+                    loadMoreTestTag = "pomodoro_load_more_break_button",
+                    collapseTestTag = "pomodoro_collapse_break_button",
+                    itemUnitLabel = "筆",
+                  )
+                }
               }
             }
           }
@@ -490,6 +541,7 @@ fun PomodoroScreen(
           }
 
           if (uiState.todaySessions.isNotEmpty()) {
+            val visibleFocusSessions = uiState.todaySessions.take(focusSessionLimit)
             item(key = "pomodoro_sessions_header") {
               Row(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -499,16 +551,38 @@ fun PomodoroScreen(
                 )
               }
             }
-            items(uiState.todaySessions, key = { it.id }) { session ->
-              PomodoroSessionRow(
-                session = session,
-                onEditTask = { editingSession = session },
-                modifier = Modifier.animateItem(),
-              )
+            item(key = "pomodoro_sessions_group") {
+              Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                visibleFocusSessions.forEachIndexed { index, session ->
+                  PomodoroSessionRow(
+                    session = session,
+                    index = index,
+                    totalCount = visibleFocusSessions.size,
+                    onEditTask = { editingSession = session },
+                  )
+                }
+              }
+            }
+            if (uiState.todaySessions.size > visibleFocusSessions.size ||
+              uiState.todaySessions.size > POMODORO_SESSION_PAGE_SIZE
+            ) {
+              item(key = "pomodoro_sessions_load_more") {
+                ExpressiveLoadMoreFooter(
+                  shownCount = visibleFocusSessions.size,
+                  totalCount = uiState.todaySessions.size,
+                  initialPageSize = POMODORO_SESSION_PAGE_SIZE,
+                  onLoadMore = { focusSessionLimit += POMODORO_SESSION_PAGE_SIZE },
+                  onCollapse = { focusSessionLimit = POMODORO_SESSION_PAGE_SIZE },
+                  loadMoreTestTag = "pomodoro_load_more_focus_button",
+                  collapseTestTag = "pomodoro_collapse_focus_button",
+                  itemUnitLabel = "筆",
+                )
+              }
             }
           }
 
           if (uiState.todayBreakSessions.isNotEmpty()) {
+            val visibleBreakSessions = uiState.todayBreakSessions.take(breakSessionLimit)
             item(key = "pomodoro_break_sessions_header") {
               Row(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -519,12 +593,33 @@ fun PomodoroScreen(
                 )
               }
             }
-            items(uiState.todayBreakSessions, key = { it.id }) { session ->
-              PomodoroSessionRow(
-                session = session,
-                onEditTask = null,
-                modifier = Modifier.animateItem(),
-              )
+            item(key = "pomodoro_break_sessions_group") {
+              Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                visibleBreakSessions.forEachIndexed { index, session ->
+                  PomodoroSessionRow(
+                    session = session,
+                    index = index,
+                    totalCount = visibleBreakSessions.size,
+                    onEditTask = null,
+                  )
+                }
+              }
+            }
+            if (uiState.todayBreakSessions.size > visibleBreakSessions.size ||
+              uiState.todayBreakSessions.size > POMODORO_SESSION_PAGE_SIZE
+            ) {
+              item(key = "pomodoro_break_sessions_load_more") {
+                ExpressiveLoadMoreFooter(
+                  shownCount = visibleBreakSessions.size,
+                  totalCount = uiState.todayBreakSessions.size,
+                  initialPageSize = POMODORO_SESSION_PAGE_SIZE,
+                  onLoadMore = { breakSessionLimit += POMODORO_SESSION_PAGE_SIZE },
+                  onCollapse = { breakSessionLimit = POMODORO_SESSION_PAGE_SIZE },
+                  loadMoreTestTag = "pomodoro_load_more_break_button",
+                  collapseTestTag = "pomodoro_collapse_break_button",
+                  itemUnitLabel = "筆",
+                )
+              }
             }
           }
         }
@@ -1475,24 +1570,25 @@ private fun PomodoroDurationsDialog(
 @Composable
 private fun PomodoroSessionRow(
   session: PomodoroSessionEntity,
+  index: Int,
+  totalCount: Int,
   onEditTask: (() -> Unit)?,
   modifier: Modifier = Modifier,
 ) {
   val actualSec = session.effectiveActualSeconds()
   val deviationSec = session.deviationSeconds
   val isFocus = session.mode == PomodoroMode.FOCUS
-  Surface(
-    modifier =
-      modifier.fillMaxWidth()
-        .clip(MaterialTheme.shapes.small)
-        .let { base -> if (onEditTask != null) base.clickable(onClick = onEditTask) else base }
-        .testTag("pomodoro_session_row_${session.id}"),
-    shape = MaterialTheme.shapes.small,
-    color = MaterialTheme.colorScheme.surface,
-  ) {
+  ExpressiveSegmentedSurface(
+    index = index,
+    totalCount = totalCount,
+    containerColor = MaterialTheme.colorScheme.surface,
+    tonalElevation = 1.dp,
+    modifier = modifier.testTag("pomodoro_session_row_${session.id}"),
+  ) { _ ->
     Row(
       modifier =
         Modifier.fillMaxWidth()
+          .let { base -> if (onEditTask != null) base.clickable(onClick = onEditTask) else base }
           .padding(
             start = 14.dp,
             end = if (onEditTask != null) 6.dp else 14.dp,
