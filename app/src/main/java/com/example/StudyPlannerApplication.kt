@@ -23,6 +23,7 @@ class StudyPlannerApplication : Application(), Configuration.Provider {
   val calendarSyncManager: CalendarSyncManager by lazy {
     CalendarSyncManager(
       taskDao = database.studyTaskDao(),
+      taskCategoryDao = database.taskCategoryDao(),
       calendarDataSource = calendarDataSource,
       preferencesRepository = preferencesRepository,
     )
@@ -30,7 +31,9 @@ class StudyPlannerApplication : Application(), Configuration.Provider {
   val repository: StudyRepository by lazy {
     StudyRepository(
       appContext = this,
+      database = database,
       taskDao = database.studyTaskDao(),
+      categoryDao = database.taskCategoryDao(),
       courseDao = database.courseScheduleDao(),
       pomodoroDao = database.pomodoroSessionDao(),
       preferencesRepository = preferencesRepository,

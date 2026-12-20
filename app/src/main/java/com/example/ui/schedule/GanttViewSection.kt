@@ -54,7 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.local.StudyTaskEntity
-import com.example.data.model.TaskCategory
+import com.example.data.local.TaskCategoryEntity
 import com.example.domain.NotesChecklistCodec
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
@@ -78,7 +78,7 @@ fun LazyListScope.ganttViewItems(
   onShiftWindow: (Int) -> Unit,
   onJumpToToday: () -> Unit,
   onJumpToTask: (StudyTaskEntity) -> Unit,
-  onSelectCategory: (TaskCategory?) -> Unit,
+  onSelectCategory: (String?) -> Unit,
   onTaskClick: (StudyTaskEntity) -> Unit,
   onAddTask: () -> Unit,
 ) {
@@ -98,20 +98,21 @@ fun LazyListScope.ganttViewItems(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       FilterChip(
-        selected = uiState.selectedCategory == null,
+        selected = uiState.selectedCategoryKey == null,
         onClick = { onSelectCategory(null) },
         label = { Text("全部") },
         modifier = Modifier.testTag("gantt_filter_all"),
       )
-      TaskCategory.entries.forEach { category ->
+      uiState.categories.forEach { category ->
         FilterChip(
-          selected = uiState.selectedCategory == category,
+          selected = uiState.selectedCategoryKey == category.categoryKey,
           onClick = {
-            val next = if (uiState.selectedCategory == category) null else category
+            val next =
+              if (uiState.selectedCategoryKey == category.categoryKey) null else category.categoryKey
             onSelectCategory(next)
           },
-          label = { Text(category.label) },
-          modifier = Modifier.testTag("gantt_filter_${category.name.lowercase()}"),
+          label = { Text(category.name) },
+          modifier = Modifier.testTag("gantt_filter_${category.categoryKey.lowercase()}"),
         )
       }
     }
@@ -136,14 +137,9 @@ fun LazyListScope.ganttViewItems(
             modifier = Modifier.size(36.dp),
           )
           Text(
-            text = "目前沒有可繪製甘特圖的學習排程",
+            text = "尚無排程",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-          )
-          Text(
-            text = "新增作業、簡報或專案後，即可在此以時間軸檢視跨日排程與該做事項完成進度。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Button(
             onClick = onAddTask,
@@ -151,7 +147,7 @@ fun LazyListScope.ganttViewItems(
           ) {
             Icon(imageVector = Icons.Default.Add, contentDescription = null)
             Spacer(modifier = Modifier.width(6.dp))
-            Text("新增學習排程")
+            Text("新增排程")
           }
         }
       }
@@ -160,6 +156,7 @@ fun LazyListScope.ganttViewItems(
     item(key = "gantt_board") {
       GanttChartBoard(
         tasks = uiState.tasks,
+        categoriesByKey = uiState.categoriesByKey,
         windowStartMillis = uiState.ganttWindowStartMillis,
         zoomRange = uiState.ganttZoomRange,
         onTaskClick = onTaskClick,
@@ -168,7 +165,7 @@ fun LazyListScope.ganttViewItems(
     }
 
     item(key = "gantt_legend") {
-      GanttLegendStrip()
+      GanttLegendStrip(categories = uiState.categories)
     }
   }
 }
@@ -198,18 +195,12 @@ private fun GanttControlsCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column {
-          Text(
-            text = "時程甘特圖",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-          )
-          Text(
-            text = rangeText,
-            style = MonoBadgeTextStyle,
-            color = MaterialTheme.colorScheme.primary,
-          )
-        }
+        Text(
+          text = rangeText,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.primary,
+        )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
           IconButton(
@@ -259,6 +250,7 @@ private fun GanttControlsCard(
 @Composable
 private fun GanttChartBoard(
   tasks: List<StudyTaskEntity>,
+  categoriesByKey: Map<String, TaskCategoryEntity>,
   windowStartMillis: Long,
   zoomRange: GanttZoomRange,
   onTaskClick: (StudyTaskEntity) -> Unit,
@@ -302,7 +294,7 @@ private fun GanttChartBoard(
           contentAlignment = Alignment.CenterStart,
         ) {
           Text(
-            text = "學習排程 (${sortedTasks.size})",
+            text = "排程 (${sortedTasks.size})",
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -353,7 +345,8 @@ private fun GanttChartBoard(
 
       // Task rows
       sortedTasks.forEachIndexed { index, task ->
-        val catColor = StudySemanticColors.categoryColor(task.category)
+        val catColor = StudySemanticColors.categoryColor(task.categoryKey, categoriesByKey)
+        val catLabel = TaskCategoryEntity.resolveName(task.categoryKey, categoriesByKey)
         val parsedNotes = remember(task.notes) { NotesChecklistCodec.parse(task.notes) }
         val safeDue = maxOf(task.dueTimeMillis, task.startTimeMillis + 60 * 60 * 1000L)
         val overlapsWindow = safeDue >= windowStartMillis && task.startTimeMillis <= windowEndMillis
@@ -401,7 +394,7 @@ private fun GanttChartBoard(
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
               Text(
-                text = task.category.label,
+                text = catLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = catColor,
               )
@@ -561,7 +554,7 @@ private fun GanttChartBoard(
 }
 
 @Composable
-private fun GanttLegendStrip() {
+private fun GanttLegendStrip(categories: List<TaskCategoryEntity>) {
   Surface(
     modifier = Modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.medium,
@@ -572,7 +565,7 @@ private fun GanttLegendStrip() {
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      TaskCategory.entries.forEach { category ->
+      categories.forEach { category ->
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -581,10 +574,10 @@ private fun GanttLegendStrip() {
             modifier =
               Modifier.size(10.dp)
                 .clip(CircleShape)
-                .background(StudySemanticColors.categoryColor(category))
+                .background(StudySemanticColors.categoryColor(category.colorHex))
           )
           Text(
-            text = category.label,
+            text = category.name,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )

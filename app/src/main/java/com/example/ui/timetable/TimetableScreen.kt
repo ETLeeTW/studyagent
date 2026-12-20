@@ -33,7 +33,9 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.ViewDay
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -90,6 +92,7 @@ fun TimetableScreen(
   var showCsvImportSheet by remember { mutableStateOf(false) }
   var showAddCourseSheet by remember { mutableStateOf(false) }
   var showSemesterManagerSheet by remember { mutableStateOf(false) }
+  var showDeleteCurrentSemesterDialog by remember { mutableStateOf(false) }
 
   val csvPickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -113,12 +116,12 @@ fun TimetableScreen(
         title = {
           Column {
             Text(
-              text = "課程課表",
+              text = "課表",
               style = MaterialTheme.typography.titleLarge,
               fontWeight = FontWeight.Bold,
             )
             Text(
-              text = "學期：${uiState.selectedSemester}（共 ${uiState.courses.size} 堂課）",
+              text = "${uiState.selectedSemester} · ${uiState.courses.size} 堂",
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -186,6 +189,7 @@ fun TimetableScreen(
         selectedSemester = uiState.selectedSemester,
         onSelectSemester = viewModel::selectSemester,
         onManageSemesters = { showSemesterManagerSheet = true },
+        onRequestDeleteCurrentSemester = { showDeleteCurrentSemesterDialog = true },
       )
 
       if (uiState.displayMode == TimetableDisplayMode.DAILY) {
@@ -217,7 +221,7 @@ fun TimetableScreen(
             contentAlignment = Alignment.Center,
           ) {
             Text(
-              text = "${uiState.selectedSemester} 於 ${StudyFormatters.dayOfWeekLabel(uiState.selectedDayOfWeek)}沒有安排課程",
+              text = "${StudyFormatters.dayOfWeekLabel(uiState.selectedDayOfWeek)}無課程",
               style = MaterialTheme.typography.titleMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -249,12 +253,45 @@ fun TimetableScreen(
     }
   }
 
+  if (showDeleteCurrentSemesterDialog) {
+    AlertDialog(
+      onDismissRequest = { showDeleteCurrentSemesterDialog = false },
+      title = { Text("刪除整學期課表") },
+      text = {
+        Text(
+          "確定要刪除「${uiState.selectedSemester}」與該學期的 ${uiState.courses.size} 堂課程嗎？此操作無法復原。"
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            viewModel.deleteEntireSemester(uiState.selectedSemester)
+            showDeleteCurrentSemesterDialog = false
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.testTag("confirm_delete_current_semester_dialog_button"),
+        ) {
+          Text("確定刪除")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showDeleteCurrentSemesterDialog = false }) { Text("取消") }
+      },
+    )
+  }
+
   if (showSemesterManagerSheet) {
+    val courseCountBySemester =
+      remember(uiState.allCourses) {
+        uiState.allCourses.groupingBy { it.semester }.eachCount()
+      }
     SemesterManagerBottomSheet(
       allSemesters = uiState.allSemesters,
       selectedSemester = uiState.selectedSemester,
+      courseCountBySemester = courseCountBySemester,
       onSelectSemester = viewModel::selectSemester,
       onClearCurrentSemesterCourses = viewModel::clearAllCoursesForCurrentSemester,
+      onDeleteSemester = viewModel::deleteEntireSemester,
       onDismiss = { showSemesterManagerSheet = false },
     )
   }
@@ -301,6 +338,7 @@ private fun SemesterSelectorRow(
   selectedSemester: String,
   onSelectSemester: (String) -> Unit,
   onManageSemesters: () -> Unit,
+  onRequestDeleteCurrentSemester: () -> Unit,
 ) {
   Row(
     modifier =
@@ -310,12 +348,6 @@ private fun SemesterSelectorRow(
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(
-      text = "學期：",
-      style = MaterialTheme.typography.labelLarge,
-      fontWeight = FontWeight.Bold,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
     allSemesters.forEach { semester ->
       FilterChip(
         selected = semester == selectedSemester,
@@ -328,7 +360,17 @@ private fun SemesterSelectorRow(
       onClick = onManageSemesters,
       modifier = Modifier.testTag("manage_semesters_button"),
     ) {
-      Text("管理學期+")
+      Text("管理+")
+    }
+    IconButton(
+      onClick = onRequestDeleteCurrentSemester,
+      modifier = Modifier.testTag("delete_current_semester_button"),
+    ) {
+      Icon(
+        imageVector = Icons.Default.DeleteOutline,
+        contentDescription = "刪除整學期課表",
+        tint = MaterialTheme.colorScheme.error,
+      )
     }
   }
 }
@@ -338,13 +380,16 @@ private fun SemesterSelectorRow(
 private fun SemesterManagerBottomSheet(
   allSemesters: List<String>,
   selectedSemester: String,
+  courseCountBySemester: Map<String, Int>,
   onSelectSemester: (String) -> Unit,
   onClearCurrentSemesterCourses: () -> Unit,
+  onDeleteSemester: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var newSemesterInput by remember { mutableStateOf("") }
   var showClearConfirm by remember { mutableStateOf(false) }
+  var pendingDeleteSemester by remember { mutableStateOf<String?>(null) }
 
   ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
     Column(
@@ -355,14 +400,9 @@ private fun SemesterManagerBottomSheet(
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       Text(
-        text = "學期課表管理",
+        text = "管理學期",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
-      )
-      Text(
-        text = "新增或切換不同的學期（例如 114-1, 114-2, 115-1），並可管理各學期專屬的課表資料。",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
 
       Row(
@@ -373,7 +413,7 @@ private fun SemesterManagerBottomSheet(
         OutlinedTextField(
           value = newSemesterInput,
           onValueChange = { newSemesterInput = it },
-          label = { Text("新增學期代碼（例如 115-1）") },
+          label = { Text("學期代碼（如 115-1）") },
           singleLine = true,
           modifier = Modifier.weight(1f).testTag("new_semester_input"),
         )
@@ -388,74 +428,132 @@ private fun SemesterManagerBottomSheet(
           enabled = newSemesterInput.isNotBlank(),
           modifier = Modifier.testTag("create_semester_button"),
         ) {
-          Text("切換並新增")
+          Text("新增")
         }
       }
 
       Text(
-        text = "現有學期列表（點擊切換）：",
-        style = MaterialTheme.typography.titleMedium,
+        text = "現有學期",
+        style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
       )
 
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         allSemesters.forEach { sem ->
-          FilterChip(
-            selected = sem == selectedSemester,
-            onClick = { onSelectSemester(sem) },
-            label = { Text(sem) },
-          )
+          val isSelected = sem == selectedSemester
+          val count = courseCountBySemester[sem] ?: 0
+          Surface(
+            shape = MaterialTheme.shapes.medium,
+            color =
+              if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+              else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column {
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clickable { onSelectSemester(sem) }
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = if (isSelected) "$sem（目前檢視）" else sem,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                  Text(
+                    text = "$count 堂課程",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+                IconButton(
+                  onClick = {
+                    pendingDeleteSemester = if (pendingDeleteSemester == sem) null else sem
+                  },
+                  modifier = Modifier.testTag("delete_semester_$sem"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = "刪除學期 $sem",
+                    tint = MaterialTheme.colorScheme.error,
+                  )
+                }
+              }
+              if (pendingDeleteSemester == sem) {
+                Row(
+                  modifier =
+                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, bottom = 10.dp),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = "確定刪除整學期與 $count 堂課程？",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                  )
+                  TextButton(onClick = { pendingDeleteSemester = null }) { Text("取消") }
+                  Button(
+                    onClick = {
+                      onDeleteSemester(sem)
+                      pendingDeleteSemester = null
+                    },
+                    colors =
+                      ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_delete_semester_$sem"),
+                  ) {
+                    Text("刪除")
+                  }
+                }
+              }
+            }
+          }
         }
       }
 
-      Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-      ) {
-        Column(
-          modifier = Modifier.padding(14.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
+      if (!showClearConfirm) {
+        OutlinedButton(
+          onClick = { showClearConfirm = true },
+          modifier = Modifier.fillMaxWidth().testTag("clear_semester_button"),
         ) {
-          Text(
-            text = "危險操作區",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.error,
-          )
-          Text(
-            text = "目前選定學期：[$selectedSemester]。若需清除此學期的所有課表資料，可點擊下方按鈕。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-          )
-          if (!showClearConfirm) {
-            OutlinedButton(
-              onClick = { showClearConfirm = true },
-              modifier = Modifier.testTag("clear_semester_button"),
-            ) {
-              Text("清空 [$selectedSemester] 所有課表", color = MaterialTheme.colorScheme.error)
+          Text("清空 $selectedSemester 課表", color = MaterialTheme.colorScheme.error)
+        }
+      } else {
+        Surface(
+          shape = MaterialTheme.shapes.medium,
+          color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "確定清空 $selectedSemester？",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onErrorContainer,
+              modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { showClearConfirm = false }) {
+              Text("取消")
             }
-          } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Button(
-                onClick = {
-                  onClearCurrentSemesterCourses()
-                  showClearConfirm = false
-                },
-                colors =
-                  androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error
-                  ),
-                modifier = Modifier.testTag("confirm_clear_semester_button"),
-              ) {
-                Text("確定清空")
-              }
-              OutlinedButton(onClick = { showClearConfirm = false }) {
-                Text("取消")
-              }
+            Button(
+              onClick = {
+                onClearCurrentSemesterCourses()
+                showClearConfirm = false
+              },
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = MaterialTheme.colorScheme.error
+                ),
+              modifier = Modifier.testTag("confirm_clear_semester_button"),
+            ) {
+              Text("確定")
             }
           }
         }
@@ -729,14 +827,13 @@ private fun EmptyTimetableCard(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = "匯入 [$selectedSemester] 學期課表",
+        text = "匯入 $selectedSemester 課表",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )
       Text(
-        text =
-          "支援選擇 UTF-8 CSV 檔案或直接貼上課表文字：\n格式：課程名稱,星期,開始時間,結束時間,教室,教師",
-        style = MaterialTheme.typography.bodyMedium,
+        text = "CSV：課程,星期,開始,結束,教室,教師",
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -752,7 +849,7 @@ private fun EmptyTimetableCard(
           onClick = onLoadSampleDirectly,
           modifier = Modifier.weight(1f).testTag("load_sample_csv_button"),
         ) {
-          Text("載入範例預覽")
+          Text("範例")
         }
       }
     }
@@ -783,13 +880,13 @@ private fun CsvImportBottomSheet(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = "匯入 [$selectedSemester] 課表",
+        text = "匯入 $selectedSemester 課表",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )
       Text(
-        text = "格式：課程名稱,星期,開始時間,結束時間,教室,教師（UTF-8）",
-        style = MaterialTheme.typography.bodyMedium,
+        text = "課程,星期,開始,結束,教室,教師",
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
 
@@ -800,20 +897,20 @@ private fun CsvImportBottomSheet(
         ) {
           Icon(imageVector = Icons.Default.FileOpen, contentDescription = null)
           Spacer(modifier = Modifier.width(6.dp))
-          Text("選擇 CSV 檔案")
+          Text("選擇檔案")
         }
         TextButton(
           onClick = onLoadSample,
           modifier = Modifier.testTag("sheet_load_sample_button"),
         ) {
-          Text("填入範例")
+          Text("範例")
         }
       }
 
       OutlinedTextField(
         value = csvInput,
         onValueChange = onCsvInputChange,
-        label = { Text("貼上或編輯 CSV 內容") },
+        label = { Text("CSV 內容") },
         minLines = 4,
         maxLines = 7,
         modifier = Modifier.fillMaxWidth().testTag("csv_text_input"),
@@ -864,14 +961,11 @@ private fun CsvImportBottomSheet(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text("覆蓋 [$selectedSemester] 現有課表", style = MaterialTheme.typography.titleMedium)
-          Text(
-            if (overwriteExisting) "將清除此學期現有課表並替換為匯入內容" else "將匯入課程附加至此學期現有課表",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
+        Text(
+          text = "覆蓋現有課表",
+          style = MaterialTheme.typography.titleMedium,
+          modifier = Modifier.weight(1f),
+        )
         Switch(
           checked = overwriteExisting,
           onCheckedChange = onOverwriteChange,
@@ -934,7 +1028,7 @@ private fun AddCourseBottomSheet(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = "新增 [$selectedSemester] 單堂課程",
+        text = "新增課程 ($selectedSemester)",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )
@@ -980,14 +1074,14 @@ private fun AddCourseBottomSheet(
         OutlinedTextField(
           value = classroom,
           onValueChange = { classroom = it },
-          label = { Text("教室（選填）") },
+          label = { Text("教室") },
           singleLine = true,
           modifier = Modifier.weight(1f),
         )
         OutlinedTextField(
           value = instructor,
           onValueChange = { instructor = it },
-          label = { Text("教師（選填）") },
+          label = { Text("教師") },
           singleLine = true,
           modifier = Modifier.weight(1f),
         )

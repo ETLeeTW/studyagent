@@ -224,10 +224,8 @@ fun <T> ExpressiveDropdownField(
 
   ExposedDropdownMenuBox(
     expanded = expanded && enabled && options.isNotEmpty(),
-    onExpandedChange = {
-      if (enabled && options.isNotEmpty()) {
-        expanded = !expanded
-      }
+    onExpandedChange = { nextExpanded ->
+      expanded = nextExpanded && enabled && options.isNotEmpty()
     },
     modifier = modifier.fillMaxWidth(),
   ) {

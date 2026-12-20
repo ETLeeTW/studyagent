@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.DeviceCalendarInfo
 import com.example.data.model.LocalCalendarEvent
 import com.example.ui.components.ExpressiveMorphingLoader
@@ -102,19 +103,13 @@ fun LazyListScope.calendarViewItems(
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
           )
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = "顯示所有本機日曆行程",
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            Text(
-              text = "授權讀取本機日曆後將自動匯總全部本機日曆，亦可個別選擇隱藏不需要顯示的日曆。",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-          }
+          Text(
+            text = "授權讀取本機日曆",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.weight(1f),
+          )
           Button(
             onClick = onRequestCalendarPermission,
             modifier = Modifier.testTag("calendar_view_grant_permission"),
@@ -135,6 +130,7 @@ fun LazyListScope.calendarViewItems(
       hiddenCalendarIds = uiState.syncPreferences.hiddenCalendarIds,
       calendarEvents = uiState.calendarEvents,
       tasks = uiState.allActiveTasks,
+      categoriesByKey = uiState.categoriesByKey,
       isLoadingEvents = uiState.isLoadingCalendarEvents,
       onPreviousMonth = onPreviousMonth,
       onNextMonth = onNextMonth,
@@ -162,12 +158,12 @@ fun LazyListScope.calendarViewItems(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-        text = "${uiState.selectedDateKey} 行程與學習任務",
+        text = uiState.selectedDateKey,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
       )
       Text(
-        text = "共 ${dayEvents.size + dayTasks.size} 項",
+        text = "${dayEvents.size + dayTasks.size} 項",
         style = MonoBadgeTextStyle,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -182,10 +178,10 @@ fun LazyListScope.calendarViewItems(
         color = MaterialTheme.colorScheme.surface,
       ) {
         Text(
-          text = "這一天目前沒有排定的行程或學習任務",
+          text = "無行程",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(20.dp),
+          modifier = Modifier.padding(18.dp),
         )
       }
     }
@@ -199,6 +195,7 @@ fun LazyListScope.calendarViewItems(
     items(dayTasks, key = { "cal_task_${it.id}" }) { task ->
       CalendarTaskAgendaCard(
         task = task,
+        categoriesByKey = uiState.categoriesByKey,
         onClick = { onTaskClick(task) },
         modifier = Modifier.animateItem(),
       )
@@ -206,6 +203,7 @@ fun LazyListScope.calendarViewItems(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MonthlyCalendarCard(
   year: Int,
@@ -215,6 +213,7 @@ private fun MonthlyCalendarCard(
   hiddenCalendarIds: Set<String>,
   calendarEvents: List<LocalCalendarEvent>,
   tasks: List<StudyTaskEntity>,
+  categoriesByKey: Map<String, TaskCategoryEntity>,
   isLoadingEvents: Boolean,
   onPreviousMonth: () -> Unit,
   onNextMonth: () -> Unit,
@@ -226,7 +225,7 @@ private fun MonthlyCalendarCard(
   val cells = remember(year, month) { buildMonthCells(year, month) }
 
   val dotsByDate =
-    remember(calendarEvents, tasks) {
+    remember(calendarEvents, tasks, categoriesByKey) {
       val map = mutableMapOf<String, MutableList<Color>>()
       calendarEvents.forEach { ev ->
         val key = dateKeyOfMillis(ev.startTimeMillis)
@@ -237,7 +236,8 @@ private fun MonthlyCalendarCard(
       }
       tasks.forEach { task ->
         val key = dateKeyOfMillis(task.startTimeMillis)
-        map.getOrPut(key) { mutableListOf() }.add(StudySemanticColors.categoryColor(task.category))
+        map.getOrPut(key) { mutableListOf() }
+          .add(StudySemanticColors.categoryColor(task.categoryKey, categoriesByKey))
       }
       map
     }
@@ -251,10 +251,10 @@ private fun MonthlyCalendarCard(
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Row(
+      FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           IconButton(
@@ -267,7 +267,7 @@ private fun MonthlyCalendarCard(
             )
           }
           Text(
-            text = "${year} 年 ${month + 1} 月",
+            text = "${year}年${month + 1}月",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
           )
@@ -285,7 +285,10 @@ private fun MonthlyCalendarCard(
           }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
           TextButton(
             onClick = onJumpToToday,
             modifier = Modifier.testTag("cal_today_button"),
@@ -294,17 +297,18 @@ private fun MonthlyCalendarCard(
           }
           FilledTonalButton(
             onClick = onOpenCalendarFilter,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             modifier = Modifier.testTag("open_calendar_filter_button"),
           ) {
             Icon(
               imageVector = Icons.Default.FilterList,
-              contentDescription = null,
+              contentDescription = "篩選顯示日曆",
               modifier = Modifier.size(16.dp),
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-              if (allCalendars.isEmpty()) ""
-              else "($visibleCount/${allCalendars.size})"
+              if (allCalendars.isEmpty()) "篩選"
+              else "$visibleCount/${allCalendars.size}"
             )
           }
         }
@@ -481,10 +485,12 @@ private fun LocalCalendarEventCard(
 @Composable
 private fun CalendarTaskAgendaCard(
   task: StudyTaskEntity,
+  categoriesByKey: Map<String, TaskCategoryEntity>,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val catColor = StudySemanticColors.categoryColor(task.category)
+  val catColor = StudySemanticColors.categoryColor(task.categoryKey, categoriesByKey)
+  val catLabel = TaskCategoryEntity.resolveName(task.categoryKey, categoriesByKey)
   val parsedNotes = remember(task.notes) { com.example.domain.NotesChecklistCodec.parse(task.notes) }
   Card(
     modifier =
@@ -513,7 +519,7 @@ private fun CalendarTaskAgendaCard(
         ) {
           Surface(shape = RoundedCornerShape(8.dp), color = catColor.copy(alpha = 0.14f)) {
             Text(
-              text = "學習排程・${task.category.label}",
+              text = catLabel,
               style = MaterialTheme.typography.labelSmall,
               color = catColor,
               modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -581,18 +587,12 @@ fun CalendarVisibilityFilterSheet(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = "日曆顯示設定",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-          )
-          Text(
-            text = "預設顯示全部本機日曆，可個別關閉不想顯示的日曆",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
+        Text(
+          text = "日曆顯示",
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.weight(1f),
+        )
         TextButton(
           onClick = onShowAllCalendars,
           modifier = Modifier.testTag("show_all_calendars_button"),
@@ -614,7 +614,7 @@ fun CalendarVisibilityFilterSheet(
           ) {
             Icon(imageVector = Icons.Default.CalendarMonth, contentDescription = null)
             Text(
-              text = "目前找不到本機日曆，請確認已授權日曆讀取權限或已在系統建立日曆。",
+              text = "找不到本機日曆",
               style = MaterialTheme.typography.bodyMedium,
             )
           }

@@ -8,8 +8,12 @@ import com.example.StudyPlannerApplication
 import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.PomodoroMode
+import com.example.data.model.SyncPreferencesState
 import com.example.data.model.TaskCategory
+import com.example.domain.FocusGoalCalculator
+import com.example.domain.FocusGoalSummary
 import com.example.domain.SessionDeviationSummary
 import com.example.domain.breakOnly
 import com.example.domain.focusOnly
@@ -60,7 +64,9 @@ data class FocusSessionDeviationItem(
 
 @Immutable
 data class CategoryStat(
-  val category: TaskCategory,
+  val categoryKey: String,
+  val categoryName: String,
+  val colorHex: Long,
   val totalCount: Int,
   val completedCount: Int,
 ) {
@@ -102,12 +108,14 @@ data class AnalyticsUiState(
   val recentBreakDeviationItems: List<FocusSessionDeviationItem> = emptyList(),
   val recentDeviationItems: List<FocusSessionDeviationItem> = emptyList(),
   val availableTasks: List<StudyTaskEntity> = emptyList(),
+  val categoriesByKey: Map<String, TaskCategoryEntity> = emptyMap(),
   val totalTasks: Int = 0,
   val completedTasks: Int = 0,
   val completionRate: Float = 0f,
   val categoryStats: List<CategoryStat> = emptyList(),
   val weeklyCourseStats: List<WeekdayCourseStat> = emptyList(),
   val totalWeeklyCourseMinutes: Int = 0,
+  val focusGoalSummary: FocusGoalSummary = FocusGoalSummary(),
 )
 
 class AnalyticsViewModel(application: Application) : AndroidViewModel(application) {
@@ -117,11 +125,23 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
   val uiState: StateFlow<AnalyticsUiState> =
     combine(
         repository.activeTasks,
+        repository.allCategories,
         repository.allPomodoroSessions,
         repository.allCourses,
+        repository.syncPreferences,
         selectedRange,
-      ) { tasks, allSessions, courses, range ->
-        buildAnalyticsState(tasks, allSessions, courses, range)
+      ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val tasks = values[0] as List<StudyTaskEntity>
+        @Suppress("UNCHECKED_CAST")
+        val rawCategories = values[1] as List<TaskCategoryEntity>
+        @Suppress("UNCHECKED_CAST")
+        val allSessions = values[2] as List<PomodoroSessionEntity>
+        @Suppress("UNCHECKED_CAST")
+        val courses = values[3] as List<CourseScheduleEntity>
+        val prefs = values[4] as SyncPreferencesState
+        val range = values[5] as AnalyticsRange
+        buildAnalyticsState(tasks, rawCategories, allSessions, courses, prefs, range)
       }
       .flowOn(Dispatchers.Default)
       .stateIn(
@@ -132,6 +152,12 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
 
   fun selectRange(range: AnalyticsRange) {
     selectedRange.value = range
+  }
+
+  fun updateFocusGoals(dailyMinutes: Int, weeklyMinutes: Int) {
+    viewModelScope.launch {
+      repository.setFocusGoals(dailyMinutes, weeklyMinutes)
+    }
   }
 
   fun reassignSessionTask(sessionId: Long, task: StudyTaskEntity?) {
@@ -146,8 +172,10 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
 
   private fun buildAnalyticsState(
     tasks: List<StudyTaskEntity>,
+    rawCategories: List<TaskCategoryEntity>,
     allSessions: List<PomodoroSessionEntity>,
     courses: List<CourseScheduleEntity>,
+    prefs: SyncPreferencesState,
     range: AnalyticsRange,
   ): AnalyticsUiState {
     val focusSessions = allSessions.focusOnly()
@@ -218,11 +246,23 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
     val totalTasks = tasks.size
     val completionRate = if (totalTasks == 0) 0f else completedTasks.toFloat() / totalTasks
 
+    val categories = rawCategories.ifEmpty { TaskCategoryEntity.defaults() }
+    val categoriesByKey = categories.associateBy { it.categoryKey }
+    val tasksByCategoryKey = tasks.groupBy { it.categoryKey }
+    val orderedCategoryKeys =
+      (categories.map { it.categoryKey } + tasksByCategoryKey.keys).distinct()
+
     val catStats =
-      TaskCategory.entries.map { category ->
-        val matching = tasks.filter { it.category == category }
+      orderedCategoryKeys.map { key ->
+        val catEntity = categoriesByKey[key]
+        val matching = tasksByCategoryKey[key].orEmpty()
+        val fallbackColor =
+          runCatching { TaskCategory.valueOf(key).defaultColorHex }
+            .getOrDefault(TaskCategory.OTHER.defaultColorHex)
         CategoryStat(
-          category = category,
+          categoryKey = key,
+          categoryName = catEntity?.name ?: TaskCategoryEntity.resolveName(key, categoriesByKey),
+          colorHex = catEntity?.colorHex ?: fallbackColor,
           totalCount = matching.size,
           completedCount = matching.count { it.isCompleted },
         )
@@ -240,6 +280,13 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
           courseCount = dayCourses.size,
         )
       }
+
+    val focusGoalSummary =
+      FocusGoalCalculator.compute(
+        sessions = allSessions,
+        dailyGoalMinutes = prefs.dailyFocusGoalMinutes,
+        weeklyGoalMinutes = prefs.weeklyFocusGoalMinutes,
+      )
 
     return AnalyticsUiState(
       selectedRange = range,
@@ -264,12 +311,14 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
       recentBreakDeviationItems = recentBreakItems,
       recentDeviationItems = recentItems,
       availableTasks = tasks,
+      categoriesByKey = categoriesByKey,
       totalTasks = totalTasks,
       completedTasks = completedTasks,
       completionRate = completionRate,
       categoryStats = catStats,
       weeklyCourseStats = weeklyStats,
       totalWeeklyCourseMinutes = weeklyStats.sumOf { it.totalMinutes },
+      focusGoalSummary = focusGoalSummary,
     )
   }
 }

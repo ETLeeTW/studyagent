@@ -38,6 +38,7 @@ data class PomodoroTimerSnapshot(
   val boundTaskTitle: String? = null,
   val lastCompletedMessage: String? = null,
   val isLiveNotificationDismissed: Boolean = false,
+  val isEnded: Boolean = false,
 ) {
   val isActiveSession: Boolean
     get() = isRunning || elapsedSeconds > 0
@@ -58,22 +59,32 @@ class PomodoroTimerController(
   init {
     scope.launch {
       repository.syncPreferences.collect { prefs ->
-        val current = _state.value
-        if (!current.isRunning &&
-            current.mode == PomodoroMode.FOCUS &&
-            current.elapsedSeconds == 0
-        ) {
-          val savedFocus = prefs.pomodoroFocusMinutes
-          if (current.focusDurationMinutes != savedFocus) {
-            _state.update {
-              it.copy(
-                focusDurationMinutes = savedFocus,
-                totalSeconds = savedFocus * 60,
-                remainingSeconds = savedFocus * 60,
-                elapsedSeconds = 0,
-                isOvertime = false,
-              )
-            }
+        val savedFocus = prefs.pomodoroFocusMinutes.coerceIn(1, 180)
+        val savedShort = prefs.pomodoroShortBreakMinutes.coerceIn(1, 60)
+        val savedLong = prefs.pomodoroLongBreakMinutes.coerceIn(1, 90)
+        _state.update { current ->
+          if (!current.isActiveSession) {
+            val targetMins =
+              when (current.mode) {
+                PomodoroMode.FOCUS -> savedFocus
+                PomodoroMode.SHORT_BREAK -> savedShort
+                PomodoroMode.LONG_BREAK -> savedLong
+              }
+            current.copy(
+              focusDurationMinutes = savedFocus,
+              shortBreakMinutes = savedShort,
+              longBreakMinutes = savedLong,
+              totalSeconds = targetMins * 60,
+              remainingSeconds = targetMins * 60,
+              elapsedSeconds = 0,
+              isOvertime = false,
+            )
+          } else {
+            current.copy(
+              focusDurationMinutes = savedFocus,
+              shortBreakMinutes = savedShort,
+              longBreakMinutes = savedLong,
+            )
           }
         }
       }
@@ -91,12 +102,11 @@ class PomodoroTimerController(
     if (newMode == current.mode || current.isActiveSession) {
       return
     }
-    val focusMins = current.focusDurationMinutes
     val targetMins =
       when (newMode) {
-        PomodoroMode.FOCUS -> focusMins
-        PomodoroMode.SHORT_BREAK -> 5
-        PomodoroMode.LONG_BREAK -> 15
+        PomodoroMode.FOCUS -> current.focusDurationMinutes
+        PomodoroMode.SHORT_BREAK -> current.shortBreakMinutes
+        PomodoroMode.LONG_BREAK -> current.longBreakMinutes
       }
     _state.update {
       it.copy(
@@ -114,21 +124,55 @@ class PomodoroTimerController(
   }
 
   fun selectFocusDuration(minutes: Int) {
-    scope.launch { repository.setPomodoroFocusMinutes(minutes) }
+    val safeMinutes = minutes.coerceIn(1, 180)
+    scope.launch { repository.setPomodoroFocusMinutes(safeMinutes) }
     val current = _state.value
     if (current.mode == PomodoroMode.FOCUS && !current.isActiveSession) {
       _state.update {
         it.copy(
-          focusDurationMinutes = minutes,
-          totalSeconds = minutes * 60,
-          remainingSeconds = minutes * 60,
+          focusDurationMinutes = safeMinutes,
+          totalSeconds = safeMinutes * 60,
+          remainingSeconds = safeMinutes * 60,
           elapsedSeconds = 0,
           isRunning = false,
           isOvertime = false,
         )
       }
     } else {
-      _state.update { it.copy(focusDurationMinutes = minutes) }
+      _state.update { it.copy(focusDurationMinutes = safeMinutes) }
+    }
+  }
+
+  fun updateDurations(focusMinutes: Int, shortBreakMinutes: Int, longBreakMinutes: Int) {
+    val safeFocus = focusMinutes.coerceIn(1, 180)
+    val safeShort = shortBreakMinutes.coerceIn(1, 60)
+    val safeLong = longBreakMinutes.coerceIn(1, 90)
+    scope.launch { repository.setPomodoroDurations(safeFocus, safeShort, safeLong) }
+    _state.update { current ->
+      if (!current.isActiveSession) {
+        val targetMins =
+          when (current.mode) {
+            PomodoroMode.FOCUS -> safeFocus
+            PomodoroMode.SHORT_BREAK -> safeShort
+            PomodoroMode.LONG_BREAK -> safeLong
+          }
+        current.copy(
+          focusDurationMinutes = safeFocus,
+          shortBreakMinutes = safeShort,
+          longBreakMinutes = safeLong,
+          totalSeconds = targetMins * 60,
+          remainingSeconds = targetMins * 60,
+          elapsedSeconds = 0,
+          isRunning = false,
+          isOvertime = false,
+        )
+      } else {
+        current.copy(
+          focusDurationMinutes = safeFocus,
+          shortBreakMinutes = safeShort,
+          longBreakMinutes = safeLong,
+        )
+      }
     }
   }
 
@@ -167,6 +211,7 @@ class PomodoroTimerController(
   fun resetTimer() {
     pauseTimer(keepService = false)
     PomodoroNotificationHelper.cancelOvertimeAlert(appContext)
+    PomodoroNotificationHelper.cancelEndedNotification(appContext)
     val total = _state.value.totalSeconds
     _state.update {
       it.copy(
@@ -176,6 +221,7 @@ class PomodoroTimerController(
         isOvertime = false,
         lastCompletedMessage = null,
         isLiveNotificationDismissed = false,
+        isEnded = false,
       )
     }
     stopLiveService()
@@ -187,6 +233,7 @@ class PomodoroTimerController(
     pauseTimer(keepService = false)
     PomodoroNotificationHelper.cancelOvertimeAlert(appContext)
     stopLiveService()
+    PomodoroNotificationHelper.postEndedNotification(appContext, current, actualSec)
     recordAndAdvance(finishedSnapshot = current, actualSec = actualSec)
   }
 
@@ -220,6 +267,7 @@ class PomodoroTimerController(
   }
 
   private fun startTimer() {
+    PomodoroNotificationHelper.cancelEndedNotification(appContext)
     val before = _state.value
     if (before.remainingSeconds <= 0 && !before.isOvertime) {
       _state.update {
@@ -231,6 +279,7 @@ class PomodoroTimerController(
         isRunning = true,
         lastCompletedMessage = null,
         isLiveNotificationDismissed = false,
+        isEnded = false,
       )
     }
     syncLiveService()

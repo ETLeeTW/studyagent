@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.TaskCategoryEntity
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
 
@@ -43,6 +44,7 @@ fun ReassignSessionTaskSheet(
   sessionSummary: String,
   currentTaskId: Long?,
   tasks: List<StudyTaskEntity>,
+  categoriesByKey: Map<String, TaskCategoryEntity> = emptyMap(),
   onSelectTask: (StudyTaskEntity?) -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -62,7 +64,7 @@ fun ReassignSessionTaskSheet(
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-          text = "變更專注紀錄所屬項目",
+          text = "變更所屬項目",
           style = MaterialTheme.typography.titleLarge,
           fontWeight = FontWeight.Bold,
         )
@@ -110,23 +112,14 @@ fun ReassignSessionTaskSheet(
                 else MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(20.dp),
             )
-            Column {
-              Text(
-                text = "自由專注",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (isFreeSelected) FontWeight.Bold else FontWeight.Medium,
-                color =
-                  if (isFreeSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                  else MaterialTheme.colorScheme.onSurface,
-              )
-              Text(
-                text = "不綁定特定學習項目",
-                style = MaterialTheme.typography.bodySmall,
-                color =
-                  if (isFreeSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                  else MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
+            Text(
+              text = "自由專注",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = if (isFreeSelected) FontWeight.Bold else FontWeight.Medium,
+              color =
+                if (isFreeSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSurface,
+            )
           }
           if (isFreeSelected) {
             Icon(
@@ -140,14 +133,14 @@ fun ReassignSessionTaskSheet(
 
       if (tasks.isEmpty()) {
         Text(
-          text = "目前沒有可指定的學習項目，您可以先於「時程」分頁新增排程。",
+          text = "尚無學習項目",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(vertical = 8.dp),
         )
       } else {
         Text(
-          text = "選擇所屬學習項目（含已完成項目）",
+          text = "學習項目",
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -157,7 +150,8 @@ fun ReassignSessionTaskSheet(
         ) {
           items(tasks, key = { it.id }) { task ->
             val isSelected = task.id == currentTaskId
-            val catColor = StudySemanticColors.categoryColor(task.category)
+            val catColor = StudySemanticColors.categoryColor(task.categoryKey, categoriesByKey)
+            val catLabel = TaskCategoryEntity.resolveName(task.categoryKey, categoriesByKey)
             Surface(
               modifier =
                 Modifier.fillMaxWidth()
@@ -192,7 +186,7 @@ fun ReassignSessionTaskSheet(
                       color = catColor.copy(alpha = 0.16f),
                     ) {
                       Text(
-                        text = task.category.label,
+                        text = catLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = catColor,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),

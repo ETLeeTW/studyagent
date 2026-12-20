@@ -1,7 +1,12 @@
 package com.example.ui.schedule
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,9 +16,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,6 +28,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -48,6 +57,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -59,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -68,18 +79,30 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 import com.example.domain.ChecklistItem
 import com.example.domain.NotesChecklistCodec
 import com.example.domain.ScheduleImportFormat
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
+import com.example.ui.pomodoro.PomodoroNotificationHelper
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
 import java.util.Calendar
 import java.util.TimeZone
+
+private val REMINDER_OPTIONS: List<Pair<Int?, String>> =
+  listOf(
+    null to "無",
+    0 to "準時",
+    15 to "15分前",
+    30 to "30分前",
+    60 to "1小時前",
+    1440 to "1天前",
+  )
 
 private enum class TaskCreateMode(val label: String) {
   MANUAL("單筆填寫"),
@@ -90,6 +113,9 @@ private enum class TaskCreateMode(val label: String) {
 @Composable
 fun TaskEditorBottomSheet(
   existingTask: StudyTaskEntity?,
+  categories: List<TaskCategoryEntity>,
+  categoriesByKey: Map<String, TaskCategoryEntity>,
+  defaultReminderMinutesBefore: Int?,
   courseSuggestions: List<String>,
   importState: ScheduleImportUiState = ScheduleImportUiState(),
   onImportInputChange: (String) -> Unit = {},
@@ -99,27 +125,42 @@ fun TaskEditorBottomSheet(
   onLoadSampleCsv: () -> Unit = {},
   onLoadSampleJson: () -> Unit = {},
   onConfirmBatchImport: () -> Unit = {},
+  onOpenCategoryManager: () -> Unit = {},
   onDismiss: () -> Unit,
   onSave: (
     title: String,
     courseName: String,
-    category: TaskCategory,
+    categoryKey: String,
     priority: TaskPriority,
     notes: String,
     startMillis: Long,
     dueMillis: Long,
     syncEnabled: Boolean,
+    reminderMinutesBefore: Int?,
   ) -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val context = LocalContext.current
   val now = remember { System.currentTimeMillis() }
   val initialParsed = remember(existingTask) { NotesChecklistCodec.parse(existingTask?.notes.orEmpty()) }
+
+  val notificationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
 
   var createMode by remember(existingTask) { mutableStateOf(TaskCreateMode.MANUAL) }
   var title by remember(existingTask) { mutableStateOf(existingTask?.title ?: "") }
   var courseName by remember(existingTask) { mutableStateOf(existingTask?.courseName ?: "") }
-  var category by remember(existingTask) {
-    mutableStateOf(existingTask?.category ?: TaskCategory.HOMEWORK)
+  var categoryKey by remember(existingTask) {
+    mutableStateOf(
+      existingTask?.categoryKey
+        ?: categories.firstOrNull()?.categoryKey
+        ?: TaskCategory.KEY_HOMEWORK
+    )
+  }
+  LaunchedEffect(categories) {
+    if (categories.isNotEmpty() && categories.none { it.categoryKey == categoryKey }) {
+      categoryKey = categories.first().categoryKey
+    }
   }
   var priority by remember(existingTask) {
     mutableStateOf(existingTask?.priority ?: TaskPriority.MEDIUM)
@@ -138,6 +179,12 @@ fun TaskEditorBottomSheet(
     mutableLongStateOf(existingTask?.dueTimeMillis ?: (now + 2 * 60 * 60 * 1000L))
   }
   var syncEnabled by remember(existingTask) { mutableStateOf(existingTask?.syncEnabled ?: true) }
+  var reminderMinutesBefore by remember(existingTask) {
+    mutableStateOf(
+      if (existingTask != null) existingTask.reminderMinutesBefore
+      else defaultReminderMinutesBefore
+    )
+  }
 
   var pickingStart by remember { mutableStateOf<Boolean?>(null) }
   var pickingTimeForStart by remember { mutableStateOf<Boolean?>(null) }
@@ -160,7 +207,7 @@ fun TaskEditorBottomSheet(
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       Text(
-        text = if (existingTask == null) "新增學習排程" else "編輯學習排程",
+        text = if (existingTask == null) "新增排程" else "編輯排程",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )
@@ -178,6 +225,7 @@ fun TaskEditorBottomSheet(
       if (existingTask == null && createMode == TaskCreateMode.BATCH_UPLOAD) {
         ScheduleBatchUploadSection(
           importState = importState,
+          categoriesByKey = categoriesByKey,
           onImportInputChange = onImportInputChange,
           onSelectImportFormat = onSelectImportFormat,
           onImportSyncChange = onImportSyncChange,
@@ -191,7 +239,7 @@ fun TaskEditorBottomSheet(
         OutlinedTextField(
           value = title,
           onValueChange = { title = it },
-          label = { Text("任務標題（例如：演算法期末簡報）") },
+          label = { Text("標題") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("task_title_input"),
         )
@@ -199,7 +247,7 @@ fun TaskEditorBottomSheet(
         OutlinedTextField(
           value = courseName,
           onValueChange = { courseName = it },
-          label = { Text("所屬課程 / 地點（選填）") },
+          label = { Text("課程 / 地點") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("task_course_input"),
         )
@@ -218,16 +266,39 @@ fun TaskEditorBottomSheet(
           }
         }
 
-        Text("類型", style = MaterialTheme.typography.labelLarge)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text("類型", style = MaterialTheme.typography.labelLarge)
+          TextButton(
+            onClick = onOpenCategoryManager,
+            modifier = Modifier.testTag("editor_manage_categories_button"),
+          ) {
+            Icon(imageVector = Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("管理類型")
+          }
+        }
         Row(
           modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          TaskCategory.entries.forEach { item ->
+          categories.forEach { item ->
             FilterChip(
-              selected = category == item,
-              onClick = { category = item },
-              label = { Text(item.label) },
+              selected = categoryKey == item.categoryKey,
+              onClick = { categoryKey = item.categoryKey },
+              leadingIcon = {
+                Box(
+                  modifier =
+                    Modifier.size(8.dp)
+                      .clip(CircleShape)
+                      .background(StudySemanticColors.categoryColor(item.colorHex))
+                )
+              },
+              label = { Text(item.name) },
+              modifier = Modifier.testTag("editor_category_${item.categoryKey.lowercase()}"),
             )
           }
         }
@@ -237,7 +308,7 @@ fun TaskEditorBottomSheet(
           onSelectPriority = { priority = it },
         )
 
-        Text("時程時間", style = MaterialTheme.typography.labelLarge)
+        Text("時間", style = MaterialTheme.typography.labelLarge)
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -259,7 +330,7 @@ fun TaskEditorBottomSheet(
             modifier = Modifier.weight(1f).testTag("pick_due_time_button"),
           ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              Text("結束 / 截止", style = MaterialTheme.typography.labelSmall)
+              Text("結束", style = MaterialTheme.typography.labelSmall)
               Text(
                 StudyFormatters.formatDateTime(dueMillis),
                 style = MaterialTheme.typography.labelMedium,
@@ -274,7 +345,7 @@ fun TaskEditorBottomSheet(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text("該做事項勾選清單", style = MaterialTheme.typography.labelLarge)
+          Text("待辦清單", style = MaterialTheme.typography.labelLarge)
           if (checklistItems.isNotEmpty()) {
             val doneCount = checklistItems.count { it.isChecked }
             Text(
@@ -337,7 +408,7 @@ fun TaskEditorBottomSheet(
           OutlinedTextField(
             value = newChecklistText,
             onValueChange = { newChecklistText = it },
-            label = { Text("新增該做事項（例如：整理簡報大綱）") },
+            label = { Text("新增待辦") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { addPendingChecklistItem() }),
@@ -357,25 +428,57 @@ fun TaskEditorBottomSheet(
         OutlinedTextField(
           value = plainNotes,
           onValueChange = { plainNotes = it },
-          label = { Text("補充備註（選填）") },
+          label = { Text("備註") },
           minLines = 2,
           maxLines = 4,
           modifier = Modifier.fillMaxWidth().testTag("task_notes_input"),
         )
 
         Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Default.NotificationsActive,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+          )
+          Text("到期前提醒", style = MaterialTheme.typography.labelLarge)
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          REMINDER_OPTIONS.forEach { (minutesOffset, label) ->
+            val tagKey = minutesOffset?.toString() ?: "none"
+            FilterChip(
+              selected = reminderMinutesBefore == minutesOffset,
+              onClick = {
+                reminderMinutesBefore = minutesOffset
+                if (minutesOffset != null &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !PomodoroNotificationHelper.hasNotificationPermission(context)
+                ) {
+                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+              },
+              label = { Text(label) },
+              modifier = Modifier.testTag("reminder_chip_$tagKey"),
+            )
+          }
+        }
+
+        Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text("同步至本機日曆", style = MaterialTheme.typography.titleMedium)
-            Text(
-              "執行雙向同步時自動寫入與更新系統日曆事件",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
+          Text(
+            text = "同步至本機日曆",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+          )
           Switch(
             checked = syncEnabled,
             onCheckedChange = { syncEnabled = it },
@@ -394,12 +497,22 @@ fun TaskEditorBottomSheet(
             onClick = {
               addPendingChecklistItem()
               val encodedNotes = NotesChecklistCodec.encode(checklistItems.toList(), plainNotes)
-              onSave(title, courseName, category, priority, encodedNotes, startMillis, dueMillis, syncEnabled)
+              onSave(
+                title,
+                courseName,
+                categoryKey,
+                priority,
+                encodedNotes,
+                startMillis,
+                dueMillis,
+                syncEnabled,
+                reminderMinutesBefore,
+              )
             },
             enabled = title.isNotBlank(),
             modifier = Modifier.weight(1f).testTag("save_task_button"),
           ) {
-            Text("儲存排程")
+            Text("儲存")
           }
         }
       }
@@ -491,6 +604,7 @@ fun TaskEditorBottomSheet(
 @Composable
 private fun ScheduleBatchUploadSection(
   importState: ScheduleImportUiState,
+  categoriesByKey: Map<String, TaskCategoryEntity>,
   onImportInputChange: (String) -> Unit,
   onSelectImportFormat: (ScheduleImportFormat) -> Unit,
   onImportSyncChange: (Boolean) -> Unit,
@@ -501,33 +615,11 @@ private fun ScheduleBatchUploadSection(
   onDismiss: () -> Unit,
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Surface(
-      shape = MaterialTheme.shapes.medium,
-      color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column(
-        modifier = Modifier.padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        Text(
-          text = "上傳 CSV / JSON 排程檔案或貼上內容",
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onSecondaryContainer,
-        )
-        Text(
-          text = "CSV 欄位：標題,課程,類型,優先順序,開始時間,結束時間,備註,待辦事項（; 分隔）",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSecondaryContainer,
-        )
-        Text(
-          text = "JSON 支援陣列 `[{title, courseName, category, priority, startTime, dueTime, notes, checklist}]`",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSecondaryContainer,
-        )
-      }
-    }
+    Text(
+      text = "支援 CSV 與 JSON 格式檔案或直接貼上內容",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -540,7 +632,7 @@ private fun ScheduleBatchUploadSection(
       ) {
         Icon(imageVector = Icons.Default.UploadFile, contentDescription = null)
         Spacer(modifier = Modifier.width(6.dp))
-        Text("選擇 CSV / JSON 檔案")
+        Text("選擇檔案")
       }
       TextButton(
         onClick = onLoadSampleCsv,
@@ -561,11 +653,6 @@ private fun ScheduleBatchUploadSection(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(
-        text = "格式：",
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
       ScheduleImportFormat.entries.forEach { fmt ->
         FilterChip(
           selected = importState.selectedFormat == fmt,
@@ -587,7 +674,7 @@ private fun ScheduleBatchUploadSection(
     OutlinedTextField(
       value = importState.rawInput,
       onValueChange = onImportInputChange,
-      label = { Text("貼上或檢視 CSV / JSON 排程內容") },
+      label = { Text("CSV / JSON 內容") },
       minLines = 5,
       maxLines = 8,
       modifier = Modifier.fillMaxWidth().testTag("schedule_batch_input"),
@@ -605,7 +692,7 @@ private fun ScheduleBatchUploadSection(
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Text(
-            text = "即時預覽（${preview.detectedFormat.label}）：成功解析 ${preview.tasks.size} 筆排程",
+            text = "預覽（${preview.detectedFormat.label}）· ${preview.tasks.size} 筆",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
           )
@@ -618,15 +705,16 @@ private fun ScheduleBatchUploadSection(
           }
           if (preview.errors.size > 3) {
             Text(
-              text = "…另有 ${preview.errors.size - 3} 筆格式錯誤",
+              text = "…另有 ${preview.errors.size - 3} 筆錯誤",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.error,
             )
           }
           preview.tasks.take(5).forEach { task ->
+            val catLabel = TaskCategoryEntity.resolveName(task.categoryKey, categoriesByKey)
             Text(
               text =
-                "[${task.category.label}] ${task.title} · ${StudyFormatters.formatDateTime(task.startTimeMillis)}",
+                "[$catLabel] ${task.title} · ${StudyFormatters.formatDateTime(task.startTimeMillis)}",
               style = MaterialTheme.typography.bodyMedium,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
@@ -634,7 +722,7 @@ private fun ScheduleBatchUploadSection(
           }
           if (preview.tasks.size > 5) {
             Text(
-              text = "…還有 ${preview.tasks.size - 5} 筆排程",
+              text = "…還有 ${preview.tasks.size - 5} 筆",
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -648,14 +736,11 @@ private fun ScheduleBatchUploadSection(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text("批次同步至本機日曆", style = MaterialTheme.typography.titleMedium)
-        Text(
-          "匯入後自動寫入「學程規劃」日曆並啟用同步",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
+      Text(
+        text = "同步至本機日曆",
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.weight(1f),
+      )
       Switch(
         checked = importState.syncEnabled,
         onCheckedChange = onImportSyncChange,
@@ -676,7 +761,7 @@ private fun ScheduleBatchUploadSection(
         enabled = validCount > 0,
         modifier = Modifier.weight(1f).testTag("confirm_schedule_import_button"),
       ) {
-        Text(if (validCount > 0) "匯入 $validCount 筆排程" else "確認匯入")
+        Text(if (validCount > 0) "匯入（$validCount）" else "匯入")
       }
     }
   }

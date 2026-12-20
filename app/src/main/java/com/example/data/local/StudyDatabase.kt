@@ -7,10 +7,16 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.data.model.TaskCategory
 
 @Database(
-  entities = [StudyTaskEntity::class, CourseScheduleEntity::class, PomodoroSessionEntity::class],
-  version = 4,
+  entities = [
+    StudyTaskEntity::class,
+    CourseScheduleEntity::class,
+    PomodoroSessionEntity::class,
+    TaskCategoryEntity::class,
+  ],
+  version = 5,
   exportSchema = false,
 )
 @TypeConverters(StudyTypeConverters::class)
@@ -20,6 +26,8 @@ abstract class StudyDatabase : RoomDatabase() {
   abstract fun courseScheduleDao(): CourseScheduleDao
 
   abstract fun pomodoroSessionDao(): PomodoroSessionDao
+
+  abstract fun taskCategoryDao(): TaskCategoryDao
 
   companion object {
     @Volatile private var INSTANCE: StudyDatabase? = null
@@ -36,6 +44,36 @@ abstract class StudyDatabase : RoomDatabase() {
       }
       return false
     }
+
+    fun seedDefaultCategories(db: SupportSQLiteDatabase) {
+      val now = System.currentTimeMillis()
+      for (cat in TaskCategory.entries) {
+        val isFallback = if (cat == TaskCategory.OTHER) 1 else 0
+        db.execSQL(
+          """
+          INSERT OR IGNORE INTO `task_categories`
+          (`categoryKey`, `name`, `colorHex`, `sortOrder`, `isSystemFallback`, `createdAtMillis`)
+          VALUES (?, ?, ?, ?, ?, ?)
+          """.trimIndent(),
+          arrayOf<Any>(
+            cat.name,
+            cat.label,
+            cat.defaultColorHex,
+            cat.defaultSortOrder,
+            isFallback,
+            now,
+          ),
+        )
+      }
+    }
+
+    val DEFAULT_CALLBACK: Callback =
+      object : Callback() {
+        override fun onCreate(db: SupportSQLiteDatabase) {
+          super.onCreate(db)
+          seedDefaultCategories(db)
+        }
+      }
 
     val MIGRATION_1_2: Migration =
       object : Migration(1, 2) {
@@ -101,6 +139,34 @@ abstract class StudyDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_4_5: Migration =
+      object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `task_categories` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `categoryKey` TEXT NOT NULL,
+              `name` TEXT NOT NULL,
+              `colorHex` INTEGER NOT NULL,
+              `sortOrder` INTEGER NOT NULL,
+              `isSystemFallback` INTEGER NOT NULL,
+              `createdAtMillis` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_task_categories_categoryKey` ON `task_categories` (`categoryKey`)"
+          )
+          seedDefaultCategories(db)
+          if (!hasColumn(db, "study_tasks", "reminderMinutesBefore")) {
+            db.execSQL(
+              "ALTER TABLE `study_tasks` ADD COLUMN `reminderMinutesBefore` INTEGER"
+            )
+          }
+        }
+      }
+
     fun getInstance(context: Context): StudyDatabase {
       return INSTANCE
         ?: synchronized(this) {
@@ -110,7 +176,8 @@ abstract class StudyDatabase : RoomDatabase() {
                 StudyDatabase::class.java,
                 "study_planner.db",
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+              .addCallback(DEFAULT_CALLBACK)
               .build()
               .also { INSTANCE = it }
         }

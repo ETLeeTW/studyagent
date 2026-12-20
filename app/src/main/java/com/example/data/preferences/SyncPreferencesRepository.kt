@@ -37,6 +37,10 @@ class SyncPreferencesRepository(private val context: Context) {
     val POMODORO_FOCUS_MINUTES = intPreferencesKey("pomodoro_focus_minutes")
     val POMODORO_SHORT_BREAK_MINUTES = intPreferencesKey("pomodoro_short_break_minutes")
     val POMODORO_LONG_BREAK_MINUTES = intPreferencesKey("pomodoro_long_break_minutes")
+    val DAILY_FOCUS_GOAL_MINUTES = intPreferencesKey("daily_focus_goal_minutes")
+    val WEEKLY_FOCUS_GOAL_MINUTES = intPreferencesKey("weekly_focus_goal_minutes")
+    val DEFAULT_REMINDER_MINUTES_BEFORE = intPreferencesKey("default_reminder_minutes_before")
+    val SAVED_SEMESTERS = stringSetPreferencesKey("saved_semesters")
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val THEME_PALETTE = stringPreferencesKey("theme_palette")
     val DYNAMIC_COLOR_ENABLED = booleanPreferencesKey("dynamic_color_enabled")
@@ -112,7 +116,57 @@ class SyncPreferencesRepository(private val context: Context) {
   }
 
   suspend fun setPomodoroFocusMinutes(minutes: Int) {
-    context.studyPlannerDataStore.edit { prefs -> prefs[Keys.POMODORO_FOCUS_MINUTES] = minutes }
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.POMODORO_FOCUS_MINUTES] = minutes.coerceIn(1, 180)
+    }
+  }
+
+  suspend fun setPomodoroDurations(focusMinutes: Int, shortBreakMinutes: Int, longBreakMinutes: Int) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.POMODORO_FOCUS_MINUTES] = focusMinutes.coerceIn(1, 180)
+      prefs[Keys.POMODORO_SHORT_BREAK_MINUTES] = shortBreakMinutes.coerceIn(1, 60)
+      prefs[Keys.POMODORO_LONG_BREAK_MINUTES] = longBreakMinutes.coerceIn(1, 90)
+    }
+  }
+
+  suspend fun setFocusGoals(dailyMinutes: Int, weeklyMinutes: Int) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.DAILY_FOCUS_GOAL_MINUTES] = dailyMinutes.coerceIn(10, 720)
+      prefs[Keys.WEEKLY_FOCUS_GOAL_MINUTES] = weeklyMinutes.coerceIn(30, 5040)
+    }
+  }
+
+  suspend fun setDefaultReminderMinutesBefore(minutesBefore: Int?) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.DEFAULT_REMINDER_MINUTES_BEFORE] = minutesBefore ?: REMINDER_DISABLED_SENTINEL
+    }
+  }
+
+  suspend fun addSavedSemester(semester: String) {
+    val clean = semester.trim()
+    if (clean.isEmpty()) return
+    context.studyPlannerDataStore.edit { prefs ->
+      val current = prefs[Keys.SAVED_SEMESTERS]?.toMutableSet() ?: mutableSetOf("114-2")
+      current.add(clean)
+      prefs[Keys.SAVED_SEMESTERS] = current
+    }
+  }
+
+  suspend fun removeSavedSemester(semester: String) {
+    val clean = semester.trim()
+    if (clean.isEmpty()) return
+    context.studyPlannerDataStore.edit { prefs ->
+      val current = prefs[Keys.SAVED_SEMESTERS]?.toMutableSet() ?: mutableSetOf("114-2")
+      current.remove(clean)
+      prefs[Keys.SAVED_SEMESTERS] = current
+    }
+  }
+
+  suspend fun setSavedSemesters(semesters: Set<String>) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.SAVED_SEMESTERS] =
+        semesters.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
   }
 
   suspend fun setThemeMode(mode: AppThemeMode) {
@@ -129,6 +183,38 @@ class SyncPreferencesRepository(private val context: Context) {
 
   suspend fun setScreenOrientationMode(mode: ScreenOrientationMode) {
     context.studyPlannerDataStore.edit { prefs -> prefs[Keys.SCREEN_ORIENTATION_MODE] = mode.name }
+  }
+
+  suspend fun applyBackupPreferences(
+    pomodoroFocusMinutes: Int,
+    pomodoroShortBreakMinutes: Int,
+    pomodoroLongBreakMinutes: Int,
+    dailyFocusGoalMinutes: Int,
+    weeklyFocusGoalMinutes: Int,
+    defaultReminderMinutesBefore: Int?,
+    savedSemesters: Set<String>,
+    themeMode: AppThemeMode,
+    themePalette: AppThemePalette,
+    dynamicColorEnabled: Boolean,
+    screenOrientationMode: ScreenOrientationMode,
+    conflictStrategy: ConflictStrategy,
+  ) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.POMODORO_FOCUS_MINUTES] = pomodoroFocusMinutes.coerceIn(1, 180)
+      prefs[Keys.POMODORO_SHORT_BREAK_MINUTES] = pomodoroShortBreakMinutes.coerceIn(1, 60)
+      prefs[Keys.POMODORO_LONG_BREAK_MINUTES] = pomodoroLongBreakMinutes.coerceIn(1, 90)
+      prefs[Keys.DAILY_FOCUS_GOAL_MINUTES] = dailyFocusGoalMinutes.coerceIn(10, 720)
+      prefs[Keys.WEEKLY_FOCUS_GOAL_MINUTES] = weeklyFocusGoalMinutes.coerceIn(30, 5040)
+      prefs[Keys.DEFAULT_REMINDER_MINUTES_BEFORE] =
+        defaultReminderMinutesBefore ?: REMINDER_DISABLED_SENTINEL
+      prefs[Keys.SAVED_SEMESTERS] =
+        savedSemesters.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+      prefs[Keys.THEME_MODE] = themeMode.name
+      prefs[Keys.THEME_PALETTE] = themePalette.name
+      prefs[Keys.DYNAMIC_COLOR_ENABLED] = dynamicColorEnabled
+      prefs[Keys.SCREEN_ORIENTATION_MODE] = screenOrientationMode.name
+      prefs[Keys.CONFLICT_STRATEGY] = conflictStrategy.name
+    }
   }
 
   private fun Preferences.toSyncPreferencesState(): SyncPreferencesState {
@@ -156,6 +242,14 @@ class SyncPreferencesRepository(private val context: Context) {
         runCatching { ScreenOrientationMode.valueOf(name) }.getOrNull()
       } ?: ScreenOrientationMode.AUTO
 
+    val storedDefaultReminder = this[Keys.DEFAULT_REMINDER_MINUTES_BEFORE]
+    val resolvedDefaultReminder =
+      when (storedDefaultReminder) {
+        null -> 30
+        REMINDER_DISABLED_SENTINEL -> null
+        else -> storedDefaultReminder.coerceAtLeast(0)
+      }
+
     return SyncPreferencesState(
       selectedCalendarId = this[Keys.SELECTED_CALENDAR_ID],
       selectedCalendarName = this[Keys.SELECTED_CALENDAR_NAME] ?: "",
@@ -170,10 +264,18 @@ class SyncPreferencesRepository(private val context: Context) {
       pomodoroFocusMinutes = this[Keys.POMODORO_FOCUS_MINUTES] ?: 25,
       pomodoroShortBreakMinutes = this[Keys.POMODORO_SHORT_BREAK_MINUTES] ?: 5,
       pomodoroLongBreakMinutes = this[Keys.POMODORO_LONG_BREAK_MINUTES] ?: 15,
+      dailyFocusGoalMinutes = this[Keys.DAILY_FOCUS_GOAL_MINUTES] ?: 90,
+      weeklyFocusGoalMinutes = this[Keys.WEEKLY_FOCUS_GOAL_MINUTES] ?: 450,
+      defaultReminderMinutesBefore = resolvedDefaultReminder,
+      savedSemesters = this[Keys.SAVED_SEMESTERS] ?: setOf("114-2"),
       themeMode = themeMode,
       themePalette = themePalette,
       dynamicColorEnabled = this[Keys.DYNAMIC_COLOR_ENABLED] ?: true,
       screenOrientationMode = orientationMode,
     )
+  }
+
+  companion object {
+    const val REMINDER_DISABLED_SENTINEL = -1
   }
 }

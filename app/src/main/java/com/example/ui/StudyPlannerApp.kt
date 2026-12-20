@@ -116,6 +116,7 @@ private val NAV_TABS =
 @Composable
 fun StudyPlannerApp(
   requestedTab: String? = null,
+  requestedPomodoroTaskId: Long? = null,
   onRequestedTabConsumed: () -> Unit = {},
 ) {
   val navController = rememberNavController()
@@ -136,10 +137,17 @@ fun StudyPlannerApp(
     }
   }
 
-  LaunchedEffect(requestedTab) {
+  LaunchedEffect(requestedTab, requestedPomodoroTaskId) {
     val target = requestedTab
+    val targetTaskId = requestedPomodoroTaskId
+    if (targetTaskId != null && targetTaskId > 0L) {
+      pomodoroViewModel.bindTaskById(targetTaskId)
+    }
     if (target != null && NAV_TABS.any { it.route == target }) {
       navigateToTab(target)
+      onRequestedTabConsumed()
+    } else if (targetTaskId != null && targetTaskId > 0L) {
+      navigateToTab(ROUTE_POMODORO)
       onRequestedTabConsumed()
     }
   }

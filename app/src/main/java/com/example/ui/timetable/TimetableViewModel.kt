@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.StudyPlannerApplication
 import com.example.data.local.CourseScheduleEntity
+import com.example.data.model.SyncPreferencesState
 import com.example.domain.CsvParseResult
 import com.example.domain.CsvTimetableParser
 import com.example.util.StudyFormatters
@@ -56,9 +57,6 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
   private val overwriteExisting = MutableStateFlow(true)
   private val statusMessage = MutableStateFlow<String?>(null)
 
-  // Keep track of user-created / selected custom semesters so they don't disappear when empty
-  private val customSemesters = MutableStateFlow(setOf("114-2"))
-
   @OptIn(ExperimentalCoroutinesApi::class)
   private val coursesForSemester: StateFlow<List<CourseScheduleEntity>> =
     selectedSemester
@@ -67,62 +65,66 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
   val uiState: StateFlow<TimetableUiState> =
     combine(
-      repository.allCourses,
-      coursesForSemester,
-      repository.allSemesters,
-      selectedSemester,
-      selectedDay,
-      displayMode,
-      csvInput,
-      parsePreview,
-      overwriteExisting,
-      statusMessage,
-      customSemesters,
-    ) { values ->
-      @Suppress("UNCHECKED_CAST")
-      val allCourses = values[0] as List<CourseScheduleEntity>
-      val courses = values[1] as List<CourseScheduleEntity>
-      val semestersFromDb = values[2] as List<String>
-      val semester = values[3] as String
-      val day = values[4] as Int
-      val mode = values[5] as TimetableDisplayMode
-      val csv = values[6] as String
-      val preview = values[7] as CsvParseResult?
-      val overwrite = values[8] as Boolean
-      val msg = values[9] as String?
-      @Suppress("UNCHECKED_CAST")
-      val custom = values[10] as Set<String>
+        repository.allCourses,
+        coursesForSemester,
+        repository.allSemesters,
+        selectedSemester,
+        selectedDay,
+        displayMode,
+        csvInput,
+        parsePreview,
+        overwriteExisting,
+        statusMessage,
+        repository.syncPreferences,
+      ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val allCourses = values[0] as List<CourseScheduleEntity>
+        @Suppress("UNCHECKED_CAST")
+        val courses = values[1] as List<CourseScheduleEntity>
+        @Suppress("UNCHECKED_CAST")
+        val semestersFromDb = values[2] as List<String>
+        val semester = values[3] as String
+        val day = values[4] as Int
+        val mode = values[5] as TimetableDisplayMode
+        val csv = values[6] as String
+        val preview = values[7] as CsvParseResult?
+        val overwrite = values[8] as Boolean
+        val msg = values[9] as String?
+        val prefs = values[10] as SyncPreferencesState
 
-      val semesters =
-        (semestersFromDb + allCourses.map { it.semester } + custom + "114-2" + semester)
-          .filter { it.isNotBlank() }
-          .distinct()
-          .sortedDescending()
+        val semesters =
+          (semestersFromDb + allCourses.map { it.semester } + prefs.savedSemesters)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sortedDescending()
+            .ifEmpty { listOf("114-2") }
 
-      TimetableUiState(
-        allCourses = allCourses,
-        courses = courses,
-        allSemesters = semesters,
-        selectedSemester = semester,
-        selectedDayOfWeek = day,
-        displayMode = mode,
-        csvInput = csv,
-        parsePreview = preview,
-        overwriteExisting = overwrite,
-        statusMessage = msg,
+        val activeSemester = if (semester in semesters) semester else semesters.first()
+
+        TimetableUiState(
+          allCourses = allCourses,
+          courses = courses,
+          allSemesters = semesters,
+          selectedSemester = activeSemester,
+          selectedDayOfWeek = day,
+          displayMode = mode,
+          csvInput = csv,
+          parsePreview = preview,
+          overwriteExisting = overwrite,
+          statusMessage = msg,
+        )
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = TimetableUiState(),
       )
-    }
-    .stateIn(
-      scope = viewModelScope,
-      started = SharingStarted.WhileSubscribed(5000),
-      initialValue = TimetableUiState(),
-    )
 
   fun selectSemester(semester: String) {
     val trimmed = semester.trim()
     if (trimmed.isNotBlank()) {
-      customSemesters.value = customSemesters.value + trimmed
       selectedSemester.value = trimmed
+      viewModelScope.launch { repository.addSavedSemester(trimmed) }
     }
   }
 
@@ -181,10 +183,11 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     val overwrite = overwriteExisting.value
-    val currentSemester = selectedSemester.value
+    val currentSemester = uiState.value.selectedSemester
     val coursesToImport = preview.courses.map { it.copy(semester = currentSemester) }
 
     viewModelScope.launch {
+      repository.addSavedSemester(currentSemester)
       if (overwrite) {
         val allCurrent = repository.getAllCourses()
         val otherSemesterCourses = allCurrent.filter { it.semester != currentSemester }
@@ -218,8 +221,9 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
   ) {
     val trimmed = courseName.trim()
     if (trimmed.isEmpty() || endMinuteOfDay <= startMinuteOfDay) return
-    val currentSemester = selectedSemester.value
+    val currentSemester = uiState.value.selectedSemester
     viewModelScope.launch {
+      repository.addSavedSemester(currentSemester)
       repository.addCourse(
         CourseScheduleEntity(
           courseName = trimmed,
@@ -247,10 +251,29 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
   fun clearAllCoursesForCurrentSemester() {
     viewModelScope.launch {
       val all = repository.getAllCourses()
-      val sem = selectedSemester.value
+      val sem = uiState.value.selectedSemester
       val others = all.filter { it.semester != sem }
       repository.importCourses(others, overwrite = true)
       statusMessage.value = "已清空 [$sem] 所有課表"
+    }
+  }
+
+  fun deleteEntireSemester(semester: String) {
+    val clean = semester.trim()
+    if (clean.isBlank()) return
+    viewModelScope.launch {
+      val currentSemesters = uiState.value.allSemesters
+      val deletedCoursesCount = repository.deleteEntireSemester(clean)
+      val remaining = currentSemesters.filter { it != clean }
+      if (selectedSemester.value == clean) {
+        selectedSemester.value = remaining.firstOrNull() ?: "114-2"
+      }
+      statusMessage.value =
+        if (deletedCoursesCount > 0) {
+          "已刪除學期 [$clean] 與 $deletedCoursesCount 堂課程"
+        } else {
+          "已刪除學期 [$clean]"
+        }
     }
   }
 

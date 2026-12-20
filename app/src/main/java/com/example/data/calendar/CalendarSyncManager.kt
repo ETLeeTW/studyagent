@@ -2,6 +2,8 @@ package com.example.data.calendar
 
 import com.example.data.local.StudyTaskDao
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.TaskCategoryDao
+import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.ConflictStrategy
 import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.SyncResult
@@ -12,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 
 class CalendarSyncManager(
   private val taskDao: StudyTaskDao,
+  private val taskCategoryDao: TaskCategoryDao,
   private val calendarDataSource: CalendarProviderDataSource,
   private val preferencesRepository: SyncPreferencesRepository,
 ) {
@@ -22,6 +25,10 @@ class CalendarSyncManager(
       if (!calendarDataSource.hasCalendarPermissions()) {
         return SyncResult(message = "尚未授權本機日曆讀寫權限，請先授權後再進行同步。", isError = true)
       }
+
+      taskCategoryDao.ensureDefaultCategoriesSeeded()
+      val categories = taskCategoryDao.getAll()
+      val categoriesByKey = categories.associateBy { it.categoryKey }
 
       val prefs = preferencesRepository.getSnapshot()
       val dedicatedCalendar =
@@ -85,7 +92,7 @@ class CalendarSyncManager(
           if (remoteEvent != null) {
             when (prefs.conflictStrategy) {
               ConflictStrategy.CALENDAR_WINS -> {
-                val restored = restoreTaskFromEvent(task, remoteEvent, now)
+                val restored = restoreTaskFromEvent(task, remoteEvent, now, categories)
                 taskDao.update(restored)
                 linkedEventIds.add(remoteEvent.id)
                 pulled++
@@ -109,7 +116,7 @@ class CalendarSyncManager(
           val newEventId =
             calendarDataSource.insertEvent(
               calendarId = newEventTargetCalendarId,
-              title = task.calendarTitle(),
+              title = task.calendarTitle(categoriesByKey),
               description = task.notes,
               location = task.courseName,
               startTimeMillis = task.startTimeMillis,
@@ -120,7 +127,7 @@ class CalendarSyncManager(
               task.copy(
                 calendarEventId = newEventId,
                 lastSyncedAtMillis = now,
-                lastSyncedHash = task.calendarContentHash(),
+                lastSyncedHash = task.calendarContentHash(categoriesByKey),
               )
             )
             linkedEventIds.add(newEventId)
@@ -130,7 +137,6 @@ class CalendarSyncManager(
         }
 
         if (remoteEvent == null) {
-          // Only treat as deleted on calendar if task falls inside queried sync window
           val inWindow = task.startTimeMillis in windowStart..windowEnd
           if (!inWindow) {
             linkedEventIds.add(eventId)
@@ -143,7 +149,7 @@ class CalendarSyncManager(
               val recreatedId =
                 calendarDataSource.insertEvent(
                   calendarId = calendarId,
-                  title = task.calendarTitle(),
+                  title = task.calendarTitle(categoriesByKey),
                   description = task.notes,
                   location = task.courseName,
                   startTimeMillis = task.startTimeMillis,
@@ -154,7 +160,7 @@ class CalendarSyncManager(
                   task.copy(
                     calendarEventId = recreatedId,
                     lastSyncedAtMillis = now,
-                    lastSyncedHash = task.calendarContentHash(),
+                    lastSyncedHash = task.calendarContentHash(categoriesByKey),
                   )
                 )
                 linkedEventIds.add(recreatedId)
@@ -171,7 +177,7 @@ class CalendarSyncManager(
                 val recreatedId =
                   calendarDataSource.insertEvent(
                     calendarId = calendarId,
-                    title = task.calendarTitle(),
+                    title = task.calendarTitle(categoriesByKey),
                     description = task.notes,
                     location = task.courseName,
                     startTimeMillis = task.startTimeMillis,
@@ -182,7 +188,7 @@ class CalendarSyncManager(
                     task.copy(
                       calendarEventId = recreatedId,
                       lastSyncedAtMillis = now,
-                      lastSyncedHash = task.calendarContentHash(),
+                      lastSyncedHash = task.calendarContentHash(categoriesByKey),
                     )
                   )
                   linkedEventIds.add(recreatedId)
@@ -199,7 +205,7 @@ class CalendarSyncManager(
         }
 
         linkedEventIds.add(remoteEvent.id)
-        val currentAppHash = task.calendarContentHash()
+        val currentAppHash = task.calendarContentHash(categoriesByKey)
         val currentEventHash = remoteEvent.contentHash()
         val lastHash = task.lastSyncedHash
 
@@ -209,37 +215,36 @@ class CalendarSyncManager(
         when {
           !appChanged && !calendarChanged -> Unit
           appChanged && !calendarChanged -> {
-            if (pushTaskToEvent(task, remoteEvent.id, now)) pushed++
+            if (pushTaskToEvent(task, remoteEvent.id, now, categoriesByKey)) pushed++
           }
           !appChanged && calendarChanged -> {
-            val updated = mergeEventIntoTask(task, remoteEvent, now)
+            val updated = mergeEventIntoTask(task, remoteEvent, now, categories)
             taskDao.update(updated)
             pulled++
           }
           else -> {
-            // Both sides changed (or initial link with existing hash mismatch)
             conflicts++
             when (prefs.conflictStrategy) {
               ConflictStrategy.APP_WINS -> {
-                if (pushTaskToEvent(task, remoteEvent.id, now)) pushed++
+                if (pushTaskToEvent(task, remoteEvent.id, now, categoriesByKey)) pushed++
               }
               ConflictStrategy.CALENDAR_WINS -> {
-                val updated = mergeEventIntoTask(task, remoteEvent, now)
+                val updated = mergeEventIntoTask(task, remoteEvent, now, categories)
                 taskDao.update(updated)
                 pulled++
               }
               ConflictStrategy.LATEST_WINS -> {
                 val appEditedAfterSync = task.updatedAtMillis > (task.lastSyncedAtMillis ?: 0L)
                 if (appEditedAfterSync && !remoteEvent.dirty) {
-                  if (pushTaskToEvent(task, remoteEvent.id, now)) pushed++
+                  if (pushTaskToEvent(task, remoteEvent.id, now, categoriesByKey)) pushed++
                 } else if (remoteEvent.dirty && !appEditedAfterSync) {
-                  val updated = mergeEventIntoTask(task, remoteEvent, now)
+                  val updated = mergeEventIntoTask(task, remoteEvent, now, categories)
                   taskDao.update(updated)
                   pulled++
                 } else if (appEditedAfterSync) {
-                  if (pushTaskToEvent(task, remoteEvent.id, now)) pushed++
+                  if (pushTaskToEvent(task, remoteEvent.id, now, categoriesByKey)) pushed++
                 } else {
-                  val updated = mergeEventIntoTask(task, remoteEvent, now)
+                  val updated = mergeEventIntoTask(task, remoteEvent, now, categories)
                   taskDao.update(updated)
                   pulled++
                 }
@@ -249,15 +254,14 @@ class CalendarSyncManager(
         }
       }
 
-      // Import new events from the selected system calendar that aren't tracked in Room yet
       for (event in events) {
         if (event.id !in linkedEventIds) {
-          val (category, cleanTitle) = TaskCategory.fromTitleOrDefault(event.title)
+          val (categoryKey, cleanTitle) = resolveCategoryAndTitle(event.title, categories)
           val importedTask =
             StudyTaskEntity(
               title = cleanTitle,
               courseName = event.location,
-              category = category,
+              categoryKey = categoryKey,
               notes = event.description,
               startTimeMillis = event.startTimeMillis,
               dueTimeMillis = event.endTimeMillis,
@@ -308,11 +312,12 @@ class CalendarSyncManager(
     task: StudyTaskEntity,
     eventId: Long,
     now: Long,
+    categoriesByKey: Map<String, TaskCategoryEntity>,
   ): Boolean {
     val ok =
       calendarDataSource.updateEvent(
         eventId = eventId,
-        title = task.calendarTitle(),
+        title = task.calendarTitle(categoriesByKey),
         description = task.notes,
         location = task.courseName,
         startTimeMillis = task.startTimeMillis,
@@ -320,7 +325,10 @@ class CalendarSyncManager(
       )
     if (ok) {
       taskDao.update(
-        task.copy(lastSyncedAtMillis = now, lastSyncedHash = task.calendarContentHash())
+        task.copy(
+          lastSyncedAtMillis = now,
+          lastSyncedHash = task.calendarContentHash(categoriesByKey),
+        )
       )
     }
     return ok
@@ -330,33 +338,57 @@ class CalendarSyncManager(
     task: StudyTaskEntity,
     event: LocalCalendarEvent,
     now: Long,
+    categories: List<TaskCategoryEntity>,
   ): StudyTaskEntity {
-    val (parsedCategory, cleanTitle) = TaskCategory.fromTitleOrDefault(event.title)
-    val resolvedCategory =
-      if (parsedCategory == TaskCategory.OTHER && task.category != TaskCategory.OTHER) {
-        task.category
+    val categoriesByKey = categories.associateBy { it.categoryKey }
+    val (parsedCategoryKey, cleanTitle) = resolveCategoryAndTitle(event.title, categories)
+    val resolvedCategoryKey =
+      if (parsedCategoryKey == TaskCategory.KEY_OTHER && task.categoryKey != TaskCategory.KEY_OTHER) {
+        task.categoryKey
       } else {
-        parsedCategory
+        parsedCategoryKey
       }
     val merged =
       task.copy(
         title = cleanTitle,
         courseName = event.location.ifBlank { task.courseName },
-        category = resolvedCategory,
+        categoryKey = resolvedCategoryKey,
         notes = event.description,
         startTimeMillis = event.startTimeMillis,
         dueTimeMillis = event.endTimeMillis,
         updatedAtMillis = now,
         lastSyncedAtMillis = now,
       )
-    return merged.copy(lastSyncedHash = merged.calendarContentHash())
+    return merged.copy(lastSyncedHash = merged.calendarContentHash(categoriesByKey))
   }
 
   private fun restoreTaskFromEvent(
     task: StudyTaskEntity,
     event: LocalCalendarEvent,
     now: Long,
+    categories: List<TaskCategoryEntity>,
   ): StudyTaskEntity {
-    return mergeEventIntoTask(task.copy(isDeleted = false), event, now)
+    return mergeEventIntoTask(task.copy(isDeleted = false), event, now, categories)
+  }
+
+  private fun resolveCategoryAndTitle(
+    rawTitle: String,
+    categories: List<TaskCategoryEntity>,
+  ): Pair<String, String> {
+    val trimmed = rawTitle.trim()
+    for (cat in categories) {
+      val prefix = cat.tagPrefix()
+      if (trimmed.startsWith(prefix)) {
+        val clean = trimmed.removePrefix(prefix).trim()
+        return cat.categoryKey to clean.ifEmpty { trimmed }
+      }
+      val altPrefix = "[${cat.name.trim()}]"
+      if (altPrefix != prefix && trimmed.startsWith(altPrefix)) {
+        val clean = trimmed.removePrefix(altPrefix).trim()
+        return cat.categoryKey to clean.ifEmpty { trimmed }
+      }
+    }
+    val (legacyCat, cleanTitle) = TaskCategory.fromTitleOrDefault(trimmed)
+    return legacyCat.name to cleanTitle
   }
 }

@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.example.data.calendar.CalendarProviderDataSource
 import com.example.data.calendar.CalendarSyncManager
 import com.example.data.calendar.CalendarSyncWorker
@@ -8,8 +9,11 @@ import com.example.data.local.CourseScheduleDao
 import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.PomodoroSessionDao
 import com.example.data.local.PomodoroSessionEntity
+import com.example.data.local.StudyDatabase
 import com.example.data.local.StudyTaskDao
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.TaskCategoryDao
+import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.AppThemeMode
 import com.example.data.model.AppThemePalette
 import com.example.data.model.ConflictStrategy
@@ -19,15 +23,24 @@ import com.example.data.model.PomodoroMode
 import com.example.data.model.ScreenOrientationMode
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.SyncResult
+import com.example.data.model.TaskCategory
 import com.example.data.preferences.SyncPreferencesRepository
+import com.example.data.reminder.TaskReminderScheduler
+import com.example.domain.BackupRestoreResult
+import com.example.domain.StudyBackupCodec
+import com.example.domain.StudyBackupData
+import com.example.domain.StudyBackupPreview
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
 class StudyRepository(
   private val appContext: Context,
+  private val database: StudyDatabase,
   private val taskDao: StudyTaskDao,
+  private val categoryDao: TaskCategoryDao,
   private val courseDao: CourseScheduleDao,
   private val pomodoroDao: PomodoroSessionDao,
   private val preferencesRepository: SyncPreferencesRepository,
@@ -36,11 +49,13 @@ class StudyRepository(
 ) {
   val activeTasks: Flow<List<StudyTaskEntity>> = taskDao.observeActiveTasks()
   val unfinishedTasks: Flow<List<StudyTaskEntity>> = taskDao.observeUnfinishedTasks()
+  val allCategories: Flow<List<TaskCategoryEntity>> = categoryDao.observeAll()
   val allCourses: Flow<List<CourseScheduleEntity>> = courseDao.observeAllCourses()
   val allSemesters: Flow<List<String>> = courseDao.observeAllSemesters()
 
   fun observeCoursesBySemester(semester: String): Flow<List<CourseScheduleEntity>> =
     courseDao.observeCoursesBySemester(semester)
+
   val allFocusSessions: Flow<List<PomodoroSessionEntity>> = pomodoroDao.observeAllFocusSessions()
   val allPomodoroSessions: Flow<List<PomodoroSessionEntity>> = pomodoroDao.observeAllSessions()
   val recentPomodoroSessions: Flow<List<PomodoroSessionEntity>> = pomodoroDao.observeRecentSessions()
@@ -52,9 +67,49 @@ class StudyRepository(
   fun observeTodayAllSessions(dateKey: String = todayDateKey()): Flow<List<PomodoroSessionEntity>> =
     pomodoroDao.observeTodayAllSessions(dateKey)
 
+  suspend fun ensureCategoriesSeeded() {
+    categoryDao.ensureDefaultCategoriesSeeded()
+  }
+
+  suspend fun getAllCategories(): List<TaskCategoryEntity> {
+    categoryDao.ensureDefaultCategoriesSeeded()
+    return categoryDao.getAll()
+  }
+
+  suspend fun createCategory(name: String, colorHex: Long): TaskCategoryEntity {
+    categoryDao.ensureDefaultCategoriesSeeded()
+    val cleanName = name.trim()
+    val nextSort = categoryDao.getMaxSortOrder() + 1
+    val key = "CUSTOM_${UUID.randomUUID().toString().replace("-", "").take(10).uppercase()}"
+    val entity =
+      TaskCategoryEntity(
+        categoryKey = key,
+        name = cleanName,
+        colorHex = colorHex,
+        sortOrder = nextSort,
+        isSystemFallback = false,
+      )
+    val id = categoryDao.insertIgnore(entity)
+    return entity.copy(id = id)
+  }
+
+  suspend fun updateCategory(categoryKey: String, name: String, colorHex: Long) {
+    categoryDao.ensureDefaultCategoriesSeeded()
+    val existing = categoryDao.getByKey(categoryKey) ?: return
+    val cleanName = name.trim()
+    if (cleanName.isEmpty()) return
+    categoryDao.update(existing.copy(name = cleanName, colorHex = colorHex))
+  }
+
+  suspend fun deleteCategory(categoryKey: String): Boolean {
+    categoryDao.ensureDefaultCategoriesSeeded()
+    return categoryDao.deleteCategoryWithReassignment(categoryKey, System.currentTimeMillis())
+  }
+
   suspend fun saveTask(task: StudyTaskEntity): Long {
     val now = System.currentTimeMillis()
     var updatedTask = task.copy(updatedAtMillis = now, isDeleted = false)
+    val categoriesByKey = getAllCategories().associateBy { it.categoryKey }
 
     if (updatedTask.syncEnabled && calendarDataSource.hasCalendarPermissions()) {
       val prefs = preferencesRepository.getSnapshot()
@@ -69,7 +124,7 @@ class StudyRepository(
           val newEventId =
             calendarDataSource.insertEvent(
               calendarId = targetCalId,
-              title = updatedTask.calendarTitle(),
+              title = updatedTask.calendarTitle(categoriesByKey),
               description = updatedTask.notes,
               location = updatedTask.courseName,
               startTimeMillis = updatedTask.startTimeMillis,
@@ -80,7 +135,7 @@ class StudyRepository(
               updatedTask.copy(
                 calendarEventId = newEventId,
                 lastSyncedAtMillis = now,
-                lastSyncedHash = updatedTask.calendarContentHash(),
+                lastSyncedHash = updatedTask.calendarContentHash(categoriesByKey),
               )
           }
         }
@@ -90,7 +145,7 @@ class StudyRepository(
           val updatedOk =
             calendarDataSource.updateEvent(
               eventId = existingEventId,
-              title = updatedTask.calendarTitle(),
+              title = updatedTask.calendarTitle(categoriesByKey),
               description = updatedTask.notes,
               location = updatedTask.courseName,
               startTimeMillis = updatedTask.startTimeMillis,
@@ -100,19 +155,22 @@ class StudyRepository(
             updatedTask =
               updatedTask.copy(
                 lastSyncedAtMillis = now,
-                lastSyncedHash = updatedTask.calendarContentHash(),
+                lastSyncedHash = updatedTask.calendarContentHash(categoriesByKey),
               )
           }
         }
       }
     }
 
-    return if (updatedTask.id == 0L) {
-      taskDao.insert(updatedTask)
-    } else {
-      taskDao.update(updatedTask)
-      updatedTask.id
-    }
+    val savedId =
+      if (updatedTask.id == 0L) {
+        taskDao.insert(updatedTask)
+      } else {
+        taskDao.update(updatedTask)
+        updatedTask.id
+      }
+    TaskReminderScheduler.scheduleOrCancel(appContext, updatedTask.copy(id = savedId))
+    return savedId
   }
 
   suspend fun ensureDedicatedCalendar(): DeviceCalendarInfo? {
@@ -127,9 +185,16 @@ class StudyRepository(
 
   suspend fun toggleTaskCompleted(taskId: Long, completed: Boolean) {
     taskDao.markCompleted(taskId, completed, System.currentTimeMillis())
+    val updated = taskDao.getTaskById(taskId)
+    if (updated != null) {
+      TaskReminderScheduler.scheduleOrCancel(appContext, updated)
+    } else if (completed) {
+      TaskReminderScheduler.cancel(appContext, taskId)
+    }
   }
 
   suspend fun deleteTask(taskId: Long) {
+    TaskReminderScheduler.cancel(appContext, taskId)
     val task = taskDao.getTaskById(taskId) ?: return
     if (task.calendarEventId != null) {
       taskDao.softDelete(taskId, System.currentTimeMillis())
@@ -146,10 +211,14 @@ class StudyRepository(
     } else {
       courseDao.insertAll(courses)
     }
+    courses.map { it.semester.trim() }.filter { it.isNotEmpty() }.distinct().forEach {
+      preferencesRepository.addSavedSemester(it)
+    }
   }
 
   suspend fun addCourse(course: CourseScheduleEntity) {
     courseDao.insert(course)
+    preferencesRepository.addSavedSemester(course.semester)
   }
 
   suspend fun deleteCourse(courseId: Long) {
@@ -158,6 +227,18 @@ class StudyRepository(
 
   suspend fun clearCourses() {
     courseDao.deleteAll()
+  }
+
+  suspend fun addSavedSemester(semester: String) {
+    preferencesRepository.addSavedSemester(semester)
+  }
+
+  suspend fun deleteEntireSemester(semester: String): Int {
+    val clean = semester.trim()
+    if (clean.isEmpty()) return 0
+    val deletedCount = courseDao.deleteBySemester(clean)
+    preferencesRepository.removeSavedSemester(clean)
+    return deletedCount
   }
 
   suspend fun recordPomodoroSession(
@@ -192,6 +273,177 @@ class StudyRepository(
       taskId = taskId,
       taskTitleSnapshot = taskTitleSnapshot,
     )
+  }
+
+  suspend fun exportFullBackupJson(): String {
+    categoryDao.ensureDefaultCategoriesSeeded()
+    val data =
+      StudyBackupData(
+        exportedAtMillis = System.currentTimeMillis(),
+        categories = categoryDao.getAll(),
+        tasks = taskDao.getActiveTasksOnce(),
+        courses = courseDao.getAllCourses(),
+        pomodoroSessions = pomodoroDao.getAllSessions(),
+        preferences = preferencesRepository.getSnapshot(),
+      )
+    return StudyBackupCodec.encode(data)
+  }
+
+  suspend fun importFullBackup(preview: StudyBackupPreview, overwrite: Boolean): BackupRestoreResult {
+    val data = preview.data
+    val importedCategories =
+      data.categories.ifEmpty { TaskCategoryEntity.defaults() }
+    val validCategoryKeys = importedCategories.map { it.categoryKey }.toSet()
+
+    if (overwrite) {
+      val sanitizedTasks =
+        data.tasks.map { task ->
+          if (task.categoryKey in validCategoryKeys) task
+          else task.copy(categoryKey = TaskCategory.KEY_OTHER)
+        }
+      val needsFallbackOther =
+        sanitizedTasks.any { it.categoryKey == TaskCategory.KEY_OTHER } &&
+          importedCategories.none { it.categoryKey == TaskCategory.KEY_OTHER }
+      val finalCategories =
+        if (needsFallbackOther) importedCategories + TaskCategoryEntity.fallbackOther()
+        else importedCategories
+
+      val oldActiveTasks = taskDao.getActiveTasksOnce()
+      oldActiveTasks.forEach { TaskReminderScheduler.cancel(appContext, it.id) }
+
+      database.withTransaction {
+        categoryDao.replaceAll(finalCategories)
+        taskDao.replaceAll(sanitizedTasks)
+        courseDao.replaceAll(data.courses)
+        pomodoroDao.replaceAll(data.pomodoroSessions)
+      }
+
+      val prefs = data.preferences
+      preferencesRepository.applyBackupPreferences(
+        pomodoroFocusMinutes = prefs.pomodoroFocusMinutes,
+        pomodoroShortBreakMinutes = prefs.pomodoroShortBreakMinutes,
+        pomodoroLongBreakMinutes = prefs.pomodoroLongBreakMinutes,
+        dailyFocusGoalMinutes = prefs.dailyFocusGoalMinutes,
+        weeklyFocusGoalMinutes = prefs.weeklyFocusGoalMinutes,
+        defaultReminderMinutesBefore = prefs.defaultReminderMinutesBefore,
+        savedSemesters = prefs.savedSemesters,
+        themeMode = prefs.themeMode,
+        themePalette = prefs.themePalette,
+        dynamicColorEnabled = prefs.dynamicColorEnabled,
+        screenOrientationMode = prefs.screenOrientationMode,
+        conflictStrategy = prefs.conflictStrategy,
+      )
+
+      TaskReminderScheduler.rescheduleAll(appContext, taskDao.getActiveTasksOnce())
+      return BackupRestoreResult(
+        categoryCount = finalCategories.size,
+        taskCount = sanitizedTasks.size,
+        courseCount = data.courses.size,
+        sessionCount = data.pomodoroSessions.size,
+        overwrite = true,
+      )
+    } else {
+      categoryDao.ensureDefaultCategoriesSeeded()
+      var addedCategories = 0
+      var addedTasks = 0
+      var addedCourses = 0
+      var addedSessions = 0
+
+      database.withTransaction {
+        val existingCatKeys = categoryDao.getAll().map { it.categoryKey }.toMutableSet()
+        importedCategories.forEach { cat ->
+          if (cat.categoryKey !in existingCatKeys) {
+            categoryDao.insertIgnore(cat.copy(id = 0L))
+            existingCatKeys.add(cat.categoryKey)
+            addedCategories++
+          }
+        }
+
+        val existingTasks = taskDao.getActiveTasksOnce()
+        val existingTaskKeys =
+          existingTasks.map { Triple(it.title.trim(), it.startTimeMillis, it.dueTimeMillis) }.toMutableSet()
+        val oldToNewTaskId = mutableMapOf<Long, Long>()
+
+        data.tasks.forEach { task ->
+          val sig = Triple(task.title.trim(), task.startTimeMillis, task.dueTimeMillis)
+          val safeCatKey =
+            if (task.categoryKey in existingCatKeys) task.categoryKey
+            else {
+              if (TaskCategory.KEY_OTHER !in existingCatKeys) {
+                categoryDao.insertIgnore(TaskCategoryEntity.fallbackOther())
+                existingCatKeys.add(TaskCategory.KEY_OTHER)
+              }
+              TaskCategory.KEY_OTHER
+            }
+          if (sig !in existingTaskKeys) {
+            val insertedId =
+              taskDao.insert(task.copy(id = 0L, categoryKey = safeCatKey, isDeleted = false))
+            if (task.id > 0L) oldToNewTaskId[task.id] = insertedId
+            existingTaskKeys.add(sig)
+            addedTasks++
+          } else {
+            val match = existingTasks.firstOrNull {
+              Triple(it.title.trim(), it.startTimeMillis, it.dueTimeMillis) == sig
+            }
+            if (task.id > 0L && match != null) {
+              oldToNewTaskId[task.id] = match.id
+            }
+          }
+        }
+
+        val existingCourses = courseDao.getAllCourses()
+        val existingCourseSigs =
+          existingCourses.map {
+            listOf(it.semester, it.courseName.trim(), it.dayOfWeek, it.startMinuteOfDay, it.endMinuteOfDay)
+          }.toMutableSet()
+        val newCourses =
+          data.courses.filter { c ->
+            val sig = listOf(c.semester, c.courseName.trim(), c.dayOfWeek, c.startMinuteOfDay, c.endMinuteOfDay)
+            if (sig in existingCourseSigs) false
+            else {
+              existingCourseSigs.add(sig)
+              true
+            }
+          }.map { it.copy(id = 0L) }
+        if (newCourses.isNotEmpty()) {
+          courseDao.insertAll(newCourses)
+          addedCourses = newCourses.size
+        }
+
+        val existingSessions = pomodoroDao.getAllSessions()
+        val existingSessionSigs =
+          existingSessions.map { Triple(it.mode, it.completedAtMillis, it.durationMinutes) }.toMutableSet()
+        val newSessions =
+          data.pomodoroSessions.filter { s ->
+            val sig = Triple(s.mode, s.completedAtMillis, s.durationMinutes)
+            if (sig in existingSessionSigs) false
+            else {
+              existingSessionSigs.add(sig)
+              true
+            }
+          }.map { s ->
+            val mappedTaskId = s.taskId?.let { oldToNewTaskId[it] }
+            s.copy(id = 0L, taskId = mappedTaskId)
+          }
+        if (newSessions.isNotEmpty()) {
+          pomodoroDao.insertAll(newSessions)
+          addedSessions = newSessions.size
+        }
+      }
+
+      val mergedSemesters =
+        (preferencesRepository.getSnapshot().savedSemesters + data.preferences.savedSemesters).toSet()
+      preferencesRepository.setSavedSemesters(mergedSemesters)
+      TaskReminderScheduler.rescheduleAll(appContext, taskDao.getActiveTasksOnce())
+
+      return BackupRestoreResult(
+        categoryCount = addedCategories,
+        taskCount = addedTasks,
+        courseCount = addedCourses,
+        sessionCount = addedSessions,
+        overwrite = false,
+      )
+    }
   }
 
   fun hasCalendarPermissions(): Boolean = calendarDataSource.hasCalendarPermissions()
@@ -251,6 +503,18 @@ class StudyRepository(
 
   suspend fun setPomodoroFocusMinutes(minutes: Int) {
     preferencesRepository.setPomodoroFocusMinutes(minutes)
+  }
+
+  suspend fun setPomodoroDurations(focusMinutes: Int, shortBreakMinutes: Int, longBreakMinutes: Int) {
+    preferencesRepository.setPomodoroDurations(focusMinutes, shortBreakMinutes, longBreakMinutes)
+  }
+
+  suspend fun setFocusGoals(dailyMinutes: Int, weeklyMinutes: Int) {
+    preferencesRepository.setFocusGoals(dailyMinutes, weeklyMinutes)
+  }
+
+  suspend fun setDefaultReminderMinutesBefore(minutesBefore: Int?) {
+    preferencesRepository.setDefaultReminderMinutesBefore(minutesBefore)
   }
 
   suspend fun setThemeMode(mode: AppThemeMode) {

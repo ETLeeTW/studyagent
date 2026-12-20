@@ -2,14 +2,25 @@ package com.example.data.model
 
 import androidx.compose.runtime.Immutable
 
-enum class TaskCategory(val label: String, val tagPrefix: String) {
-  HOMEWORK("作業", "[作業]"),
-  PRESENTATION("簡報", "[簡報]"),
-  PROJECT("專案", "[專案]"),
-  EXAM("考試", "[考試]"),
-  OTHER("其他", "[學程]");
+enum class TaskCategory(
+  val label: String,
+  val tagPrefix: String,
+  val defaultColorHex: Long,
+  val defaultSortOrder: Int,
+) {
+  HOMEWORK("作業", "[作業]", 0xFF1B4965, 0),
+  PRESENTATION("簡報", "[簡報]", 0xFFE07A5F, 1),
+  PROJECT("專案", "[專案]", 0xFF2A9D8F, 2),
+  EXAM("考試", "[考試]", 0xFFB55464, 3),
+  OTHER("其他", "[學程]", 0xFF5C6B73, 4);
 
   companion object {
+    const val KEY_HOMEWORK = "HOMEWORK"
+    const val KEY_PRESENTATION = "PRESENTATION"
+    const val KEY_PROJECT = "PROJECT"
+    const val KEY_EXAM = "EXAM"
+    const val KEY_OTHER = "OTHER"
+
     fun fromTitleOrDefault(title: String): Pair<TaskCategory, String> {
       val trimmed = title.trim()
       for (category in entries) {
@@ -18,10 +29,20 @@ enum class TaskCategory(val label: String, val tagPrefix: String) {
           return category to (clean.ifEmpty { trimmed })
         }
       }
+      if (trimmed.startsWith("[其他]")) {
+        val clean = trimmed.removePrefix("[其他]").trim()
+        return OTHER to (clean.ifEmpty { trimmed })
+      }
       return OTHER to trimmed
     }
   }
 }
+
+@Immutable
+data class CategoryColorOption(
+  val name: String,
+  val colorHex: Long,
+)
 
 enum class TaskPriority(val label: String) {
   HIGH("高"),
@@ -139,6 +160,10 @@ data class SyncPreferencesState(
   val pomodoroFocusMinutes: Int = 25,
   val pomodoroShortBreakMinutes: Int = 5,
   val pomodoroLongBreakMinutes: Int = 15,
+  val dailyFocusGoalMinutes: Int = 90,
+  val weeklyFocusGoalMinutes: Int = 450,
+  val defaultReminderMinutesBefore: Int? = 30,
+  val savedSemesters: Set<String> = setOf("114-2"),
   val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
   val themePalette: AppThemePalette = AppThemePalette.OCEAN,
   val dynamicColorEnabled: Boolean = true,

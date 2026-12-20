@@ -44,6 +44,11 @@
                 android:value="Live Pomodoro focus and break timer countdown with overtime alerts" />
         </service>
 
+        <receiver
+            android:name=".data.reminder.TaskReminderActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"

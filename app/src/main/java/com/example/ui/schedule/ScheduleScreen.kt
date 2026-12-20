@@ -86,7 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.StudyTaskEntity
-import com.example.data.model.TaskCategory
+import com.example.data.local.TaskCategoryEntity
 import com.example.domain.NotesChecklistCodec
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.components.ExpressiveFloatingToolbar
@@ -115,6 +115,8 @@ fun ScheduleScreen(
   var showTaskSheet by remember { mutableStateOf(false) }
   var editingTask by remember { mutableStateOf<StudyTaskEntity?>(null) }
   var showCalendarFilterSheet by remember { mutableStateOf(false) }
+  var showFilterSheet by remember { mutableStateOf(false) }
+  var showCategoryManagerSheet by remember { mutableStateOf(false) }
 
   val scheduleFileLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -152,7 +154,7 @@ fun ScheduleScreen(
         title = {
           Column {
             Text(
-              text = "學習時程規劃",
+              text = "學習時程",
               style = MaterialTheme.typography.titleLarge,
               fontWeight = FontWeight.Bold,
             )
@@ -292,34 +294,27 @@ fun ScheduleScreen(
               }
 
               item(key = "list_filters") {
-                Row(
-                  modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  FilterChip(
-                    selected = uiState.selectedCategory == null,
-                    onClick = { viewModel.setCategoryFilter(null) },
-                    label = { Text("全部") },
-                    modifier = Modifier.testTag("filter_all"),
-                  )
-                  TaskCategory.entries.forEach { category ->
-                    FilterChip(
-                      selected = uiState.selectedCategory == category,
-                      onClick = {
-                        val next = if (uiState.selectedCategory == category) null else category
-                        viewModel.setCategoryFilter(next)
-                      },
-                      label = { Text(category.label) },
-                      modifier = Modifier.testTag("filter_${category.name.lowercase()}"),
-                    )
-                  }
-                }
+                ScheduleSearchAndFilterBar(
+                  filterState = uiState.filterState,
+                  categoriesByKey = uiState.categoriesByKey,
+                  onSearchQueryChange = viewModel::setSearchQuery,
+                  onOpenFilterSheet = { showFilterSheet = true },
+                  onRemoveCategory = viewModel::toggleCategoryFilter,
+                  onRemovePriority = viewModel::togglePriorityFilter,
+                  onClearStatus = { viewModel.setStatusFilter(TaskStatusFilter.ALL) },
+                  onClearDueDate = { viewModel.setDueDateFilter(TaskDueDateFilter.ALL) },
+                  onRemoveCourse = viewModel::toggleCourseFilter,
+                  onClearSync = { viewModel.setSyncFilter(TaskSyncFilter.ALL) },
+                  onClearSort = { viewModel.setSortOption(TaskSortOption.DUE_SOONEST) },
+                  onResetAllFilters = { viewModel.resetFilters(keepSearch = true) },
+                )
               }
 
               if (uiState.tasks.isEmpty()) {
                 item(key = "list_empty") {
                   ScheduleEmptyStateCard(
-                    hasFilter = uiState.selectedCategory != null,
+                    hasFilter = uiState.filterState.hasAnyFilterOrSearch,
+                    onClearFilters = { viewModel.resetFilters(keepSearch = false) },
                     onAddTask = {
                       editingTask = null
                       showTaskSheet = true
@@ -330,6 +325,7 @@ fun ScheduleScreen(
                 items(uiState.tasks, key = { it.id }) { task ->
                   StudyTaskCard(
                     task = task,
+                    categoriesByKey = uiState.categoriesByKey,
                     onToggleComplete = { viewModel.toggleTaskCompleted(task) },
                     onToggleChecklistItem = { itemIdx -> viewModel.toggleChecklistItem(task, itemIdx) },
                     onClick = {
@@ -399,9 +395,31 @@ fun ScheduleScreen(
     )
   }
 
+  if (showFilterSheet) {
+    TaskFilterBottomSheet(
+      filterState = uiState.filterState,
+      categories = uiState.categories,
+      availableCourses = uiState.availableCourseFilters,
+      matchingCount = uiState.tasks.size,
+      onToggleCategory = viewModel::toggleCategoryFilter,
+      onOpenCategoryManager = { showCategoryManagerSheet = true },
+      onTogglePriority = viewModel::togglePriorityFilter,
+      onSelectStatus = viewModel::setStatusFilter,
+      onSelectDueDate = viewModel::setDueDateFilter,
+      onToggleCourse = viewModel::toggleCourseFilter,
+      onSelectSync = viewModel::setSyncFilter,
+      onSelectSort = viewModel::setSortOption,
+      onResetFilters = { viewModel.resetFilters(keepSearch = true) },
+      onDismiss = { showFilterSheet = false },
+    )
+  }
+
   if (showTaskSheet) {
     TaskEditorBottomSheet(
       existingTask = editingTask,
+      categories = uiState.categories,
+      categoriesByKey = uiState.categoriesByKey,
+      defaultReminderMinutesBefore = uiState.syncPreferences.defaultReminderMinutesBefore,
       courseSuggestions = uiState.courseSuggestions,
       importState = importState,
       onImportInputChange = viewModel::updateImportInput,
@@ -425,21 +443,34 @@ fun ScheduleScreen(
           showTaskSheet = false
         }
       },
+      onOpenCategoryManager = { showCategoryManagerSheet = true },
       onDismiss = { showTaskSheet = false },
-      onSave = { title, courseName, category, priority, notes, startMillis, dueMillis, syncEnabled ->
+      onSave = { title, courseName, categoryKey, priority, notes, startMillis, dueMillis, syncEnabled, reminderMinutesBefore ->
         viewModel.saveTask(
           existingTask = editingTask,
           title = title,
           courseName = courseName,
-          category = category,
+          categoryKey = categoryKey,
           priority = priority,
           notes = notes,
           startTimeMillis = startMillis,
           dueTimeMillis = dueMillis,
           syncEnabled = syncEnabled,
+          reminderMinutesBefore = reminderMinutesBefore,
         )
         showTaskSheet = false
       },
+    )
+  }
+
+  if (showCategoryManagerSheet) {
+    CategoryManagerBottomSheet(
+      categories = uiState.categories,
+      activeTasks = uiState.allActiveTasks,
+      onCreateCategory = viewModel::createCategory,
+      onUpdateCategory = viewModel::updateCategory,
+      onDeleteCategory = viewModel::deleteCategory,
+      onDismiss = { showCategoryManagerSheet = false },
     )
   }
 }
@@ -472,27 +503,20 @@ private fun ScheduleOverviewCard(
       CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().background(gradient).padding(18.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier.fillMaxWidth().background(gradient).padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column {
-          Text(
-            text = "學習進度概覽",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-          )
-          Text(
-            text = "點擊查看完整統計圖表",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-          )
-        }
+        Text(
+          text = "學習概覽",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
         AssistChip(
           onClick = onOpenSyncSettings,
           label = {
@@ -590,6 +614,7 @@ private fun OverviewMetricPill(
 @Composable
 private fun StudyTaskCard(
   task: StudyTaskEntity,
+  categoriesByKey: Map<String, TaskCategoryEntity>,
   onToggleComplete: () -> Unit,
   onToggleChecklistItem: (Int) -> Unit,
   onClick: () -> Unit,
@@ -597,7 +622,8 @@ private fun StudyTaskCard(
   onDelete: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val catColor = StudySemanticColors.categoryColor(task.category)
+  val catColor = StudySemanticColors.categoryColor(task.categoryKey, categoriesByKey)
+  val catLabel = TaskCategoryEntity.resolveName(task.categoryKey, categoriesByKey)
   val prioColor = StudySemanticColors.priorityColor(task.priority)
   val isOverdue = !task.isCompleted && task.dueTimeMillis < System.currentTimeMillis()
   val parsedNotes = remember(task.notes) { NotesChecklistCodec.parse(task.notes) }
@@ -656,7 +682,7 @@ private fun StudyTaskCard(
             color = catColor.copy(alpha = 0.14f),
           ) {
             Text(
-              text = task.category.label,
+              text = catLabel,
               style = MaterialTheme.typography.labelSmall,
               color = catColor,
               modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -668,7 +694,7 @@ private fun StudyTaskCard(
             color = prioColor.copy(alpha = 0.14f),
           ) {
             Text(
-              text = "優先：${task.priority.label}",
+              text = task.priority.label,
               style = MaterialTheme.typography.labelSmall,
               color = prioColor,
               modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -822,7 +848,11 @@ private fun StudyTaskCard(
 }
 
 @Composable
-private fun ScheduleEmptyStateCard(hasFilter: Boolean, onAddTask: () -> Unit) {
+private fun ScheduleEmptyStateCard(
+  hasFilter: Boolean,
+  onClearFilters: () -> Unit,
+  onAddTask: () -> Unit,
+) {
   Card(
     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
     shape = MaterialTheme.shapes.large,
@@ -840,22 +870,34 @@ private fun ScheduleEmptyStateCard(hasFilter: Boolean, onAddTask: () -> Unit) {
         contentScale = ContentScale.Crop,
       )
       Text(
-        text = if (hasFilter) "此分類目前沒有排程" else "還沒有任何學習排程",
+        text = if (hasFilter) "找不到相符排程" else "尚無學習排程",
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
       )
       Text(
-        text = "新增作業、簡報、專案或考試截止時間，並可在設定分頁與本機日曆進行雙向同步。",
-        style = MaterialTheme.typography.bodyMedium,
+        text = if (hasFilter) "請調整搜尋或篩選條件" else "點擊下方按鈕新增第一筆任務",
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      Button(
-        onClick = onAddTask,
-        modifier = Modifier.testTag("empty_add_task_button"),
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(imageVector = Icons.Default.Add, contentDescription = null)
-        Spacer(modifier = Modifier.width(6.dp))
-        Text("建立第一筆排程")
+        if (hasFilter) {
+          AssistChip(
+            onClick = onClearFilters,
+            label = { Text("清除篩選") },
+            modifier = Modifier.testTag("clear_schedule_filters_empty_button"),
+          )
+        }
+        Button(
+          onClick = onAddTask,
+          modifier = Modifier.testTag("empty_add_task_button"),
+        ) {
+          Icon(imageVector = Icons.Default.Add, contentDescription = null)
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("新增排程")
+        }
       }
     }
   }

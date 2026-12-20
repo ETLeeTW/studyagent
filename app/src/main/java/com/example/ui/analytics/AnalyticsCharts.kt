@@ -55,7 +55,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.PomodoroMode
-import com.example.data.model.TaskCategory
 import com.example.domain.SessionDeviationSummary
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
@@ -105,19 +104,18 @@ fun DailyFocusBarChartCard(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "每日實際專注趨勢",
+            text = "專注趨勢",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
           )
           Text(
-            text =
-              "共 $totalSessions 次 · 實際 ${StudyFormatters.formatDurationSeconds(totalSeconds)}",
+            text = "$totalSessions 次 · ${StudyFormatters.formatDurationSeconds(totalSeconds)}",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           if (totalSessions > 0) {
             Text(
-              text = "區間時間偏差：${StudyFormatters.formatDeviationSeconds(totalDeviationSeconds)}",
+              text = "偏差 ${StudyFormatters.formatDeviationSeconds(totalDeviationSeconds)}",
               style = MaterialTheme.typography.labelMedium,
               color =
                 when {
@@ -169,10 +167,9 @@ fun DailyFocusBarChartCard(
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = "尚無專注紀錄，完成一輪番茄鐘後將依實際計時自動繪製趨勢圖",
+            text = "尚無專注紀錄",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp),
           )
         }
       } else {
@@ -303,18 +300,11 @@ fun FocusDeviationCard(
     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-      Column {
-        Text(
-          text = "計時偏差與實際耗時分析",
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
-        )
-        Text(
-          text = "分別統計專注與休息的超時、準時及提前結束情況",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
+      Text(
+        text = "計時偏差",
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+      )
 
       DeviationSummarySection(
         title = "專注（${focusSummary.sessionCount} 次）",
@@ -340,7 +330,7 @@ fun FocusDeviationCard(
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = "尚無計時偏差紀錄，完成番茄鐘或休息計時後將分別顯示設定與實際耗時差異",
+            text = "尚無偏差紀錄",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -349,7 +339,7 @@ fun FocusDeviationCard(
         if (recentFocusItems.isNotEmpty()) {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-              text = "近期專注紀錄",
+              text = "近期專注",
               style = MaterialTheme.typography.titleSmall,
               fontWeight = FontWeight.SemiBold,
               color = MaterialTheme.colorScheme.secondary,
@@ -365,7 +355,7 @@ fun FocusDeviationCard(
         if (recentBreakItems.isNotEmpty()) {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-              text = "近期休息紀錄",
+              text = "近期休息",
               style = MaterialTheme.typography.titleSmall,
               fontWeight = FontWeight.SemiBold,
               color = MaterialTheme.colorScheme.tertiary,
@@ -609,7 +599,7 @@ fun CategoryDonutChartCard(
   modifier: Modifier = Modifier,
 ) {
   val nonEmpty = remember(categoryStats) { categoryStats.filter { it.totalCount > 0 } }
-  var highlightedCategory by remember { mutableStateOf<TaskCategory?>(null) }
+  var highlightedCategoryKey by remember { mutableStateOf<String?>(null) }
   var revealStarted by remember(categoryStats) { mutableStateOf(false) }
   LaunchedEffect(categoryStats) { revealStarted = true }
 
@@ -628,7 +618,7 @@ fun CategoryDonutChartCard(
   ) {
     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
       Text(
-        text = "學習類型分佈",
+        text = "類型分佈",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )
@@ -643,10 +633,9 @@ fun CategoryDonutChartCard(
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = "新增作業、簡報、專案或考試排程後將顯示分類佔比",
+            text = "尚無任務",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp),
           )
         }
       } else {
@@ -668,12 +657,12 @@ fun CategoryDonutChartCard(
               var currentAngle = -90f
               nonEmpty.forEach { stat ->
                 val sliceSweep = (stat.totalCount / totalFloat) * usableDegrees * currentSweepReveal
-                val isHighlighted = highlightedCategory == stat.category
+                val isHighlighted = highlightedCategoryKey == stat.categoryKey
                 val strokePx = if (isHighlighted) 24.dp.toPx() else 18.dp.toPx()
                 val inset = strokePx / 2f
                 if (size.width > strokePx && size.height > strokePx) {
                   drawArc(
-                    color = StudySemanticColors.categoryColor(stat.category),
+                    color = StudySemanticColors.categoryColor(stat.colorHex),
                     startAngle = currentAngle,
                     sweepAngle = sliceSweep.coerceAtLeast(1f),
                     useCenter = false,
@@ -687,14 +676,15 @@ fun CategoryDonutChartCard(
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              val focusStat = highlightedCategory?.let { cat -> nonEmpty.firstOrNull { it.category == cat } }
+              val focusStat =
+                highlightedCategoryKey?.let { key -> nonEmpty.firstOrNull { it.categoryKey == key } }
               Text(
                 text = (focusStat?.totalCount ?: totalTasks).toString(),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
               )
               Text(
-                text = focusStat?.category?.label ?: "完成 $completedTasks",
+                text = focusStat?.categoryName ?: "完成 $completedTasks",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -707,21 +697,21 @@ fun CategoryDonutChartCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             nonEmpty.forEach { stat ->
-              val catColor = StudySemanticColors.categoryColor(stat.category)
-              val isSelected = highlightedCategory == stat.category
+              val catColor = StudySemanticColors.categoryColor(stat.colorHex)
+              val isSelected = highlightedCategoryKey == stat.categoryKey
               val corner by
                 animateDpAsState(
                   targetValue = if (isSelected) 20.dp else 10.dp,
                   animationSpec = ExpressiveMotion.spatialSpring(),
-                  label = "legend_corner_${stat.category.name}",
+                  label = "legend_corner_${stat.categoryKey}",
                 )
               val safeCorner = corner.coerceAtLeast(0.dp)
               Surface(
                 modifier =
                   Modifier.clip(RoundedCornerShape(safeCorner))
                     .clickable {
-                      highlightedCategory =
-                        if (highlightedCategory == stat.category) null else stat.category
+                      highlightedCategoryKey =
+                        if (highlightedCategoryKey == stat.categoryKey) null else stat.categoryKey
                     },
                 shape = RoundedCornerShape(safeCorner),
                 color =
@@ -737,7 +727,7 @@ fun CategoryDonutChartCard(
                     modifier = Modifier.size(10.dp).clip(CircleShape).background(catColor)
                   )
                   Text(
-                    text = "${stat.category.label} ${stat.totalCount}",
+                    text = "${stat.categoryName} ${stat.totalCount}",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                   )
@@ -766,25 +756,25 @@ fun CategoryCompletionChartCard(
   ) {
     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Text(
-        text = "各類型任務完成率",
+        text = "類型完成率",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )
 
       if (nonEmpty.isEmpty()) {
         Text(
-          text = "尚無任務統計資料",
+          text = "尚無資料",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       } else {
         nonEmpty.forEach { stat ->
-          val barColor = StudySemanticColors.categoryColor(stat.category)
+          val barColor = StudySemanticColors.categoryColor(stat.colorHex)
           val animatedRatioState =
             animateFloatAsState(
               targetValue = stat.completionRatio,
               animationSpec = ExpressiveMotion.chartSpring(),
-              label = "cat_progress_${stat.category.name}",
+              label = "cat_progress_${stat.categoryKey}",
             )
           Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
@@ -792,7 +782,7 @@ fun CategoryCompletionChartCard(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Text(
-                text = stat.category.label,
+                text = stat.categoryName,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
               )
@@ -861,12 +851,12 @@ fun WeeklyCourseLoadChartCard(
       ) {
         Column {
           Text(
-            text = "每週課程時數分佈",
+            text = "每週課時",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
           )
           Text(
-            text = "每週合計 ${StudyFormatters.formatDurationMinutes(totalWeeklyMinutes)}",
+            text = StudyFormatters.formatDurationMinutes(totalWeeklyMinutes),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -883,10 +873,9 @@ fun WeeklyCourseLoadChartCard(
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = "於「課表」分頁匯入或新增課程後將顯示每週時數柱狀圖",
+            text = "尚無課程",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp),
           )
         }
       } else {

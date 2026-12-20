@@ -2,6 +2,7 @@ package com.example.domain
 
 import androidx.compose.runtime.Immutable
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 import java.text.SimpleDateFormat
@@ -79,6 +80,7 @@ object ScheduleBatchParser {
     rawContent: String,
     format: ScheduleImportFormat = ScheduleImportFormat.AUTO,
     defaultSyncEnabled: Boolean = true,
+    categories: List<TaskCategoryEntity> = TaskCategoryEntity.defaults(),
   ): ScheduleBatchParseResult {
     val cleaned = rawContent.removePrefix("\uFEFF").trim()
     if (cleaned.isEmpty()) {
@@ -99,13 +101,17 @@ object ScheduleBatchParser {
       }
 
     return when (effectiveFormat) {
-      ScheduleImportFormat.JSON -> parseJson(cleaned, defaultSyncEnabled)
+      ScheduleImportFormat.JSON -> parseJson(cleaned, defaultSyncEnabled, categories)
       ScheduleImportFormat.CSV,
-      ScheduleImportFormat.AUTO -> parseCsv(cleaned, defaultSyncEnabled)
+      ScheduleImportFormat.AUTO -> parseCsv(cleaned, defaultSyncEnabled, categories)
     }
   }
 
-  private fun parseCsv(cleaned: String, defaultSyncEnabled: Boolean): ScheduleBatchParseResult {
+  private fun parseCsv(
+    cleaned: String,
+    defaultSyncEnabled: Boolean,
+    categories: List<TaskCategoryEntity>,
+  ): ScheduleBatchParseResult {
     val lines =
       cleaned
         .split(Regex("\r?\n"))
@@ -144,9 +150,9 @@ object ScheduleBatchParser {
 
       val courseName = field("course", 1)
       val categoryRaw = field("category", 2)
-      val category = parseCategory(categoryRaw)
-      if (categoryRaw.isNotEmpty() && category == null) {
-        errors.add("第 $lineNo 行類型無法辨識：「$categoryRaw」（支援 作業/簡報/專案/考試/閱讀/其他）")
+      val categoryKey = parseCategoryKey(categoryRaw, categories)
+      if (categoryRaw.isNotEmpty() && categoryKey == null) {
+        errors.add("第 $lineNo 行類型無法辨識：「$categoryRaw」（支援自訂類型名稱或 作業/簡報/專案/考試/其他）")
         continue
       }
 
@@ -177,7 +183,7 @@ object ScheduleBatchParser {
         StudyTaskEntity(
           title = title,
           courseName = courseName,
-          category = category ?: TaskCategory.HOMEWORK,
+          categoryKey = categoryKey ?: defaultFallbackCategoryKey(categories),
           priority = priority ?: TaskPriority.MEDIUM,
           notes = encodedNotes,
           startTimeMillis = parsedTimes.startMillis,
@@ -194,7 +200,11 @@ object ScheduleBatchParser {
     )
   }
 
-  private fun parseJson(cleaned: String, defaultSyncEnabled: Boolean): ScheduleBatchParseResult {
+  private fun parseJson(
+    cleaned: String,
+    defaultSyncEnabled: Boolean,
+    categories: List<TaskCategoryEntity>,
+  ): ScheduleBatchParseResult {
     val parsedRoot =
       try {
         JSONTokener(cleaned).nextValue()
@@ -256,8 +266,8 @@ object ScheduleBatchParser {
 
       val courseName = obj.firstNonBlankString("courseName", "course", "subject", "location", "課程", "所屬課程", "課程名稱")
       val categoryRaw = obj.firstNonBlankString("category", "type", "類型", "分類")
-      val category = parseCategory(categoryRaw)
-      if (categoryRaw.isNotEmpty() && category == null) {
+      val categoryKey = parseCategoryKey(categoryRaw, categories)
+      if (categoryRaw.isNotEmpty() && categoryKey == null) {
         errors.add("$itemLabel 類型無法辨識：「$categoryRaw」")
         continue
       }
@@ -290,7 +300,7 @@ object ScheduleBatchParser {
         StudyTaskEntity(
           title = title,
           courseName = courseName,
-          category = category ?: TaskCategory.HOMEWORK,
+          categoryKey = categoryKey ?: defaultFallbackCategoryKey(categories),
           priority = priority ?: TaskPriority.MEDIUM,
           notes = encodedNotes,
           startTimeMillis = parsedTimes.startMillis,
@@ -418,17 +428,35 @@ object ScheduleBatchParser {
     return null
   }
 
-  private fun parseCategory(raw: String): TaskCategory? {
+  private fun defaultFallbackCategoryKey(categories: List<TaskCategoryEntity>): String {
+    return categories.firstOrNull { it.categoryKey == TaskCategory.KEY_HOMEWORK }?.categoryKey
+      ?: categories.firstOrNull { it.categoryKey == TaskCategory.KEY_OTHER }?.categoryKey
+      ?: categories.firstOrNull()?.categoryKey
+      ?: TaskCategory.KEY_HOMEWORK
+  }
+
+  private fun parseCategoryKey(raw: String, categories: List<TaskCategoryEntity>): String? {
     val normalized = raw.trim().lowercase()
-    if (normalized.isEmpty()) return TaskCategory.HOMEWORK
-    return when (normalized) {
-      "作業", "homework", "hw" -> TaskCategory.HOMEWORK
-      "簡報", "報告", "presentation", "ppt", "slides" -> TaskCategory.PRESENTATION
-      "專案", "專題", "project" -> TaskCategory.PROJECT
-      "考試", "測驗", "期中", "期末", "exam", "quiz", "test" -> TaskCategory.EXAM
-      "閱讀", "預習", "reading", "read", "其他", "other" -> TaskCategory.OTHER
-      else -> null
-    }
+    if (normalized.isEmpty()) return defaultFallbackCategoryKey(categories)
+
+    val directMatch =
+      categories.firstOrNull {
+        it.name.trim().lowercase() == normalized || it.categoryKey.trim().lowercase() == normalized
+      }
+    if (directMatch != null) return directMatch.categoryKey
+
+    val builtinAliasKey =
+      when (normalized) {
+        "作業", "homework", "hw" -> TaskCategory.KEY_HOMEWORK
+        "簡報", "報告", "presentation", "ppt", "slides" -> TaskCategory.KEY_PRESENTATION
+        "專案", "專題", "project" -> TaskCategory.KEY_PROJECT
+        "考試", "測驗", "期中", "期末", "exam", "quiz", "test" -> TaskCategory.KEY_EXAM
+        "閱讀", "預習", "reading", "read", "其他", "other" -> TaskCategory.KEY_OTHER
+        else -> null
+      } ?: return null
+
+    return categories.firstOrNull { it.categoryKey == builtinAliasKey }?.categoryKey
+      ?: defaultFallbackCategoryKey(categories)
   }
 
   private fun parsePriority(raw: String): TaskPriority? {

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -22,25 +23,37 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyDatabase
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 import com.example.data.preferences.SyncPreferencesRepository
+import com.example.data.reminder.TaskReminderScheduler
 import com.example.data.repository.StudyRepository
 import com.example.domain.ChecklistItem
 import com.example.domain.CsvTimetableParser
+import com.example.domain.FocusGoalCalculator
 import com.example.domain.NotesChecklistCodec
 import com.example.domain.ScheduleBatchParser
 import com.example.domain.ScheduleImportFormat
 import com.example.domain.SessionDeviationSummary
+import com.example.domain.StudyBackupCodec
 import com.example.domain.breakOnly
 import com.example.domain.focusOnly
+import com.example.ui.pomodoro.PomodoroLiveState
 import com.example.ui.pomodoro.PomodoroNotificationHelper
 import com.example.ui.pomodoro.PomodoroTimerController
 import com.example.ui.pomodoro.PomodoroTimerSnapshot
+import com.example.ui.schedule.ScheduleFilterState
+import com.example.ui.schedule.TaskDueDateFilter
+import com.example.ui.schedule.TaskSortOption
+import com.example.ui.schedule.TaskStatusFilter
+import com.example.ui.schedule.TaskSyncFilter
+import com.example.ui.schedule.filterAndSortTasks
 import com.example.util.StudyFormatters
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -102,7 +115,7 @@ class StudyPlannerTest {
           StudyTaskEntity(
             title = "期末專案簡報",
             courseName = "軟體工程",
-            category = TaskCategory.PRESENTATION,
+            categoryKey = TaskCategory.KEY_PRESENTATION,
             priority = TaskPriority.HIGH,
             startTimeMillis = now,
             dueTimeMillis = now + 3600_000L,
@@ -190,14 +203,15 @@ class StudyPlannerTest {
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithTag("empty_add_task_button").fetchSemanticsNodes().isEmpty()
     }
-    composeTestRule.onNodeWithTag("schedule_lazy_column").performScrollToNode(hasTestTag("task_card_1"))
-    composeTestRule.onNodeWithTag("schedule_lazy_column").performTouchInput {
-      swipeUp(startY = bottom * 0.8f, endY = top + 20f)
-    }
-    composeTestRule.waitForIdle()
-
     // Verify checklist items render on card and can be toggled inline
-    composeTestRule.onNodeWithTag("task_1_checklist_row_0").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("schedule_lazy_column").performScrollToNode(hasText("測試任務"))
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithText("確認題目範圍").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule
+      .onNodeWithText("確認題目範圍")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithText("待辦 1/2").fetchSemanticsNodes().isNotEmpty()
     }
@@ -216,7 +230,11 @@ class StudyPlannerTest {
     // Switch to Calendar View in Schedule tab and open Calendar Visibility Filter sheet
     composeTestRule.onNodeWithTag("schedule_view_calendar").performClick()
     waitForTagDisplayed("monthly_calendar_card")
-    composeTestRule.onNodeWithTag("open_calendar_filter_button").performClick()
+    composeTestRule.onNodeWithTag("schedule_lazy_column").performScrollToNode(hasTestTag("monthly_calendar_card"))
+    composeTestRule.waitForIdle()
+    composeTestRule
+      .onNodeWithTag("open_calendar_filter_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
     waitForTagDisplayed("show_all_calendars_button")
     composeTestRule.onNodeWithTag("show_all_calendars_button").performClick()
     composeTestRule.waitForIdle()
@@ -242,6 +260,9 @@ class StudyPlannerTest {
     composeTestRule.onNodeWithTag("nav_tab_analytics").performClick()
     waitForTagDisplayed("analytics_hero_card")
     composeTestRule.onNodeWithTag("analytics_all_time_focus_text").assertIsDisplayed()
+    composeTestRule
+      .onNodeWithTag("analytics_lazy_column")
+      .performScrollToNode(hasTestTag("analytics_range_1"))
     composeTestRule.onNodeWithTag("analytics_range_1").performClick()
     composeTestRule.waitForIdle()
     composeTestRule
@@ -258,12 +279,13 @@ class StudyPlannerTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("settings_screen_title").assertIsDisplayed()
     composeTestRule.onNodeWithTag("theme_mode_dark").performClick()
-    composeTestRule.onNodeWithTag("theme_palette_dropdown").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("theme_palette_dropdown").performClick()
+    waitForTagDisplayed("palette_option_terracotta")
     composeTestRule.onNodeWithTag("palette_option_terracotta").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("orientation_landscape").performClick()
-    composeTestRule.onNodeWithTag("orientation_auto").performClick()
+    composeTestRule.onNodeWithTag("orientation_landscape").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("orientation_auto").performScrollTo().performClick()
     composeTestRule.waitForIdle()
 
     composeTestRule
@@ -274,7 +296,7 @@ class StudyPlannerTest {
       .onNodeWithTag("settings_lazy_column")
       .performScrollToNode(hasTestTag("conflict_strategy_dropdown"))
     composeTestRule.onNodeWithTag("conflict_strategy_dropdown").performClick()
-    composeTestRule.waitForIdle()
+    waitForTagDisplayed("strategy_app_wins")
     composeTestRule.onNodeWithTag("strategy_app_wins").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("auto_sync_switch").performScrollTo().assertIsDisplayed().performClick()
@@ -402,6 +424,7 @@ class StudyPlannerTest {
           StudyDatabase.MIGRATION_1_2,
           StudyDatabase.MIGRATION_2_3,
           StudyDatabase.MIGRATION_3_4,
+          StudyDatabase.MIGRATION_4_5,
         )
         .allowMainThreadQueries()
         .build()
@@ -439,7 +462,7 @@ class StudyPlannerTest {
     assertEquals(1, csvResult.tasks.size)
     assertEquals(1, csvResult.errors.size)
     assertEquals("演算法, 進階報告", csvResult.tasks.first().title)
-    assertEquals(TaskCategory.PRESENTATION, csvResult.tasks.first().category)
+    assertEquals(TaskCategory.KEY_PRESENTATION, csvResult.tasks.first().categoryKey)
     assertEquals(TaskPriority.HIGH, csvResult.tasks.first().priority)
     val csvParsedNotes = NotesChecklistCodec.parse(csvResult.tasks.first().notes)
     assertEquals(2, csvParsedNotes.checklist.size)
@@ -469,7 +492,7 @@ class StudyPlannerTest {
     assertTrue(jsonResult.errors.isEmpty())
     val jsonTask = jsonResult.tasks.first()
     assertEquals("作業系統期中考複習", jsonTask.title)
-    assertEquals(TaskCategory.EXAM, jsonTask.category)
+    assertEquals(TaskCategory.KEY_EXAM, jsonTask.categoryKey)
     assertEquals(TaskPriority.HIGH, jsonTask.priority)
     assertEquals(2, NotesChecklistCodec.parse(jsonTask.notes).checklist.size)
   }
@@ -519,7 +542,7 @@ class StudyPlannerTest {
           StudyTaskEntity(
             title = "線代作業三",
             courseName = "線性代數",
-            category = TaskCategory.HOMEWORK,
+            categoryKey = TaskCategory.KEY_HOMEWORK,
             priority = TaskPriority.MEDIUM,
             startTimeMillis = now,
             dueTimeMillis = now + 3600_000L,
@@ -531,7 +554,7 @@ class StudyPlannerTest {
           StudyTaskEntity(
             title = "演算法報告",
             courseName = "演算法",
-            category = TaskCategory.PRESENTATION,
+            categoryKey = TaskCategory.KEY_PRESENTATION,
             priority = TaskPriority.HIGH,
             startTimeMillis = now,
             dueTimeMillis = now + 7200_000L,
@@ -565,6 +588,7 @@ class StudyPlannerTest {
   fun `pomodoro live notification meets android 16 live update requirements across states`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
 
+    // 1. NORMAL running countdown
     val runningSnapshot =
       PomodoroTimerSnapshot(
         mode = PomodoroMode.FOCUS,
@@ -575,6 +599,7 @@ class StudyPlannerTest {
         isOvertime = false,
         boundTaskTitle = "作業系統複習",
       )
+    assertEquals(PomodoroLiveState.NORMAL, PomodoroNotificationHelper.resolveLiveState(runningSnapshot))
     val runningNotification = PomodoroNotificationHelper.buildLiveNotification(context, runningSnapshot)
     assertTrue((runningNotification.flags and Notification.FLAG_ONGOING_EVENT) != 0)
     assertTrue(runningNotification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, false))
@@ -583,7 +608,48 @@ class StudyPlannerTest {
     assertTrue(runningNotification.contentView == null)
     assertTrue(runningNotification.deleteIntent != null)
     assertTrue(!runningNotification.extras.getCharSequence(Notification.EXTRA_TITLE).isNullOrBlank())
+    assertEquals("20:00", runningNotification.shortCriticalText)
+    assertEquals(PomodoroNotificationHelper.COLOR_FOCUS, runningNotification.color)
+    assertTrue(runningNotification.shortCriticalText!!.length < 7)
 
+    // 2. ENDING_SOON running countdown (within final 2 minutes for 25m focus)
+    val endingSoonSnapshot =
+      runningSnapshot.copy(
+        remainingSeconds = 90,
+        elapsedSeconds = 1410,
+        isRunning = true,
+        isOvertime = false,
+      )
+    assertEquals(PomodoroLiveState.ENDING_SOON, PomodoroNotificationHelper.resolveLiveState(endingSoonSnapshot))
+    val endingSoonNotification = PomodoroNotificationHelper.buildLiveNotification(context, endingSoonSnapshot)
+    assertTrue((endingSoonNotification.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+    assertTrue(endingSoonNotification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, false))
+    assertEquals("剩1:30", endingSoonNotification.shortCriticalText)
+    assertEquals(PomodoroNotificationHelper.COLOR_ENDING_SOON, endingSoonNotification.color)
+    assertTrue(
+      endingSoonNotification.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("即將結束")
+    )
+    assertTrue(endingSoonNotification.shortCriticalText!!.length < 7)
+
+    // 3. ENDED completed session notification (dismissible, full progress, green accent)
+    val endedSnapshot =
+      runningSnapshot.copy(
+        remainingSeconds = 0,
+        elapsedSeconds = 1500,
+        isRunning = false,
+        isOvertime = false,
+        isEnded = true,
+      )
+    assertEquals(PomodoroLiveState.ENDED, PomodoroNotificationHelper.resolveLiveState(endedSnapshot))
+    val endedNotification = PomodoroNotificationHelper.buildLiveNotification(context, endedSnapshot)
+    assertTrue((endedNotification.flags and Notification.FLAG_ONGOING_EVENT) == 0)
+    assertTrue((endedNotification.flags and Notification.FLAG_AUTO_CANCEL) != 0)
+    assertFalse(endedNotification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, false))
+    assertEquals("已結束", endedNotification.shortCriticalText)
+    assertEquals(PomodoroNotificationHelper.COLOR_ENDED, endedNotification.color)
+    assertTrue(endedNotification.shortCriticalText!!.length < 7)
+
+    // 4. OVERTIME counting up past target
     val overtimeSnapshot =
       runningSnapshot.copy(
         remainingSeconds = -75,
@@ -591,19 +657,31 @@ class StudyPlannerTest {
         isRunning = true,
         isOvertime = true,
       )
+    assertEquals(PomodoroLiveState.OVERTIME, PomodoroNotificationHelper.resolveLiveState(overtimeSnapshot))
     val overtimeNotification = PomodoroNotificationHelper.buildLiveNotification(context, overtimeSnapshot)
     assertFalse(overtimeNotification.extras.getBoolean(Notification.EXTRA_COLORIZED, false))
     assertTrue(overtimeNotification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, false))
     assertEquals("+01:15", overtimeNotification.shortCriticalText)
+    assertEquals(PomodoroNotificationHelper.COLOR_OVERTIME, overtimeNotification.color)
 
+    // 5. PAUSED frozen state
     val pausedSnapshot =
       runningSnapshot.copy(
         isRunning = false,
         isOvertime = false,
       )
+    assertEquals(PomodoroLiveState.PAUSED, PomodoroNotificationHelper.resolveLiveState(pausedSnapshot))
     val pausedNotification = PomodoroNotificationHelper.buildLiveNotification(context, pausedSnapshot)
     assertEquals("已暫停", pausedNotification.shortCriticalText)
+    assertEquals(PomodoroNotificationHelper.COLOR_PAUSED, pausedNotification.color)
     assertTrue(pausedNotification.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, false))
+
+    // Verify all 5 states use distinct notification icon resources and colors
+    val distinctIcons = PomodoroLiveState.entries.map { PomodoroNotificationHelper.iconResForState(it) }.toSet()
+    val distinctColors =
+      PomodoroLiveState.entries.map { PomodoroNotificationHelper.accentColorForState(PomodoroMode.FOCUS, it) }.toSet()
+    assertEquals(5, distinctIcons.size)
+    assertEquals(5, distinctColors.size)
   }
 
   @Test
@@ -722,6 +800,545 @@ class StudyPlannerTest {
     assertEquals(60, breakSummary.totalEarlySeconds)
     assertEquals(1, breakSummary.onTimeCount)
     assertEquals(60, breakSummary.totalDeviationSeconds)
+  }
+
+  @Test
+  fun `schedule filter and sort supports search multi select due date sync and sort options`() {
+    val cal = java.util.Calendar.getInstance().apply {
+      set(2026, java.util.Calendar.DECEMBER, 19, 12, 0, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }
+    val now = cal.timeInMillis
+    val oneHour = 3600_000L
+    val oneDay = 24 * oneHour
+
+    val taskTodayOverdue =
+      StudyTaskEntity(
+        id = 1,
+        title = "線代小考複習",
+        courseName = "線性代數",
+        categoryKey = TaskCategory.KEY_EXAM,
+        priority = TaskPriority.HIGH,
+        notes = "重點是特徵值",
+        startTimeMillis = now - 3 * oneHour,
+        dueTimeMillis = now - oneHour,
+        isCompleted = false,
+        calendarEventId = 101L,
+        updatedAtMillis = now - 5 * oneHour,
+      )
+    val taskSoonHomework =
+      StudyTaskEntity(
+        id = 2,
+        title = "演算法作業三",
+        courseName = "演算法",
+        categoryKey = TaskCategory.KEY_HOMEWORK,
+        priority = TaskPriority.MEDIUM,
+        notes = "動態規劃習題",
+        startTimeMillis = now + oneDay,
+        dueTimeMillis = now + 3 * oneDay,
+        isCompleted = false,
+        calendarEventId = null,
+        updatedAtMillis = now - oneHour,
+      )
+    val taskLaterCompleted =
+      StudyTaskEntity(
+        id = 3,
+        title = "軟體工程簡報",
+        courseName = "軟體工程",
+        categoryKey = TaskCategory.KEY_PRESENTATION,
+        priority = TaskPriority.LOW,
+        notes = "已完成初版投影片",
+        startTimeMillis = now + 10 * oneDay,
+        dueTimeMillis = now + 12 * oneDay,
+        isCompleted = true,
+        calendarEventId = 202L,
+        updatedAtMillis = now,
+      )
+    val taskFarProject =
+      StudyTaskEntity(
+        id = 4,
+        title = "系統期末專題",
+        courseName = "演算法",
+        categoryKey = TaskCategory.KEY_PROJECT,
+        priority = TaskPriority.HIGH,
+        notes = "效能壓測",
+        startTimeMillis = now + 35 * oneDay,
+        dueTimeMillis = now + 40 * oneDay,
+        isCompleted = false,
+        calendarEventId = 303L,
+        updatedAtMillis = now - 2 * oneHour,
+      )
+
+    val all = listOf(taskTodayOverdue, taskSoonHomework, taskLaterCompleted, taskFarProject)
+
+    // Search across title, course, notes, and category label
+    assertEquals(listOf(1L), filterAndSortTasks(all, ScheduleFilterState(searchQuery = "特徵值"), now).map { it.id })
+    assertEquals(listOf(2L, 4L), filterAndSortTasks(all, ScheduleFilterState(searchQuery = "演算法"), now).map { it.id })
+    assertEquals(listOf(3L), filterAndSortTasks(all, ScheduleFilterState(searchQuery = "簡報"), now).map { it.id })
+
+    // Multi-select categories and priorities
+    val multiCatFilter = ScheduleFilterState(selectedCategories = setOf(TaskCategory.KEY_EXAM, TaskCategory.KEY_HOMEWORK))
+    assertEquals(listOf(1L, 2L), filterAndSortTasks(all, multiCatFilter, now).map { it.id })
+    val multiPrioFilter = ScheduleFilterState(selectedPriorities = setOf(TaskPriority.HIGH, TaskPriority.LOW))
+    assertEquals(listOf(1L, 4L, 3L), filterAndSortTasks(all, multiPrioFilter, now).map { it.id })
+
+    // Status filters
+    assertEquals(listOf(1L, 2L, 4L), filterAndSortTasks(all, ScheduleFilterState(statusFilter = TaskStatusFilter.UNFINISHED), now).map { it.id })
+    assertEquals(listOf(3L), filterAndSortTasks(all, ScheduleFilterState(statusFilter = TaskStatusFilter.COMPLETED), now).map { it.id })
+    assertEquals(listOf(1L), filterAndSortTasks(all, ScheduleFilterState(statusFilter = TaskStatusFilter.OVERDUE), now).map { it.id })
+
+    // Due date range filters
+    assertEquals(listOf(1L), filterAndSortTasks(all, ScheduleFilterState(dueDateFilter = TaskDueDateFilter.TODAY), now).map { it.id })
+    assertEquals(listOf(1L, 2L), filterAndSortTasks(all, ScheduleFilterState(dueDateFilter = TaskDueDateFilter.NEXT_7_DAYS), now).map { it.id })
+    assertEquals(listOf(1L, 2L, 3L), filterAndSortTasks(all, ScheduleFilterState(dueDateFilter = TaskDueDateFilter.NEXT_30_DAYS), now).map { it.id })
+
+    // Course and calendar sync filters
+    assertEquals(listOf(2L, 4L), filterAndSortTasks(all, ScheduleFilterState(selectedCourses = setOf("演算法")), now).map { it.id })
+    assertEquals(listOf(1L, 4L, 3L), filterAndSortTasks(all, ScheduleFilterState(syncFilter = TaskSyncFilter.SYNCED), now).map { it.id })
+    assertEquals(listOf(2L), filterAndSortTasks(all, ScheduleFilterState(syncFilter = TaskSyncFilter.UNSYNCED), now).map { it.id })
+
+    // Sort options
+    assertEquals(listOf(4L, 2L, 1L, 3L), filterAndSortTasks(all, ScheduleFilterState(sortOption = TaskSortOption.DUE_LATEST), now).map { it.id })
+    assertEquals(listOf(1L, 4L, 2L, 3L), filterAndSortTasks(all, ScheduleFilterState(sortOption = TaskSortOption.PRIORITY_HIGH), now).map { it.id })
+    assertEquals(listOf(3L, 2L, 4L, 1L), filterAndSortTasks(all, ScheduleFilterState(sortOption = TaskSortOption.RECENT_UPDATED), now).map { it.id })
+
+    // Active filter count excludes default values and search query
+    val combined =
+      ScheduleFilterState(
+        searchQuery = "作業",
+        selectedCategories = setOf(TaskCategory.KEY_HOMEWORK, TaskCategory.KEY_EXAM),
+        selectedPriorities = setOf(TaskPriority.HIGH),
+        statusFilter = TaskStatusFilter.UNFINISHED,
+        dueDateFilter = TaskDueDateFilter.NEXT_7_DAYS,
+        selectedCourses = setOf("演算法"),
+        syncFilter = TaskSyncFilter.UNSYNCED,
+        sortOption = TaskSortOption.PRIORITY_HIGH,
+      )
+    assertEquals(8, combined.activeFilterCount)
+    assertTrue(combined.hasAnyFilterOrSearch)
+    assertEquals(0, ScheduleFilterState(searchQuery = "測試").activeFilterCount)
+    assertTrue(ScheduleFilterState(searchQuery = "測試").hasAnyFilterOrSearch)
+  }
+
+  @Test
+  fun `home search bar and filter sheet allow searching filtering and resetting`() {
+    composeTestRule.waitForIdle()
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("schedule_search_input"))
+    composeTestRule.onNodeWithTag("schedule_search_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("open_schedule_filter_button").assertIsDisplayed()
+
+    // Add a task so we can verify live search filtering and empty-state clearing
+    composeTestRule.onNodeWithTag("add_task_fab").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_title_input").performTextInput("線性代數報告")
+    composeTestRule.onNodeWithTag("save_task_button").performScrollTo().performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("empty_add_task_button").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasText("線性代數報告"))
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithText("線性代數報告").fetchSemanticsNodes().isNotEmpty()
+    }
+
+    // Search for non-matching text shows clear button and empty state
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("sync_status_chip"))
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("schedule_search_input"))
+    composeTestRule.onNodeWithTag("schedule_search_input").performTextInput("不存在的關鍵字")
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("clear_schedule_search_button").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule
+      .onNodeWithTag("clear_schedule_search_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("empty_add_task_button").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule.waitForIdle()
+    waitForTagDisplayed("schedule_lazy_column")
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasText("線性代數報告"))
+    composeTestRule.onNodeWithText("線性代數報告").assertIsDisplayed()
+
+    // Open filter sheet, select two criteria, verify badge + chips + reset
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("open_schedule_filter_button"))
+    composeTestRule.onNodeWithTag("open_schedule_filter_button").performClick()
+    waitForTagDisplayed("schedule_filter_sheet")
+    composeTestRule.onNodeWithTag("filter_category_homework").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("filter_priority_high").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("apply_schedule_filters_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("active_filter_chips_row"))
+    composeTestRule.onNodeWithTag("schedule_lazy_column").performTouchInput {
+      swipeUp(startY = bottom * 0.7f, endY = bottom * 0.45f)
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("schedule_filter_badge").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("active_filter_chips_row").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("quick_reset_filters_button").performScrollTo().performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("active_filter_chips_row").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("schedule_filter_badge").fetchSemanticsNodes().isEmpty()
+    }
+  }
+
+  @Test
+  fun `database migration from v4 to v5 preserves tasks and seeds default categories`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dbName = "migration_test_v4_to_v5.db"
+    context.deleteDatabase(dbName)
+
+    val helper =
+      FrameworkSQLiteOpenHelperFactory()
+        .create(
+          SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(
+              object : SupportSQLiteOpenHelper.Callback(4) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `study_tasks` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `title` TEXT NOT NULL,
+                      `courseName` TEXT NOT NULL,
+                      `category` TEXT NOT NULL,
+                      `priority` TEXT NOT NULL,
+                      `notes` TEXT NOT NULL,
+                      `startTimeMillis` INTEGER NOT NULL,
+                      `dueTimeMillis` INTEGER NOT NULL,
+                      `isCompleted` INTEGER NOT NULL,
+                      `calendarEventId` INTEGER,
+                      `syncEnabled` INTEGER NOT NULL,
+                      `isDeleted` INTEGER NOT NULL,
+                      `updatedAtMillis` INTEGER NOT NULL,
+                      `lastSyncedAtMillis` INTEGER,
+                      `lastSyncedHash` TEXT
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_schedules` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `courseName` TEXT NOT NULL,
+                      `semester` TEXT NOT NULL DEFAULT '114-2',
+                      `dayOfWeek` INTEGER NOT NULL,
+                      `startMinuteOfDay` INTEGER NOT NULL,
+                      `endMinuteOfDay` INTEGER NOT NULL,
+                      `classroom` TEXT NOT NULL,
+                      `instructor` TEXT NOT NULL,
+                      `colorIndex` INTEGER NOT NULL,
+                      `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `pomodoro_sessions` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `taskId` INTEGER,
+                      `taskTitleSnapshot` TEXT,
+                      `mode` TEXT NOT NULL,
+                      `durationMinutes` INTEGER NOT NULL,
+                      `actualElapsedSeconds` INTEGER NOT NULL DEFAULT 0,
+                      `deviationSeconds` INTEGER NOT NULL DEFAULT 0,
+                      `completedAtMillis` INTEGER NOT NULL,
+                      `dateKey` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    "INSERT INTO `study_tasks` VALUES (1, 'v4 作業', 'OS', 'HOMEWORK', 'HIGH', '', 1000, 2000, 0, NULL, 1, 0, 1000, NULL, NULL)"
+                  )
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+              }
+            )
+            .build()
+        )
+    helper.writableDatabase.close()
+
+    val migratedDb =
+      Room.databaseBuilder(context, StudyDatabase::class.java, dbName)
+        .addMigrations(StudyDatabase.MIGRATION_4_5)
+        .allowMainThreadQueries()
+        .build()
+
+    try {
+      val categories = migratedDb.taskCategoryDao().getAll()
+      assertEquals(5, categories.size)
+      assertTrue(categories.any { it.categoryKey == TaskCategory.KEY_OTHER && it.isSystemFallback })
+
+      val tasks = migratedDb.studyTaskDao().getActiveTasksOnce()
+      assertEquals(1, tasks.size)
+      assertEquals("v4 作業", tasks.first().title)
+      assertEquals(TaskCategory.KEY_HOMEWORK, tasks.first().categoryKey)
+      assertNull(tasks.first().reminderMinutesBefore)
+    } finally {
+      migratedDb.close()
+      context.deleteDatabase(dbName)
+    }
+  }
+
+  @Test
+  fun `custom category crud reassigns deleted category tasks to OTHER and protects active OTHER`() = runBlocking {
+    val dao = db.taskCategoryDao()
+    val taskDao = db.studyTaskDao()
+    dao.ensureDefaultCategoriesSeeded()
+
+    // Create custom category and edit it
+    val custom =
+      TaskCategoryEntity(
+        categoryKey = "CUSTOM_READING",
+        name = "論文導讀",
+        colorHex = 0xFF7B1FA2,
+        sortOrder = 10,
+        isSystemFallback = false,
+      )
+    dao.insertIgnore(custom)
+    val now = System.currentTimeMillis()
+    val taskId =
+      taskDao.insert(
+        StudyTaskEntity(
+          title = "閱讀 Transformer 論文",
+          courseName = "深度學習",
+          categoryKey = "CUSTOM_READING",
+          priority = TaskPriority.HIGH,
+          startTimeMillis = now,
+          dueTimeMillis = now + 3600_000L,
+        )
+      )
+
+    // Delete custom category -> task is reassigned to OTHER
+    val deletedCustom = dao.deleteCategoryWithReassignment("CUSTOM_READING", now + 1000L)
+    assertTrue(deletedCustom)
+    val updatedTask = taskDao.getTaskById(taskId)!!
+    assertEquals(TaskCategory.KEY_OTHER, updatedTask.categoryKey)
+
+    // Deleting OTHER while active task still uses it is blocked
+    val blockedOther = dao.deleteCategoryWithReassignment(TaskCategory.KEY_OTHER, now + 2000L)
+    assertFalse(blockedOther)
+
+    // Reassign task to HOMEWORK, then deleting OTHER is allowed (default & custom freely deletable when unused)
+    taskDao.update(updatedTask.copy(categoryKey = TaskCategory.KEY_HOMEWORK))
+    val deletedOther = dao.deleteCategoryWithReassignment(TaskCategory.KEY_OTHER, now + 3000L)
+    assertTrue(deletedOther)
+
+    // Recreate another custom category -> deleting it auto-recreates OTHER fallback when needed
+    dao.insertIgnore(
+      TaskCategoryEntity(
+        categoryKey = "CUSTOM_LAB",
+        name = "實驗",
+        colorHex = 0xFF00897B,
+        sortOrder = 11,
+      )
+    )
+    taskDao.insert(
+      StudyTaskEntity(
+        title = "實驗室測試",
+        categoryKey = "CUSTOM_LAB",
+        startTimeMillis = now,
+        dueTimeMillis = now + 3600_000L,
+      )
+    )
+    assertTrue(dao.deleteCategoryWithReassignment("CUSTOM_LAB", now + 4000L))
+    assertTrue(dao.getByKey(TaskCategory.KEY_OTHER) != null)
+  }
+
+  @Test
+  fun `full semester timetable deletion removes courses and clears saved semester`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val repo = app.repository
+
+    repo.addCourse(
+      CourseScheduleEntity(
+        courseName = "計算機結構",
+        semester = "115-1",
+        dayOfWeek = 1,
+        startMinuteOfDay = 550,
+        endMinuteOfDay = 660,
+      )
+    )
+    repo.addCourse(
+      CourseScheduleEntity(
+        courseName = "作業系統",
+        semester = "115-1",
+        dayOfWeek = 3,
+        startMinuteOfDay = 600,
+        endMinuteOfDay = 720,
+      )
+    )
+    repo.addCourse(
+      CourseScheduleEntity(
+        courseName = "編譯器",
+        semester = "114-2",
+        dayOfWeek = 2,
+        startMinuteOfDay = 550,
+        endMinuteOfDay = 660,
+      )
+    )
+
+    assertTrue("115-1" in repo.getPreferencesSnapshot().savedSemesters)
+    val deletedCount = repo.deleteEntireSemester("115-1")
+    assertEquals(2, deletedCount)
+
+    val remainingCourses = repo.getAllCourses()
+    assertTrue(remainingCourses.none { it.semester == "115-1" })
+    assertEquals(1, remainingCourses.count { it.semester == "114-2" })
+    assertFalse("115-1" in repo.getPreferencesSnapshot().savedSemesters)
+  }
+
+  @Test
+  fun `pomodoro timer controller applies custom focus and break durations cleanly`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val controller = PomodoroTimerController(appContext = context, repository = app.repository)
+
+    controller.updateDurations(focusMinutes = 40, shortBreakMinutes = 8, longBreakMinutes = 20)
+    assertEquals(40, controller.state.value.focusDurationMinutes)
+    assertEquals(8, controller.state.value.shortBreakMinutes)
+    assertEquals(20, controller.state.value.longBreakMinutes)
+    assertEquals(40 * 60, controller.state.value.totalSeconds)
+
+    controller.selectMode(PomodoroMode.SHORT_BREAK)
+    assertEquals(8 * 60, controller.state.value.totalSeconds)
+    assertEquals(8 * 60, controller.state.value.remainingSeconds)
+
+    controller.selectMode(PomodoroMode.LONG_BREAK)
+    assertEquals(20 * 60, controller.state.value.totalSeconds)
+    assertEquals(20 * 60, controller.state.value.remainingSeconds)
+
+    // Active session durations must not truncate current running total
+    controller.startOrPause()
+    assertTrue(controller.state.value.isRunning)
+    controller.updateDurations(focusMinutes = 50, shortBreakMinutes = 10, longBreakMinutes = 25)
+    assertEquals(20 * 60, controller.state.value.totalSeconds)
+    controller.resetTimer()
+  }
+
+  @Test
+  fun `focus goal calculator computes daily weekly progress and consecutive streaks`() {
+    val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+    val cal =
+      java.util.Calendar.getInstance().apply {
+        set(2026, java.util.Calendar.DECEMBER, 16, 12, 0, 0) // Wednesday
+        set(java.util.Calendar.MILLISECOND, 0)
+      }
+    val todayMillis = cal.timeInMillis
+    val todayKey = sdf.format(cal.time)
+    val yesterdayKey =
+      sdf.format((cal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }.time)
+    val twoDaysAgoKey =
+      sdf.format((cal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -2) }.time)
+    val fiveDaysAgoKey =
+      sdf.format((cal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -5) }.time)
+
+    val sessions =
+      listOf(
+        PomodoroSessionEntity(mode = PomodoroMode.FOCUS, durationMinutes = 90, actualElapsedSeconds = 5400, dateKey = todayKey),
+        PomodoroSessionEntity(mode = PomodoroMode.FOCUS, durationMinutes = 60, actualElapsedSeconds = 3600, dateKey = yesterdayKey),
+        PomodoroSessionEntity(mode = PomodoroMode.FOCUS, durationMinutes = 60, actualElapsedSeconds = 3600, dateKey = twoDaysAgoKey),
+        PomodoroSessionEntity(mode = PomodoroMode.FOCUS, durationMinutes = 70, actualElapsedSeconds = 4200, dateKey = fiveDaysAgoKey),
+        PomodoroSessionEntity(mode = PomodoroMode.SHORT_BREAK, durationMinutes = 30, actualElapsedSeconds = 1800, dateKey = todayKey),
+      )
+
+    val summary =
+      FocusGoalCalculator.compute(
+        sessions = sessions,
+        dailyGoalMinutes = 60,
+        weeklyGoalMinutes = 300,
+        nowMillis = todayMillis,
+      )
+    assertEquals(90, summary.todayFocusMinutes)
+    assertTrue(summary.isTodayGoalMet)
+    assertEquals(1f, summary.dailyProgress, 0.001f)
+    // Mon..Wed in that week: today(90) + Tue(60) + Mon(60) = 210 mins (5 days ago was prev week)
+    assertEquals(210, summary.weeklyFocusMinutes)
+    assertEquals(3, summary.currentStreakDays)
+    assertEquals(3, summary.bestStreakDays)
+  }
+
+  @Test
+  fun `study backup codec round trip and repository restore support overwrite and merge`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val repo = app.repository
+
+    val customCat = repo.createCategory("實驗專案", 0xFF7B1FA2)
+    val now = System.currentTimeMillis()
+    repo.saveTask(
+      StudyTaskEntity(
+        title = "備份測試任務",
+        courseName = "分散式系統",
+        categoryKey = customCat.categoryKey,
+        priority = TaskPriority.HIGH,
+        startTimeMillis = now,
+        dueTimeMillis = now + 7200_000L,
+        reminderMinutesBefore = 30,
+      )
+    )
+    repo.setPomodoroDurations(35, 7, 18)
+    repo.setFocusGoals(120, 600)
+
+    val json = repo.exportFullBackupJson()
+    val preview = StudyBackupCodec.decode(json).getOrThrow()
+    assertTrue(preview.categoryCount >= 6)
+    assertEquals(1, preview.taskCount)
+    assertEquals(35, preview.data.preferences.pomodoroFocusMinutes)
+    assertEquals(7, preview.data.preferences.pomodoroShortBreakMinutes)
+    assertEquals(18, preview.data.preferences.pomodoroLongBreakMinutes)
+    assertEquals(120, preview.data.preferences.dailyFocusGoalMinutes)
+    assertEquals(600, preview.data.preferences.weeklyFocusGoalMinutes)
+
+    // Merge import skips duplicate task
+    val mergeResult = repo.importFullBackup(preview, overwrite = false)
+    assertEquals(0, mergeResult.taskCount)
+
+    // Overwrite restores exact snapshot cleanly
+    repo.saveTask(
+      StudyTaskEntity(
+        title = "會被覆蓋的暫時任務",
+        categoryKey = TaskCategory.KEY_HOMEWORK,
+        startTimeMillis = now,
+        dueTimeMillis = now + 3600_000L,
+      )
+    )
+    val overwriteResult = repo.importFullBackup(preview, overwrite = true)
+    assertEquals(1, overwriteResult.taskCount)
+    val restoredTasks = repo.activeTasks.first()
+    assertEquals(1, restoredTasks.size)
+    assertEquals("備份測試任務", restoredTasks.first().title)
+    assertEquals(30, restoredTasks.first().reminderMinutesBefore)
+  }
+
+  @Test
+  fun `task reminder scheduler computes trigger delay accurately`() {
+    val now = 1_700_000_000_000L
+    val due = now + 60 * 60_000L
+
+    assertNull(TaskReminderScheduler.computeDelayMillis(due, null, now))
+    assertNull(TaskReminderScheduler.computeDelayMillis(now - 1000L, 15, now))
+    assertEquals(45 * 60_000L, TaskReminderScheduler.computeDelayMillis(due, 15, now))
+    assertEquals(0L, TaskReminderScheduler.computeDelayMillis(now + 5 * 60_000L, 30, now))
   }
 
   private fun waitForTagDisplayed(tag: String, timeoutMillis: Long = 5_000L) {

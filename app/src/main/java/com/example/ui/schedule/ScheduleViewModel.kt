@@ -8,10 +8,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.StudyPlannerApplication
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.DeviceCalendarInfo
 import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.SyncPreferencesState
-import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 import com.example.domain.NotesChecklistCodec
 import com.example.domain.ScheduleBatchParseResult
@@ -53,9 +53,14 @@ data class ScheduleUiState(
   val viewMode: ScheduleViewMode = ScheduleViewMode.LIST,
   val tasks: List<StudyTaskEntity> = emptyList(),
   val allActiveTasks: List<StudyTaskEntity> = emptyList(),
-  val selectedCategory: TaskCategory? = null,
+  val categories: List<TaskCategoryEntity> = TaskCategoryEntity.defaults(),
+  val categoriesByKey: Map<String, TaskCategoryEntity> =
+    TaskCategoryEntity.defaults().associateBy { it.categoryKey },
+  val filterState: ScheduleFilterState = ScheduleFilterState(),
+  val selectedCategoryKey: String? = null,
   val showCompleted: Boolean = true,
   val courseSuggestions: List<String> = emptyList(),
+  val availableCourseFilters: List<String> = emptyList(),
   val syncPreferences: SyncPreferencesState = SyncPreferencesState(),
   val hasCalendarPermissions: Boolean = false,
   val hasReadCalendarPermission: Boolean = false,
@@ -86,8 +91,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   private val repository = (application as StudyPlannerApplication).repository
 
   private val viewMode = MutableStateFlow(ScheduleViewMode.LIST)
-  private val selectedCategory = MutableStateFlow<TaskCategory?>(null)
-  private val showCompleted = MutableStateFlow(true)
+  private val filterState = MutableStateFlow(ScheduleFilterState())
   private val isSyncing = MutableStateFlow(false)
   private val permissionRefreshTrigger = MutableStateFlow(0)
 
@@ -136,10 +140,10 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   val uiState: StateFlow<ScheduleUiState> =
     combine(
         repository.activeTasks,
+        repository.allCategories,
         repository.allCourses,
         repository.syncPreferences,
-        selectedCategory,
-        showCompleted,
+        filterState,
         isSyncing,
         permissionRefreshTrigger,
         calendarDisplayStateFlow,
@@ -147,32 +151,36 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         @Suppress("UNCHECKED_CAST")
         val allTasks = values[0] as List<StudyTaskEntity>
         @Suppress("UNCHECKED_CAST")
-        val courses = values[1] as List<com.example.data.local.CourseScheduleEntity>
-        val prefs = values[2] as SyncPreferencesState
-        val catFilter = values[3] as TaskCategory?
-        val showDone = values[4] as Boolean
+        val rawCategories = values[1] as List<TaskCategoryEntity>
+        @Suppress("UNCHECKED_CAST")
+        val courses = values[2] as List<com.example.data.local.CourseScheduleEntity>
+        val prefs = values[3] as SyncPreferencesState
+        val filters = values[4] as ScheduleFilterState
         val syncing = values[5] as Boolean
         val calState = values[7] as CalendarDisplayState
 
+        val categories = rawCategories.ifEmpty { TaskCategoryEntity.defaults() }
+        val categoriesByKey = categories.associateBy { it.categoryKey }
         val now = System.currentTimeMillis()
         val unfinished = allTasks.count { !it.isCompleted }
         val completed = allTasks.count { it.isCompleted }
         val overdue = allTasks.count { !it.isCompleted && it.dueTimeMillis < now }
-
-        val filtered =
-          allTasks.filter { task ->
-            val catMatch = catFilter == null || task.category == catFilter
-            val doneMatch = showDone || !task.isCompleted
-            catMatch && doneMatch
-          }
+        val filtered = filterAndSortTasks(allTasks, filters, now, categoriesByKey)
+        val taskCourses =
+          allTasks.map { it.courseName.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
 
         ScheduleUiState(
           viewMode = calState.viewMode,
           tasks = filtered,
           allActiveTasks = allTasks,
-          selectedCategory = catFilter,
-          showCompleted = showDone,
+          categories = categories,
+          categoriesByKey = categoriesByKey,
+          filterState = filters,
+          selectedCategoryKey = filters.singleCategoryKeyOrNull,
+          showCompleted = filters.statusFilter != TaskStatusFilter.UNFINISHED &&
+            filters.statusFilter != TaskStatusFilter.OVERDUE,
           courseSuggestions = courses.map { it.courseName }.distinct(),
+          availableCourseFilters = taskCourses,
           syncPreferences = prefs,
           hasCalendarPermissions = repository.hasCalendarPermissions(),
           hasReadCalendarPermission = repository.hasReadCalendarPermission(),
@@ -198,6 +206,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
       )
 
   init {
+    viewModelScope.launch { repository.ensureCategoriesSeeded() }
     refreshCalendarViewData()
   }
 
@@ -275,12 +284,72 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     ganttWindowStartMillis.value = startOfDayMillis(cal.timeInMillis)
   }
 
-  fun setCategoryFilter(category: TaskCategory?) {
-    selectedCategory.value = category
+  fun setSearchQuery(query: String) {
+    filterState.update { it.copy(searchQuery = query) }
+  }
+
+  fun setCategoryFilter(categoryKey: String?) {
+    filterState.update {
+      it.copy(selectedCategories = if (categoryKey == null) emptySet() else setOf(categoryKey))
+    }
+  }
+
+  fun toggleCategoryFilter(categoryKey: String) {
+    filterState.update { current ->
+      val next =
+        if (categoryKey in current.selectedCategories) current.selectedCategories - categoryKey
+        else current.selectedCategories + categoryKey
+      current.copy(selectedCategories = next)
+    }
+  }
+
+  fun togglePriorityFilter(priority: TaskPriority) {
+    filterState.update { current ->
+      val next =
+        if (priority in current.selectedPriorities) current.selectedPriorities - priority
+        else current.selectedPriorities + priority
+      current.copy(selectedPriorities = next)
+    }
+  }
+
+  fun setStatusFilter(status: TaskStatusFilter) {
+    filterState.update { it.copy(statusFilter = status) }
+  }
+
+  fun setDueDateFilter(dueDate: TaskDueDateFilter) {
+    filterState.update { it.copy(dueDateFilter = dueDate) }
+  }
+
+  fun toggleCourseFilter(course: String) {
+    filterState.update { current ->
+      val next =
+        if (course in current.selectedCourses) current.selectedCourses - course
+        else current.selectedCourses + course
+      current.copy(selectedCourses = next)
+    }
+  }
+
+  fun setSyncFilter(syncFilter: TaskSyncFilter) {
+    filterState.update { it.copy(syncFilter = syncFilter) }
+  }
+
+  fun setSortOption(sortOption: TaskSortOption) {
+    filterState.update { it.copy(sortOption = sortOption) }
+  }
+
+  fun resetFilters(keepSearch: Boolean = true) {
+    filterState.update { current ->
+      ScheduleFilterState(searchQuery = if (keepSearch) current.searchQuery else "")
+    }
   }
 
   fun toggleShowCompleted() {
-    showCompleted.value = !showCompleted.value
+    filterState.update { current ->
+      val nextStatus =
+        if (current.statusFilter == TaskStatusFilter.UNFINISHED) TaskStatusFilter.ALL
+        else TaskStatusFilter.UNFINISHED
+      current.copy(statusFilter = nextStatus)
+    }
   }
 
   fun refreshPermissions() {
@@ -346,12 +415,13 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     existingTask: StudyTaskEntity?,
     title: String,
     courseName: String,
-    category: TaskCategory,
+    categoryKey: String,
     priority: TaskPriority,
     notes: String,
     startTimeMillis: Long,
     dueTimeMillis: Long,
     syncEnabled: Boolean,
+    reminderMinutesBefore: Int?,
   ) {
     val trimmedTitle = title.trim()
     if (trimmedTitle.isEmpty()) return
@@ -369,12 +439,13 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           .copy(
             title = trimmedTitle,
             courseName = courseName.trim(),
-            category = category,
+            categoryKey = categoryKey,
             priority = priority,
             notes = notes.trim(),
             startTimeMillis = safeStart,
             dueTimeMillis = safeEnd,
             syncEnabled = syncEnabled,
+            reminderMinutesBefore = reminderMinutesBefore,
           )
       repository.saveTask(entity)
       refreshCalendarViewData()
@@ -388,6 +459,38 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         } else {
           "已更新排程「$trimmedTitle」"
         }
+    }
+  }
+
+  fun createCategory(name: String, colorHex: Long) {
+    val clean = name.trim()
+    if (clean.isEmpty()) return
+    viewModelScope.launch {
+      repository.createCategory(clean, colorHex)
+      _snackbarMessage.value = "已新增類型「$clean」"
+    }
+  }
+
+  fun updateCategory(categoryKey: String, name: String, colorHex: Long) {
+    val clean = name.trim()
+    if (clean.isEmpty()) return
+    viewModelScope.launch {
+      repository.updateCategory(categoryKey, clean, colorHex)
+      _snackbarMessage.value = "已更新類型「$clean」"
+    }
+  }
+
+  fun deleteCategory(categoryKey: String) {
+    viewModelScope.launch {
+      val deleted = repository.deleteCategory(categoryKey)
+      if (deleted) {
+        filterState.update { current ->
+          current.copy(selectedCategories = current.selectedCategories - categoryKey)
+        }
+        _snackbarMessage.value = "已刪除類型，相關排程已歸類回「其他」"
+      } else {
+        _snackbarMessage.value = "仍有排程使用「其他」，無法刪除該類型"
+      }
     }
   }
 
@@ -431,59 +534,64 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun updateImportInput(text: String) {
+    val liveCategories = uiState.value.categories
     _importState.update { current ->
       current.copy(
         rawInput = text,
         fileMessage = null,
         preview =
           if (text.isBlank()) null
-          else ScheduleBatchParser.parse(text, current.selectedFormat, current.syncEnabled),
+          else ScheduleBatchParser.parse(text, current.selectedFormat, current.syncEnabled, liveCategories),
       )
     }
   }
 
   fun selectImportFormat(format: ScheduleImportFormat) {
+    val liveCategories = uiState.value.categories
     _importState.update { current ->
       current.copy(
         selectedFormat = format,
         preview =
           if (current.rawInput.isBlank()) null
-          else ScheduleBatchParser.parse(current.rawInput, format, current.syncEnabled),
+          else ScheduleBatchParser.parse(current.rawInput, format, current.syncEnabled, liveCategories),
       )
     }
   }
 
   fun setImportSyncEnabled(enabled: Boolean) {
+    val liveCategories = uiState.value.categories
     _importState.update { current ->
       current.copy(
         syncEnabled = enabled,
         preview =
           if (current.rawInput.isBlank()) null
-          else ScheduleBatchParser.parse(current.rawInput, current.selectedFormat, enabled),
+          else ScheduleBatchParser.parse(current.rawInput, current.selectedFormat, enabled, liveCategories),
       )
     }
   }
 
   fun loadSampleCsvImport() {
     val sample = ScheduleBatchParser.sampleCsv()
+    val liveCategories = uiState.value.categories
     _importState.update { current ->
       current.copy(
         rawInput = sample,
         selectedFormat = ScheduleImportFormat.CSV,
         fileMessage = "已填入 CSV 排程範例",
-        preview = ScheduleBatchParser.parse(sample, ScheduleImportFormat.CSV, current.syncEnabled),
+        preview = ScheduleBatchParser.parse(sample, ScheduleImportFormat.CSV, current.syncEnabled, liveCategories),
       )
     }
   }
 
   fun loadSampleJsonImport() {
     val sample = ScheduleBatchParser.sampleJson()
+    val liveCategories = uiState.value.categories
     _importState.update { current ->
       current.copy(
         rawInput = sample,
         selectedFormat = ScheduleImportFormat.JSON,
         fileMessage = "已填入 JSON 排程範例",
-        preview = ScheduleBatchParser.parse(sample, ScheduleImportFormat.JSON, current.syncEnabled),
+        preview = ScheduleBatchParser.parse(sample, ScheduleImportFormat.JSON, current.syncEnabled, liveCategories),
       )
     }
   }
@@ -510,12 +618,13 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
             val guessedFormat =
               if (trimmed.startsWith("{") || trimmed.startsWith("[")) ScheduleImportFormat.JSON
               else ScheduleImportFormat.CSV
+            val liveCategories = uiState.value.categories
             _importState.update { current ->
               current.copy(
                 rawInput = content,
                 selectedFormat = guessedFormat,
                 fileMessage = "已載入檔案（偵測為 ${guessedFormat.label}）",
-                preview = ScheduleBatchParser.parse(content, guessedFormat, current.syncEnabled),
+                preview = ScheduleBatchParser.parse(content, guessedFormat, current.syncEnabled, liveCategories),
               )
             }
           }

@@ -1,7 +1,9 @@
 package com.example.data.local
 
 import androidx.compose.runtime.Immutable
+import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
 import com.example.data.model.PomodoroMode
@@ -9,12 +11,71 @@ import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 
 @Immutable
+@Entity(
+  tableName = "task_categories",
+  indices = [Index(value = ["categoryKey"], unique = true)],
+)
+data class TaskCategoryEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val categoryKey: String,
+  val name: String,
+  val colorHex: Long,
+  val sortOrder: Int = 0,
+  val isSystemFallback: Boolean = false,
+  val createdAtMillis: Long = System.currentTimeMillis(),
+) {
+  fun tagPrefix(): String =
+    if (categoryKey == TaskCategory.KEY_OTHER && name == TaskCategory.OTHER.label) {
+      TaskCategory.OTHER.tagPrefix
+    } else {
+      "[${name.trim().ifEmpty { TaskCategory.OTHER.label }}]"
+    }
+
+  companion object {
+    fun defaults(): List<TaskCategoryEntity> =
+      TaskCategory.entries.map { cat ->
+        TaskCategoryEntity(
+          categoryKey = cat.name,
+          name = cat.label,
+          colorHex = cat.defaultColorHex,
+          sortOrder = cat.defaultSortOrder,
+          isSystemFallback = cat == TaskCategory.OTHER,
+        )
+      }
+
+    fun fallbackOther(): TaskCategoryEntity =
+      TaskCategoryEntity(
+        categoryKey = TaskCategory.KEY_OTHER,
+        name = TaskCategory.OTHER.label,
+        colorHex = TaskCategory.OTHER.defaultColorHex,
+        sortOrder = 999,
+        isSystemFallback = true,
+      )
+
+    fun resolveName(categoryKey: String, categoriesByKey: Map<String, TaskCategoryEntity>): String {
+      return categoriesByKey[categoryKey]?.name
+        ?: runCatching { TaskCategory.valueOf(categoryKey).label }.getOrDefault(TaskCategory.OTHER.label)
+    }
+
+    fun resolveTagPrefix(
+      categoryKey: String,
+      categoriesByKey: Map<String, TaskCategoryEntity>,
+    ): String {
+      val found = categoriesByKey[categoryKey]
+      if (found != null) return found.tagPrefix()
+      return runCatching { TaskCategory.valueOf(categoryKey).tagPrefix }
+        .getOrDefault(TaskCategory.OTHER.tagPrefix)
+    }
+  }
+}
+
+@Immutable
 @Entity(tableName = "study_tasks")
 data class StudyTaskEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
   val title: String,
   val courseName: String = "",
-  val category: TaskCategory = TaskCategory.HOMEWORK,
+  @ColumnInfo(name = "category") val categoryKey: String = TaskCategory.KEY_HOMEWORK,
   val priority: TaskPriority = TaskPriority.MEDIUM,
   val notes: String = "",
   val startTimeMillis: Long,
@@ -26,12 +87,16 @@ data class StudyTaskEntity(
   val updatedAtMillis: Long = System.currentTimeMillis(),
   val lastSyncedAtMillis: Long? = null,
   val lastSyncedHash: String? = null,
+  val reminderMinutesBefore: Int? = null,
 ) {
-  fun calendarTitle(): String = "${category.tagPrefix} $title".trim()
+  fun calendarTitle(categoriesByKey: Map<String, TaskCategoryEntity> = emptyMap()): String {
+    val prefix = TaskCategoryEntity.resolveTagPrefix(categoryKey, categoriesByKey)
+    return "$prefix $title".trim()
+  }
 
-  fun calendarContentHash(): String {
+  fun calendarContentHash(categoriesByKey: Map<String, TaskCategoryEntity> = emptyMap()): String {
     return listOf(
-        calendarTitle().trim(),
+        calendarTitle(categoriesByKey).trim(),
         notes.trim(),
         courseName.trim(),
         startTimeMillis.toString(),
@@ -78,13 +143,6 @@ data class PomodoroSessionEntity(
 }
 
 class StudyTypeConverters {
-  @TypeConverter
-  fun fromCategory(value: TaskCategory): String = value.name
-
-  @TypeConverter
-  fun toCategory(value: String): TaskCategory =
-    runCatching { TaskCategory.valueOf(value) }.getOrDefault(TaskCategory.OTHER)
-
   @TypeConverter
   fun fromPriority(value: TaskPriority): String = value.name
 

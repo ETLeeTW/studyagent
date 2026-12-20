@@ -1,6 +1,8 @@
 package com.example.ui.sync
 
 import android.app.Application
+import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,12 +14,19 @@ import com.example.data.model.DeviceCalendarInfo
 import com.example.data.model.ScreenOrientationMode
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.SyncResult
+import com.example.domain.StudyBackupCodec
+import com.example.domain.StudyBackupPreview
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class SyncUiState(
@@ -27,6 +36,9 @@ data class SyncUiState(
   val isLoadingCalendars: Boolean = false,
   val isSyncing: Boolean = false,
   val lastSyncResult: SyncResult? = null,
+  val backupPreview: StudyBackupPreview? = null,
+  val backupStatusMessage: String? = null,
+  val isBackupBusy: Boolean = false,
 )
 
 class SyncViewModel(application: Application) : AndroidViewModel(application) {
@@ -37,6 +49,9 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
   private val isLoadingCalendars = MutableStateFlow(false)
   private val isSyncing = MutableStateFlow(false)
   private val lastSyncResult = MutableStateFlow<SyncResult?>(null)
+  private val backupPreview = MutableStateFlow<StudyBackupPreview?>(null)
+  private val backupStatusMessage = MutableStateFlow<String?>(null)
+  private val isBackupBusy = MutableStateFlow(false)
 
   val uiState: StateFlow<SyncUiState> =
     combine(
@@ -46,6 +61,9 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
         isLoadingCalendars,
         isSyncing,
         lastSyncResult,
+        backupPreview,
+        backupStatusMessage,
+        isBackupBusy,
       ) { values ->
         val perms = values[0] as Boolean
         @Suppress("UNCHECKED_CAST")
@@ -54,6 +72,9 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
         val loading = values[3] as Boolean
         val syncing = values[4] as Boolean
         val result = values[5] as SyncResult?
+        val preview = values[6] as StudyBackupPreview?
+        val backupMsg = values[7] as String?
+        val busy = values[8] as Boolean
 
         SyncUiState(
           hasPermissions = perms,
@@ -62,6 +83,9 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
           isLoadingCalendars = loading,
           isSyncing = syncing,
           lastSyncResult = result,
+          backupPreview = preview,
+          backupStatusMessage = backupMsg,
+          isBackupBusy = busy,
         )
       }
       .stateIn(
@@ -130,6 +154,101 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setPomodoroFocusMinutes(minutes: Int) {
     viewModelScope.launch { repository.setPomodoroFocusMinutes(minutes) }
+  }
+
+  fun setPomodoroDurations(focusMinutes: Int, shortBreakMinutes: Int, longBreakMinutes: Int) {
+    viewModelScope.launch {
+      repository.setPomodoroDurations(focusMinutes, shortBreakMinutes, longBreakMinutes)
+      backupStatusMessage.value = "已更新番茄鐘時長設定"
+    }
+  }
+
+  fun setFocusGoals(dailyMinutes: Int, weeklyMinutes: Int) {
+    viewModelScope.launch {
+      repository.setFocusGoals(dailyMinutes, weeklyMinutes)
+      backupStatusMessage.value = "已更新每日與每週專注目標"
+    }
+  }
+
+  fun setDefaultReminderMinutesBefore(minutesBefore: Int?) {
+    viewModelScope.launch { repository.setDefaultReminderMinutesBefore(minutesBefore) }
+  }
+
+  fun exportBackupToUri(context: Context, uri: Uri) {
+    if (isBackupBusy.value) return
+    viewModelScope.launch {
+      isBackupBusy.value = true
+      val result =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val json = repository.exportFullBackupJson()
+            val stream =
+              context.contentResolver.openOutputStream(uri)
+                ?: error("無法寫入選擇的檔案位置")
+            stream.use { output ->
+              output.write(json.toByteArray(StandardCharsets.UTF_8))
+              output.flush()
+            }
+          }
+        }
+      isBackupBusy.value = false
+      result
+        .onSuccess { backupStatusMessage.value = "已匯出完整 JSON 備份" }
+        .onFailure { err ->
+          backupStatusMessage.value = "匯出備份失敗：${err.localizedMessage ?: "未知錯誤"}"
+        }
+    }
+  }
+
+  fun inspectBackupFromUri(context: Context, uri: Uri) {
+    if (isBackupBusy.value) return
+    viewModelScope.launch {
+      isBackupBusy.value = true
+      val decoded =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val raw =
+              context.contentResolver.openInputStream(uri)?.use { stream ->
+                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).readText()
+              } ?: ""
+            StudyBackupCodec.decode(raw).getOrThrow()
+          }
+        }
+      isBackupBusy.value = false
+      decoded
+        .onSuccess { preview -> backupPreview.value = preview }
+        .onFailure { err ->
+          backupStatusMessage.value = "無法讀取備份檔：${err.localizedMessage ?: "格式無效"}"
+        }
+    }
+  }
+
+  fun confirmBackupRestore(overwrite: Boolean) {
+    val preview = backupPreview.value ?: return
+    if (isBackupBusy.value) return
+    viewModelScope.launch {
+      isBackupBusy.value = true
+      val result = runCatching { repository.importFullBackup(preview, overwrite) }
+      isBackupBusy.value = false
+      backupPreview.value = null
+      result
+        .onSuccess { summary ->
+          val modeLabel = if (summary.overwrite) "覆蓋還原完成" else "合併匯入完成"
+          backupStatusMessage.value =
+            "$modeLabel：類型 ${summary.categoryCount}、排程 ${summary.taskCount}、課程 ${summary.courseCount}、專注 ${summary.sessionCount}"
+        }
+        .onFailure { err ->
+          backupStatusMessage.value = "還原失敗：${err.localizedMessage ?: "未知錯誤"}"
+        }
+    }
+  }
+
+  fun dismissBackupPreview() {
+    backupPreview.value = null
+  }
+
+  fun clearBackupStatusMessage() {
+    backupStatusMessage.value = null
   }
 
   fun syncNow() {

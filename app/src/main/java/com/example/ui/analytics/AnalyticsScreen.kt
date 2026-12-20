@@ -7,17 +7,31 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -27,9 +41,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
@@ -47,24 +63,18 @@ fun AnalyticsScreen(
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   var editingSession by remember { mutableStateOf<FocusSessionDeviationItem?>(null) }
+  var showGoalDialog by remember { mutableStateOf(false) }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
     topBar = {
       TopAppBar(
         title = {
-          Column {
-            Text(
-              text = "學習統計分析",
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-            )
-            Text(
-              text = "專注趨勢・任務分佈・每週課表負荷",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
+          Text(
+            text = "統計",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+          )
         },
         colors =
           TopAppBarDefaults.topAppBarColors(
@@ -82,7 +92,10 @@ fun AnalyticsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
         item(key = "analytics_hero") {
-          ExpressiveHeroAnalyticsCard(uiState = uiState)
+          ExpressiveHeroAnalyticsCard(
+            uiState = uiState,
+            onEditGoals = { showGoalDialog = true },
+          )
         }
 
         item(key = "analytics_range_selector") {
@@ -197,6 +210,7 @@ fun AnalyticsScreen(
         "[${targetSession.mode.label}] 實際 ${StudyFormatters.formatDurationSeconds(targetSession.actualSeconds)} · ${StudyFormatters.formatTimeOnly(targetSession.completedAtMillis)}",
       currentTaskId = targetSession.taskId,
       tasks = uiState.availableTasks,
+      categoriesByKey = uiState.categoriesByKey,
       onSelectTask = { selectedTask ->
         viewModel.reassignSessionTask(targetSession.id, selectedTask)
         editingSession = null
@@ -204,10 +218,25 @@ fun AnalyticsScreen(
       onDismiss = { editingSession = null },
     )
   }
+
+  if (showGoalDialog) {
+    FocusGoalEditDialog(
+      currentDailyMinutes = uiState.focusGoalSummary.dailyGoalMinutes,
+      currentWeeklyMinutes = uiState.focusGoalSummary.weeklyGoalMinutes,
+      onConfirm = { daily, weekly ->
+        viewModel.updateFocusGoals(daily, weekly)
+        showGoalDialog = false
+      },
+      onDismiss = { showGoalDialog = false },
+    )
+  }
 }
 
 @Composable
-private fun ExpressiveHeroAnalyticsCard(uiState: AnalyticsUiState) {
+private fun ExpressiveHeroAnalyticsCard(
+  uiState: AnalyticsUiState,
+  onEditGoals: () -> Unit,
+) {
   val gradient =
     Brush.linearGradient(
       colors =
@@ -216,6 +245,7 @@ private fun ExpressiveHeroAnalyticsCard(uiState: AnalyticsUiState) {
           MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
         )
     )
+  val goal = uiState.focusGoalSummary
 
   Card(
     modifier = Modifier.fillMaxWidth().testTag("analytics_hero_card"),
@@ -231,7 +261,7 @@ private fun ExpressiveHeroAnalyticsCard(uiState: AnalyticsUiState) {
         ) {
           Column {
             Text(
-              text = "任務總達成率",
+              text = "達成率",
               style = MaterialTheme.typography.labelLarge,
               color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
@@ -244,7 +274,7 @@ private fun ExpressiveHeroAnalyticsCard(uiState: AnalyticsUiState) {
           }
           Column(horizontalAlignment = Alignment.End) {
             Text(
-              text = "累計實際專注",
+              text = "累計專注",
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
@@ -257,7 +287,7 @@ private fun ExpressiveHeroAnalyticsCard(uiState: AnalyticsUiState) {
             )
             if (uiState.allTimeFocusSessions > 0) {
               Text(
-                text = "累計專注偏差 ${StudyFormatters.formatDeviationSeconds(uiState.allTimeDeviationSeconds)}",
+                text = "偏差 ${StudyFormatters.formatDeviationSeconds(uiState.allTimeDeviationSeconds)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.testTag("analytics_all_time_deviation_text"),
@@ -277,7 +307,7 @@ private fun ExpressiveHeroAnalyticsCard(uiState: AnalyticsUiState) {
           horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           HeroStatBadge(
-            title = "已完成任務",
+            title = "已完成",
             value = "${uiState.completedTasks}/${uiState.totalTasks}",
             modifier = Modifier.weight(1f),
           )
@@ -292,9 +322,156 @@ private fun ExpressiveHeroAnalyticsCard(uiState: AnalyticsUiState) {
             modifier = Modifier.weight(1f),
           )
         }
+
+        Surface(
+          shape = MaterialTheme.shapes.medium,
+          color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+          modifier = Modifier.fillMaxWidth().testTag("analytics_focus_goal_card"),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.LocalFireDepartment,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.secondary,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = "連續達標 ${goal.currentStreakDays} 天",
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.testTag("analytics_streak_text"),
+                )
+                Text(
+                  text = "（最佳 ${goal.bestStreakDays} 天）",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              TextButton(
+                onClick = onEditGoals,
+                modifier = Modifier.testTag("edit_focus_goals_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Edit,
+                  contentDescription = null,
+                  modifier = Modifier.size(15.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("目標設定")
+              }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text("今日專注目標", style = MaterialTheme.typography.labelSmall)
+                Text(
+                  text = "${goal.todayFocusMinutes} / ${goal.dailyGoalMinutes} 分",
+                  style = MonoBadgeTextStyle,
+                  color = MaterialTheme.colorScheme.primary,
+                )
+              }
+              LinearProgressIndicator(
+                progress = { goal.dailyProgress },
+                modifier =
+                  Modifier.fillMaxWidth().height(7.dp).clip(MaterialTheme.shapes.small),
+              )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text("本週專注目標", style = MaterialTheme.typography.labelSmall)
+                Text(
+                  text = "${goal.weeklyFocusMinutes} / ${goal.weeklyGoalMinutes} 分",
+                  style = MonoBadgeTextStyle,
+                  color = MaterialTheme.colorScheme.tertiary,
+                )
+              }
+              LinearProgressIndicator(
+                progress = { goal.weeklyProgress },
+                color = MaterialTheme.colorScheme.tertiary,
+                modifier =
+                  Modifier.fillMaxWidth().height(7.dp).clip(MaterialTheme.shapes.small),
+              )
+            }
+          }
+        }
       }
     }
   }
+}
+
+@Composable
+private fun FocusGoalEditDialog(
+  currentDailyMinutes: Int,
+  currentWeeklyMinutes: Int,
+  onConfirm: (dailyMinutes: Int, weeklyMinutes: Int) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var dailyInput by remember(currentDailyMinutes) { mutableStateOf(currentDailyMinutes.toString()) }
+  var weeklyInput by remember(currentWeeklyMinutes) { mutableStateOf(currentWeeklyMinutes.toString()) }
+  val parsedDaily = dailyInput.trim().toIntOrNull()
+  val parsedWeekly = weeklyInput.trim().toIntOrNull()
+  val valid =
+    parsedDaily != null && parsedDaily in 10..720 && parsedWeekly != null && parsedWeekly in 30..5040
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("設定專注目標") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+          value = dailyInput,
+          onValueChange = { dailyInput = it.filter(Char::isDigit).take(3) },
+          label = { Text("每日目標（分鐘，10–720）") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.fillMaxWidth().testTag("goal_daily_minutes_input"),
+        )
+        OutlinedTextField(
+          value = weeklyInput,
+          onValueChange = { weeklyInput = it.filter(Char::isDigit).take(4) },
+          label = { Text("每週目標（分鐘，30–5040）") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.fillMaxWidth().testTag("goal_weekly_minutes_input"),
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          if (parsedDaily != null && parsedWeekly != null) {
+            onConfirm(parsedDaily, parsedWeekly)
+          }
+        },
+        enabled = valid,
+        modifier = Modifier.testTag("save_focus_goals_button"),
+      ) {
+        Text("儲存")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("取消") }
+    },
+  )
 }
 
 @Composable

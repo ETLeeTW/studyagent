@@ -6,7 +6,98 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import com.example.data.model.TaskCategory
 import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface TaskCategoryDao {
+  @Query("SELECT * FROM task_categories ORDER BY sortOrder ASC, id ASC")
+  fun observeAll(): Flow<List<TaskCategoryEntity>>
+
+  @Query("SELECT * FROM task_categories ORDER BY sortOrder ASC, id ASC")
+  suspend fun getAll(): List<TaskCategoryEntity>
+
+  @Query("SELECT * FROM task_categories WHERE categoryKey = :key LIMIT 1")
+  suspend fun getByKey(key: String): TaskCategoryEntity?
+
+  @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM task_categories")
+  suspend fun getMaxSortOrder(): Int
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertIgnore(category: TaskCategoryEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertAllIgnore(categories: List<TaskCategoryEntity>)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAll(categories: List<TaskCategoryEntity>)
+
+  @Update
+  suspend fun update(category: TaskCategoryEntity)
+
+  @Query("DELETE FROM task_categories WHERE categoryKey = :key")
+  suspend fun deleteByKey(key: String)
+
+  @Query("DELETE FROM task_categories")
+  suspend fun deleteAll()
+
+  @Query("SELECT COUNT(*) FROM study_tasks WHERE isDeleted = 0 AND category = :categoryKey")
+  suspend fun countActiveTasksForCategory(categoryKey: String): Int
+
+  @Query("SELECT COUNT(*) FROM study_tasks WHERE category = :categoryKey")
+  suspend fun countAllTasksForCategory(categoryKey: String): Int
+
+  @Query(
+    "UPDATE study_tasks SET category = :targetKey, updatedAtMillis = :updatedAtMillis WHERE category = :sourceKey"
+  )
+  suspend fun reassignTasksCategory(sourceKey: String, targetKey: String, updatedAtMillis: Long)
+
+  @Transaction
+  suspend fun ensureDefaultCategoriesSeeded() {
+    if (getAll().isEmpty()) {
+      insertAllIgnore(TaskCategoryEntity.defaults())
+    }
+  }
+
+  @Transaction
+  suspend fun deleteCategoryWithReassignment(categoryKey: String, nowMillis: Long): Boolean {
+    if (categoryKey == TaskCategory.KEY_OTHER) {
+      val activeCount = countActiveTasksForCategory(TaskCategory.KEY_OTHER)
+      if (activeCount > 0) {
+        return false
+      }
+      reassignTasksCategory(
+        sourceKey = TaskCategory.KEY_OTHER,
+        targetKey = TaskCategory.KEY_OTHER,
+        updatedAtMillis = nowMillis,
+      )
+      deleteByKey(TaskCategory.KEY_OTHER)
+      return true
+    }
+
+    val totalCount = countAllTasksForCategory(categoryKey)
+    if (totalCount > 0) {
+      if (getByKey(TaskCategory.KEY_OTHER) == null) {
+        insertIgnore(TaskCategoryEntity.fallbackOther())
+      }
+      reassignTasksCategory(
+        sourceKey = categoryKey,
+        targetKey = TaskCategory.KEY_OTHER,
+        updatedAtMillis = nowMillis,
+      )
+    }
+    deleteByKey(categoryKey)
+    return true
+  }
+
+  @Transaction
+  suspend fun replaceAll(categories: List<TaskCategoryEntity>) {
+    deleteAll()
+    if (categories.isNotEmpty()) {
+      upsertAll(categories)
+    }
+  }
+}
 
 @Dao
 interface StudyTaskDao {
@@ -23,6 +114,9 @@ interface StudyTaskDao {
   @Query("SELECT * FROM study_tasks")
   suspend fun getAllTasksIncludingDeleted(): List<StudyTaskEntity>
 
+  @Query("SELECT * FROM study_tasks WHERE isDeleted = 0 ORDER BY dueTimeMillis ASC")
+  suspend fun getActiveTasksOnce(): List<StudyTaskEntity>
+
   @Query("SELECT * FROM study_tasks WHERE id = :id LIMIT 1")
   suspend fun getTaskById(id: Long): StudyTaskEntity?
 
@@ -31,6 +125,9 @@ interface StudyTaskDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(task: StudyTaskEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAll(tasks: List<StudyTaskEntity>)
 
   @Update
   suspend fun update(task: StudyTaskEntity)
@@ -43,10 +140,21 @@ interface StudyTaskDao {
   @Query("DELETE FROM study_tasks WHERE id = :id")
   suspend fun hardDelete(id: Long)
 
+  @Query("DELETE FROM study_tasks")
+  suspend fun deleteAll()
+
   @Query(
     "UPDATE study_tasks SET isCompleted = :completed, updatedAtMillis = :updatedAtMillis WHERE id = :id"
   )
   suspend fun markCompleted(id: Long, completed: Boolean, updatedAtMillis: Long)
+
+  @Transaction
+  suspend fun replaceAll(tasks: List<StudyTaskEntity>) {
+    deleteAll()
+    if (tasks.isNotEmpty()) {
+      insertAll(tasks)
+    }
+  }
 }
 
 @Dao
@@ -56,9 +164,7 @@ interface CourseScheduleDao {
   )
   fun observeAllCourses(): Flow<List<CourseScheduleEntity>>
 
-  @Query(
-    "SELECT DISTINCT semester FROM course_schedules ORDER BY semester DESC"
-  )
+  @Query("SELECT DISTINCT semester FROM course_schedules ORDER BY semester DESC")
   fun observeAllSemesters(): Flow<List<String>>
 
   @Query(
@@ -79,6 +185,9 @@ interface CourseScheduleDao {
 
   @Query("DELETE FROM course_schedules")
   suspend fun deleteAll()
+
+  @Query("DELETE FROM course_schedules WHERE semester = :semester")
+  suspend fun deleteBySemester(semester: String): Int
 
   @Query("DELETE FROM course_schedules WHERE id = :id")
   suspend fun deleteById(id: Long)
@@ -115,11 +224,28 @@ interface PomodoroSessionDao {
   @Query("SELECT * FROM pomodoro_sessions ORDER BY completedAtMillis DESC LIMIT 30")
   fun observeRecentSessions(): Flow<List<PomodoroSessionEntity>>
 
+  @Query("SELECT * FROM pomodoro_sessions ORDER BY completedAtMillis DESC")
+  suspend fun getAllSessions(): List<PomodoroSessionEntity>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(session: PomodoroSessionEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAll(sessions: List<PomodoroSessionEntity>)
+
+  @Query("DELETE FROM pomodoro_sessions")
+  suspend fun deleteAll()
 
   @Query(
     "UPDATE pomodoro_sessions SET taskId = :taskId, taskTitleSnapshot = :taskTitleSnapshot WHERE id = :sessionId"
   )
   suspend fun updateTaskBinding(sessionId: Long, taskId: Long?, taskTitleSnapshot: String?)
+
+  @Transaction
+  suspend fun replaceAll(sessions: List<PomodoroSessionEntity>) {
+    deleteAll()
+    if (sessions.isNotEmpty()) {
+      insertAll(sessions)
+    }
+  }
 }

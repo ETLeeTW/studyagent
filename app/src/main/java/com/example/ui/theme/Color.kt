@@ -1,6 +1,8 @@
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.example.data.local.TaskCategoryEntity
+import com.example.data.model.CategoryColorOption
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 
@@ -47,14 +49,32 @@ val ErrorRed = Color(0xFFBA1A1A)
 val ErrorRedDark = Color(0xFFFFB4AB)
 
 object StudySemanticColors {
-  fun categoryColor(category: TaskCategory): Color =
-    when (category) {
-      TaskCategory.HOMEWORK -> Color(0xFF1B4965)
-      TaskCategory.PRESENTATION -> Color(0xFFE07A5F)
-      TaskCategory.PROJECT -> Color(0xFF2A9D8F)
-      TaskCategory.EXAM -> Color(0xFFB55464)
-      TaskCategory.OTHER -> Color(0xFF5C6B73)
-    }
+  val categoryPalette: List<CategoryColorOption> =
+    listOf(
+      CategoryColorOption("普魯士藍", 0xFF1B4965),
+      CategoryColorOption("赤陶橘", 0xFFE07A5F),
+      CategoryColorOption("鼠尾草綠", 0xFF2A9D8F),
+      CategoryColorOption("莓果紅", 0xFFB55464),
+      CategoryColorOption("靛紫", 0xFF5B569C),
+      CategoryColorOption("琥珀金", 0xFFD9822B),
+      CategoryColorOption("青瓷藍", 0xFF00838F),
+      CategoryColorOption("玫瑰粉", 0xFFC25975),
+      CategoryColorOption("深海藍", 0xFF264653),
+      CategoryColorOption("石墨灰", 0xFF5C6B73),
+    )
+
+  fun categoryColor(category: TaskCategory): Color = Color(category.defaultColorHex)
+
+  fun categoryColor(colorHex: Long?): Color =
+    Color(colorHex ?: TaskCategory.OTHER.defaultColorHex)
+
+  fun categoryColor(categoryKey: String, categoriesByKey: Map<String, TaskCategoryEntity>): Color {
+    val entityColor = categoriesByKey[categoryKey]?.colorHex
+    if (entityColor != null) return Color(entityColor)
+    val fallback =
+      runCatching { TaskCategory.valueOf(categoryKey) }.getOrDefault(TaskCategory.OTHER)
+    return Color(fallback.defaultColorHex)
+  }
 
   fun priorityColor(priority: TaskPriority): Color =
     when (priority) {

@@ -18,11 +18,12 @@ import com.example.ui.theme.StudyPlannerTheme
 
 class MainActivity : ComponentActivity() {
   private var requestedTab by mutableStateOf<String?>(null)
+  private var requestedPomodoroTaskId by mutableStateOf<Long?>(null)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    requestedTab = intent?.getStringExtra(EXTRA_INITIAL_TAB)
+    consumeIntentExtras(intent)
     val preferencesRepository = (application as StudyPlannerApplication).preferencesRepository
     setContent {
       val prefs by
@@ -49,7 +50,11 @@ class MainActivity : ComponentActivity() {
       ) {
         StudyPlannerApp(
           requestedTab = requestedTab,
-          onRequestedTabConsumed = { requestedTab = null },
+          requestedPomodoroTaskId = requestedPomodoroTaskId,
+          onRequestedTabConsumed = {
+            requestedTab = null
+            requestedPomodoroTaskId = null
+          },
         )
       }
     }
@@ -58,12 +63,21 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    intent.getStringExtra(EXTRA_INITIAL_TAB)?.let { tab ->
+    consumeIntentExtras(intent)
+  }
+
+  private fun consumeIntentExtras(intent: Intent?) {
+    intent?.getStringExtra(EXTRA_INITIAL_TAB)?.let { tab ->
       requestedTab = tab
+    }
+    val taskId = intent?.getLongExtra(EXTRA_POMODORO_TASK_ID, -1L) ?: -1L
+    if (taskId > 0L) {
+      requestedPomodoroTaskId = taskId
     }
   }
 
   companion object {
     const val EXTRA_INITIAL_TAB = "extra_initial_tab"
+    const val EXTRA_POMODORO_TASK_ID = "extra_pomodoro_task_id"
   }
 }

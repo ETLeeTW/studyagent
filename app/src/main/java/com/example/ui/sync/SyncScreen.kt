@@ -22,20 +22,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,13 +51,19 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -69,6 +84,7 @@ import com.example.data.model.AppThemeMode
 import com.example.data.model.AppThemePalette
 import com.example.data.model.ConflictStrategy
 import com.example.data.model.ScreenOrientationMode
+import com.example.domain.StudyBackupPreview
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.components.ExpressiveDropdownField
 import com.example.ui.components.ExpressiveMorphingLoader
@@ -76,9 +92,24 @@ import com.example.ui.components.ExpressivePillButton
 import com.example.ui.components.ExpressiveSectionCard
 import com.example.ui.pomodoro.PomodoroNotificationHelper
 import com.example.util.StudyFormatters
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val AUTO_SYNC_HOURS_OPTIONS = listOf(1, 6, 12, 24)
 private val POMODORO_DEFAULT_OPTIONS = listOf(15, 25, 45, 50)
+private val DEFAULT_REMINDER_OPTIONS: List<Int?> = listOf(null, 0, 15, 30, 60, 1440)
+
+private fun reminderOptionLabel(minutes: Int?): String =
+  when (minutes) {
+    null -> "不提醒"
+    0 -> "截止時間準時"
+    15 -> "截止前 15 分鐘"
+    30 -> "截止前 30 分鐘"
+    60 -> "截止前 1 小時"
+    1440 -> "截止前 1 天"
+    else -> "截止前 $minutes 分鐘"
+  }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,6 +120,9 @@ fun SyncScreen(
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
+  val snackbarHostState = remember { SnackbarHostState() }
+  var showDurationsDialog by remember { mutableStateOf(false) }
+  var showGoalsDialog by remember { mutableStateOf(false) }
   var hasNotificationPermission by remember(context) {
     mutableStateOf(PomodoroNotificationHelper.hasNotificationPermission(context))
   }
@@ -107,6 +141,13 @@ fun SyncScreen(
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
+  LaunchedEffect(uiState.backupStatusMessage) {
+    uiState.backupStatusMessage?.let { msg ->
+      snackbarHostState.showSnackbar(msg)
+      viewModel.clearBackupStatusMessage()
+    }
+  }
+
   val notificationPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
       hasNotificationPermission = PomodoroNotificationHelper.hasNotificationPermission(context)
@@ -118,24 +159,42 @@ fun SyncScreen(
       viewModel.refreshCalendars()
     }
 
+  val createBackupLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+      if (uri != null) {
+        viewModel.exportBackupToUri(context, uri)
+      }
+    }
+
+  val openBackupLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        viewModel.inspectBackupFromUri(context, uri)
+      }
+    }
+
+  val handleDefaultReminderSelect: (Int?) -> Unit = { mins ->
+    if (mins != null &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        !PomodoroNotificationHelper.hasNotificationPermission(context)
+    ) {
+      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    viewModel.setDefaultReminderMinutesBefore(mins)
+  }
+
   Scaffold(
     modifier = modifier.fillMaxSize(),
+    snackbarHost = { SnackbarHost(snackbarHostState) },
     topBar = {
       TopAppBar(
         title = {
-          Column {
-            Text(
-              text = "設定",
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier.testTag("settings_screen_title"),
-            )
-            Text(
-              text = "外觀主題・螢幕方向・日曆雙向同步",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
+          Text(
+            text = "設定",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.testTag("settings_screen_title"),
+          )
         },
         actions = {
           IconButton(
@@ -173,6 +232,22 @@ fun SyncScreen(
               onToggleDynamicColor = viewModel::setDynamicColorEnabled,
               onSelectOrientation = viewModel::setScreenOrientationMode,
               onSelectPomodoroDefault = viewModel::setPomodoroFocusMinutes,
+            )
+            PomodoroAndGoalsSettingsCard(
+              uiState = uiState,
+              onOpenDurationsDialog = { showDurationsDialog = true },
+              onOpenGoalsDialog = { showGoalsDialog = true },
+              onSelectDefaultReminder = handleDefaultReminderSelect,
+            )
+            BackupRestoreSettingsCard(
+              isBusy = uiState.isBackupBusy,
+              onExportBackup = {
+                val dateTag = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                createBackupLauncher.launch("study_planner_backup_$dateTag.json")
+              },
+              onImportBackup = {
+                openBackupLauncher.launch(arrayOf("application/json", "*/*"))
+              },
             )
           }
 
@@ -229,6 +304,30 @@ fun SyncScreen(
             )
           }
 
+          item(key = "pomodoro_goals_section") {
+            PomodoroAndGoalsSettingsCard(
+              uiState = uiState,
+              onOpenDurationsDialog = { showDurationsDialog = true },
+              onOpenGoalsDialog = { showGoalsDialog = true },
+              onSelectDefaultReminder = handleDefaultReminderSelect,
+              modifier = Modifier.animateItem(),
+            )
+          }
+
+          item(key = "backup_restore_section") {
+            BackupRestoreSettingsCard(
+              isBusy = uiState.isBackupBusy,
+              onExportBackup = {
+                val dateTag = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                createBackupLauncher.launch("study_planner_backup_$dateTag.json")
+              },
+              onImportBackup = {
+                openBackupLauncher.launch(arrayOf("application/json", "*/*"))
+              },
+              modifier = Modifier.animateItem(),
+            )
+          }
+
           item(key = "live_update_settings_card") {
             LiveUpdateSettingsCard(
               hasNotificationPermission = hasNotificationPermission,
@@ -273,6 +372,40 @@ fun SyncScreen(
       }
     }
   }
+
+  if (showDurationsDialog) {
+    SyncPomodoroDurationsDialog(
+      currentFocusMinutes = uiState.preferences.pomodoroFocusMinutes,
+      currentShortBreakMinutes = uiState.preferences.pomodoroShortBreakMinutes,
+      currentLongBreakMinutes = uiState.preferences.pomodoroLongBreakMinutes,
+      onConfirm = { focus, shortBreak, longBreak ->
+        viewModel.setPomodoroDurations(focus, shortBreak, longBreak)
+        showDurationsDialog = false
+      },
+      onDismiss = { showDurationsDialog = false },
+    )
+  }
+
+  if (showGoalsDialog) {
+    SyncFocusGoalsDialog(
+      currentDailyMinutes = uiState.preferences.dailyFocusGoalMinutes,
+      currentWeeklyMinutes = uiState.preferences.weeklyFocusGoalMinutes,
+      onConfirm = { daily, weekly ->
+        viewModel.setFocusGoals(daily, weekly)
+        showGoalsDialog = false
+      },
+      onDismiss = { showGoalsDialog = false },
+    )
+  }
+
+  uiState.backupPreview?.let { preview ->
+    BackupRestorePreviewDialog(
+      preview = preview,
+      onOverwrite = { viewModel.confirmBackupRestore(overwrite = true) },
+      onMerge = { viewModel.confirmBackupRestore(overwrite = false) },
+      onDismiss = viewModel::dismissBackupPreview,
+    )
+  }
 }
 
 @Composable
@@ -287,7 +420,6 @@ private fun AppearanceAndDisplaySection(
 ) {
   ExpressiveSectionCard(
     title = "外觀與顯示",
-    subtitle = "自訂色彩主題、深淺模式與螢幕旋轉鎖定",
     icon = Icons.Default.Palette,
     modifier = modifier.testTag("appearance_settings_card"),
   ) {
@@ -334,21 +466,11 @@ private fun AppearanceAndDisplaySection(
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
           )
-          Column {
-            Text(
-              text = "系統動態色彩 (Material You)",
-              style = MaterialTheme.typography.titleSmall,
-              fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-              text =
-                if (uiState.preferences.dynamicColorEnabled)
-                  "目前依桌布自動配色；關閉後將套用上方選擇的主題色盤"
-                else "已關閉，正在套用自訂主題色盤",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
+          Text(
+            text = "動態色彩 (Material You)",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+          )
         }
         Switch(
           checked = uiState.preferences.dynamicColorEnabled,
@@ -387,19 +509,11 @@ private fun AppearanceAndDisplaySection(
     }
 
     ExpressiveDropdownField(
-      label = "番茄鐘預設專注時長",
+      label = "番茄鐘預設時長",
       options = POMODORO_DEFAULT_OPTIONS,
       selectedOption = uiState.preferences.pomodoroFocusMinutes,
       onSelect = onSelectPomodoroDefault,
       labelOf = { "$it 分鐘" },
-      descriptionOf = { mins ->
-        when (mins) {
-          15 -> "快速暖身或零碎複習時段"
-          25 -> "經典標準番茄鐘節奏"
-          45 -> "深度閱讀與作業撰寫"
-          else -> "長時程專案開發衝刺"
-        }
-      },
       leadingIcon = Icons.Default.Timer,
       fieldTestTag = "pomodoro_default_dropdown",
       itemTagOf = { _, mins -> "pomodoro_default_option_$mins" },
@@ -439,33 +553,22 @@ private fun CalendarPermissionCard(
             if (hasPermissions) MaterialTheme.colorScheme.onTertiaryContainer
             else MaterialTheme.colorScheme.onErrorContainer,
         )
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = if (hasPermissions) "已取得本機日曆讀寫權限" else "需要本機日曆讀寫權限",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color =
-              if (hasPermissions) MaterialTheme.colorScheme.onTertiaryContainer
-              else MaterialTheme.colorScheme.onErrorContainer,
-          )
-          Text(
-            text =
-              if (hasPermissions)
-                "支援將作業、簡報、專案與考試排程與本機 CalendarContract 雙向同步。"
-              else "授權 READ_CALENDAR 與 WRITE_CALENDAR 後即可讀取並同步裝置上的行事曆。",
-            style = MaterialTheme.typography.bodyMedium,
-            color =
-              if (hasPermissions) MaterialTheme.colorScheme.onTertiaryContainer
-              else MaterialTheme.colorScheme.onErrorContainer,
-          )
-        }
+        Text(
+          text = if (hasPermissions) "已授權本機日曆" else "需要日曆權限",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color =
+            if (hasPermissions) MaterialTheme.colorScheme.onTertiaryContainer
+            else MaterialTheme.colorScheme.onErrorContainer,
+          modifier = Modifier.weight(1f),
+        )
       }
       if (!hasPermissions) {
         Button(
           onClick = onRequestPermission,
           modifier = Modifier.testTag("grant_calendar_permission_button"),
         ) {
-          Text("授權日曆讀寫")
+          Text("授權")
         }
       }
     }
@@ -483,8 +586,7 @@ private fun CalendarSyncSettingsSection(
   modifier: Modifier = Modifier,
 ) {
   ExpressiveSectionCard(
-    title = "日曆雙向同步",
-    subtitle = "目標日曆、衝突策略與背景定期排程設定",
+    title = "日曆同步",
     icon = Icons.Default.CalendarMonth,
     modifier = modifier.testTag("calendar_sync_settings_card"),
   ) {
@@ -493,18 +595,12 @@ private fun CalendarSyncSettingsSection(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-        Text(
-          text = "新增項目自動放入獨立新日曆",
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-          text = "建立專屬的「學程規劃」本機日曆，所有新增排程都會寫入此獨立日曆",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
+      Text(
+        text = "使用專屬「學程規劃」日曆",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.weight(1f).padding(end = 12.dp),
+      )
       Switch(
         checked = uiState.preferences.useDedicatedCalendarForNewTasks,
         onCheckedChange = onToggleDedicatedCalendar,
@@ -514,7 +610,7 @@ private fun CalendarSyncSettingsSection(
 
     if (!uiState.hasPermissions) {
       Text(
-        text = "授權日曆權限後，可於下方下拉式選單選擇裝置上可寫入的同步目標日曆。",
+        text = "授權後可選擇同步日曆",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -550,12 +646,11 @@ private fun CalendarSyncSettingsSection(
     }
 
     ExpressiveDropdownField(
-      label = "雙向同步衝突策略",
+      label = "衝突處理策略",
       options = ConflictStrategy.entries,
       selectedOption = uiState.preferences.conflictStrategy,
       onSelect = onSelectConflictStrategy,
       labelOf = { it.label },
-      descriptionOf = { it.description },
       leadingIcon = Icons.Default.Tune,
       fieldTestTag = "conflict_strategy_dropdown",
       itemTagOf = { _, strategy -> "strategy_${strategy.name.lowercase()}" },
@@ -568,18 +663,12 @@ private fun CalendarSyncSettingsSection(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-        Text(
-          text = "背景自動雙向同步 (WorkManager)",
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-          text = "依選定間隔於背景自動比對並更新雙邊異動",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
+      Text(
+        text = "背景自動同步",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.weight(1f).padding(end = 12.dp),
+      )
       Switch(
         checked = uiState.preferences.autoSyncEnabled,
         onCheckedChange = { enabled ->
@@ -595,13 +684,13 @@ private fun CalendarSyncSettingsSection(
       exit = shrinkVertically() + fadeOut(),
     ) {
       ExpressiveDropdownField(
-        label = "背景同步頻率",
+        label = "同步頻率",
         options = AUTO_SYNC_HOURS_OPTIONS,
         selectedOption = uiState.preferences.autoSyncIntervalHours,
         onSelect = { hours ->
           onSetAutoSync(uiState.preferences.autoSyncEnabled, hours)
         },
-        labelOf = { "每 $it 小時自動同步" },
+        labelOf = { "每 $it 小時" },
         leadingIcon = Icons.Default.Sync,
         fieldTestTag = "auto_sync_interval_dropdown",
         itemTagOf = { _, hours -> "auto_sync_option_$hours" },
@@ -611,8 +700,8 @@ private fun CalendarSyncSettingsSection(
     Spacer(modifier = Modifier.size(2.dp))
 
     ExpressivePillButton(
-      text = "立即執行雙向同步",
-      loadingText = "正在執行雙向同步…",
+      text = "立即同步",
+      loadingText = "同步中…",
       onClick = onSyncNow,
       enabled =
         uiState.hasPermissions && uiState.preferences.selectedCalendarId != null,
@@ -641,19 +730,14 @@ private fun CalendarSyncSettingsSection(
           ),
       ) {
         Column(
-          modifier = Modifier.padding(14.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
+          modifier = Modifier.padding(12.dp),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-          Text(
-            text = "最近一次同步結果",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-          )
           Text(text = lastSummary, style = MaterialTheme.typography.bodyMedium)
           if (lastTime != null) {
             Text(
-              text = "時間：${StudyFormatters.formatDateTime(lastTime)}",
-              style = MaterialTheme.typography.labelMedium,
+              text = StudyFormatters.formatDateTime(lastTime),
+              style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
@@ -675,47 +759,35 @@ private fun LiveUpdateSettingsCard(
   val allReady = hasNotificationPermission && (!isApi36 || canPostPromoted)
 
   ExpressiveSectionCard(
-    title = "即時動態通知 (Live Update)",
-    subtitle =
-      if (isApi36) {
-        "Android 16 狀態列膠囊與鎖定畫面進度追蹤"
-      } else {
-        "番茄鐘通知欄倒數與超時提醒（Android 16+ 支援升級為即時動態）"
-      },
+    title = "即時動態通知",
     icon = Icons.Default.NotificationsActive,
     modifier = modifier.testTag("live_update_settings_card"),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.weight(1f),
-      ) {
-        Icon(
-          imageVector =
-            if (allReady) Icons.Default.CheckCircle else Icons.Default.NotificationsActive,
-          contentDescription = null,
-          tint =
-            if (allReady) MaterialTheme.colorScheme.secondary
-            else MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(20.dp),
-        )
-        Text(
-          text =
-            when {
-              !hasNotificationPermission -> "尚未允許發送通知，請先授權以啟用番茄鐘即時進度"
-              isApi36 && !canPostPromoted -> "已開啟通知，請於系統設定允許「即時動態通知」以顯示狀態列膠囊"
-              isApi36 -> "已啟用 Android 16 Live Update 即時動態通知"
-              else -> "已啟用即時通知（Android 16+ 自動升級為 Live Update）"
-            },
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
+      Icon(
+        imageVector =
+          if (allReady) Icons.Default.CheckCircle else Icons.Default.NotificationsActive,
+        contentDescription = null,
+        tint =
+          if (allReady) MaterialTheme.colorScheme.secondary
+          else MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(20.dp),
+      )
+      Text(
+        text =
+          when {
+            !hasNotificationPermission -> "尚未授權通知"
+            isApi36 && !canPostPromoted -> "尚未允許即時動態顯示"
+            isApi36 -> "已啟用即時動態"
+            else -> "已啟用通知"
+          },
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
 
     if (!hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -723,16 +795,326 @@ private fun LiveUpdateSettingsCard(
         onClick = onRequestNotificationPermission,
         modifier = Modifier.fillMaxWidth().testTag("grant_notification_permission_button"),
       ) {
-        Text("允許通知權限")
+        Text("允許通知")
       }
     } else if (isApi36 && !canPostPromoted) {
       Button(
         onClick = onOpenPromotionSettings,
         modifier = Modifier.fillMaxWidth().testTag("open_live_update_settings_button"),
       ) {
-        Text("開啟即時動態通知設定")
+        Text("開啟設定")
       }
     }
   }
+}
+
+@Composable
+private fun PomodoroAndGoalsSettingsCard(
+  uiState: SyncUiState,
+  onOpenDurationsDialog: () -> Unit,
+  onOpenGoalsDialog: () -> Unit,
+  onSelectDefaultReminder: (Int?) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val prefs = uiState.preferences
+  ExpressiveSectionCard(
+    title = "番茄鐘、目標與提醒",
+    icon = Icons.Default.Flag,
+    modifier = modifier.testTag("pomodoro_goals_settings_card"),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+        Text(
+          text = "專注與休息時長",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text =
+            "專注 ${prefs.pomodoroFocusMinutes} 分 · 短休 ${prefs.pomodoroShortBreakMinutes} 分 · 長休 ${prefs.pomodoroLongBreakMinutes} 分",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      OutlinedButton(
+        onClick = onOpenDurationsDialog,
+        modifier = Modifier.testTag("sync_edit_durations_button"),
+      ) {
+        Text("自訂時長")
+      }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+        Text(
+          text = "專注目標",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text = "每日 ${prefs.dailyFocusGoalMinutes} 分鐘 · 每週 ${prefs.weeklyFocusGoalMinutes} 分鐘",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      OutlinedButton(
+        onClick = onOpenGoalsDialog,
+        modifier = Modifier.testTag("sync_edit_goals_button"),
+      ) {
+        Text("目標設定")
+      }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+    ExpressiveDropdownField(
+      label = "新排程預設截止提醒",
+      options = DEFAULT_REMINDER_OPTIONS,
+      selectedOption = prefs.defaultReminderMinutesBefore,
+      onSelect = onSelectDefaultReminder,
+      labelOf = ::reminderOptionLabel,
+      leadingIcon = Icons.Default.Notifications,
+      fieldTestTag = "sync_default_reminder_dropdown",
+      itemTagOf = { _, mins -> "sync_default_reminder_option_${mins ?: "none"}" },
+    )
+  }
+}
+
+@Composable
+private fun BackupRestoreSettingsCard(
+  isBusy: Boolean,
+  onExportBackup: () -> Unit,
+  onImportBackup: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  ExpressiveSectionCard(
+    title = "資料備份與還原",
+    icon = Icons.Default.Backup,
+    modifier = modifier.testTag("backup_restore_settings_card"),
+  ) {
+    Text(
+      text = "匯出或還原排程類型、排程待辦、課表、番茄鐘紀錄與個人化設定。",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Button(
+        onClick = onExportBackup,
+        enabled = !isBusy,
+        modifier = Modifier.weight(1f).testTag("export_backup_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Default.Download,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.size(6.dp))
+        Text("匯出備份")
+      }
+      OutlinedButton(
+        onClick = onImportBackup,
+        enabled = !isBusy,
+        modifier = Modifier.weight(1f).testTag("import_backup_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Default.Restore,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.size(6.dp))
+        Text("匯入還原")
+      }
+    }
+  }
+}
+
+@Composable
+private fun SyncPomodoroDurationsDialog(
+  currentFocusMinutes: Int,
+  currentShortBreakMinutes: Int,
+  currentLongBreakMinutes: Int,
+  onConfirm: (focus: Int, shortBreak: Int, longBreak: Int) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var focusText by remember(currentFocusMinutes) { mutableStateOf(currentFocusMinutes.toString()) }
+  var shortText by
+    remember(currentShortBreakMinutes) { mutableStateOf(currentShortBreakMinutes.toString()) }
+  var longText by
+    remember(currentLongBreakMinutes) { mutableStateOf(currentLongBreakMinutes.toString()) }
+
+  val parsedFocus = focusText.trim().toIntOrNull()
+  val parsedShort = shortText.trim().toIntOrNull()
+  val parsedLong = longText.trim().toIntOrNull()
+  val valid =
+    parsedFocus != null &&
+      parsedFocus in 1..180 &&
+      parsedShort != null &&
+      parsedShort in 1..60 &&
+      parsedLong != null &&
+      parsedLong in 1..90
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("自訂番茄鐘時長") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+          value = focusText,
+          onValueChange = { focusText = it.filter(Char::isDigit).take(3) },
+          label = { Text("專注時長（分鐘，1–180）") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.fillMaxWidth().testTag("sync_focus_minutes_input"),
+        )
+        OutlinedTextField(
+          value = shortText,
+          onValueChange = { shortText = it.filter(Char::isDigit).take(2) },
+          label = { Text("短休息時長（分鐘，1–60）") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.fillMaxWidth().testTag("sync_short_break_minutes_input"),
+        )
+        OutlinedTextField(
+          value = longText,
+          onValueChange = { longText = it.filter(Char::isDigit).take(2) },
+          label = { Text("長休息時長（分鐘，1–90）") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.fillMaxWidth().testTag("sync_long_break_minutes_input"),
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          if (parsedFocus != null && parsedShort != null && parsedLong != null) {
+            onConfirm(parsedFocus, parsedShort, parsedLong)
+          }
+        },
+        enabled = valid,
+        modifier = Modifier.testTag("sync_save_durations_button"),
+      ) {
+        Text("套用")
+      }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+  )
+}
+
+@Composable
+private fun SyncFocusGoalsDialog(
+  currentDailyMinutes: Int,
+  currentWeeklyMinutes: Int,
+  onConfirm: (dailyMinutes: Int, weeklyMinutes: Int) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var dailyInput by remember(currentDailyMinutes) { mutableStateOf(currentDailyMinutes.toString()) }
+  var weeklyInput by remember(currentWeeklyMinutes) { mutableStateOf(currentWeeklyMinutes.toString()) }
+  val parsedDaily = dailyInput.trim().toIntOrNull()
+  val parsedWeekly = weeklyInput.trim().toIntOrNull()
+  val valid =
+    parsedDaily != null && parsedDaily in 10..720 && parsedWeekly != null && parsedWeekly in 30..5040
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("設定專注目標") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+          value = dailyInput,
+          onValueChange = { dailyInput = it.filter(Char::isDigit).take(3) },
+          label = { Text("每日目標（分鐘，10–720）") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.fillMaxWidth().testTag("sync_daily_goal_input"),
+        )
+        OutlinedTextField(
+          value = weeklyInput,
+          onValueChange = { weeklyInput = it.filter(Char::isDigit).take(4) },
+          label = { Text("每週目標（分鐘，30–5040）") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.fillMaxWidth().testTag("sync_weekly_goal_input"),
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          if (parsedDaily != null && parsedWeekly != null) {
+            onConfirm(parsedDaily, parsedWeekly)
+          }
+        },
+        enabled = valid,
+        modifier = Modifier.testTag("sync_save_goals_button"),
+      ) {
+        Text("儲存")
+      }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+  )
+}
+
+@Composable
+private fun BackupRestorePreviewDialog(
+  preview: StudyBackupPreview,
+  onOverwrite: () -> Unit,
+  onMerge: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("還原備份預覽") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+          text = "匯出時間：${StudyFormatters.formatDateTime(preview.exportedAtMillis)}",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          text =
+            "內含：類型 ${preview.categoryCount} 項、排程 ${preview.taskCount} 筆、課程 ${preview.courseCount} 堂、專注紀錄 ${preview.sessionCount} 筆",
+          style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+          text = "「覆蓋還原」會取代現有資料；「合併匯入」僅補入尚未重複的資料。",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    },
+    confirmButton = {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+          onClick = onMerge,
+          modifier = Modifier.testTag("confirm_backup_merge_button"),
+        ) {
+          Text("合併匯入")
+        }
+        Button(
+          onClick = onOverwrite,
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.testTag("confirm_backup_overwrite_button"),
+        ) {
+          Text("覆蓋還原")
+        }
+      }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+  )
 }
 

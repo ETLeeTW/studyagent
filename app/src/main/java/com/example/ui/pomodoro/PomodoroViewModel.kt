@@ -7,8 +7,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.StudyPlannerApplication
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.PomodoroMode
+import com.example.data.model.SyncPreferencesState
 import com.example.data.repository.StudyRepository
+import com.example.domain.FocusGoalCalculator
+import com.example.domain.FocusGoalSummary
 import com.example.domain.SessionDeviationSummary
 import com.example.domain.breakOnly
 import com.example.domain.focusOnly
@@ -32,12 +36,14 @@ data class PomodoroUiState(
   val boundTask: StudyTaskEntity? = null,
   val unfinishedTasks: List<StudyTaskEntity> = emptyList(),
   val allTasks: List<StudyTaskEntity> = emptyList(),
+  val categoriesByKey: Map<String, TaskCategoryEntity> = emptyMap(),
   val todayFocusCount: Int = 0,
   val todayActualFocusSeconds: Int = 0,
   val todayDeviationSeconds: Int = 0,
   val todayFocusMinutes: Int = 0,
   val todayFocusDeviation: SessionDeviationSummary = SessionDeviationSummary(),
   val todayBreakDeviation: SessionDeviationSummary = SessionDeviationSummary(),
+  val focusGoalSummary: FocusGoalSummary = FocusGoalSummary(),
   val todaySessions: List<PomodoroSessionEntity> = emptyList(),
   val todayBreakSessions: List<PomodoroSessionEntity> = emptyList(),
   val lastCompletedMessage: String? = null,
@@ -56,6 +62,37 @@ data class PomodoroUiState(
 
   val hasRecordedProgress: Boolean
     get() = isRunning || elapsedSeconds > 0
+
+  val liveState: PomodoroLiveState
+    get() =
+      when {
+        isOvertime -> PomodoroLiveState.OVERTIME
+        !hasRecordedProgress && lastCompletedMessage != null -> PomodoroLiveState.ENDED
+        !isRunning && elapsedSeconds > 0 -> PomodoroLiveState.PAUSED
+        isRunning &&
+          remainingSeconds in 1..PomodoroNotificationHelper.endingSoonThresholdSeconds(totalSeconds) ->
+          PomodoroLiveState.ENDING_SOON
+        else -> PomodoroLiveState.NORMAL
+      }
+
+  val isEndingSoon: Boolean
+    get() = liveState == PomodoroLiveState.ENDING_SOON
+
+  val liveChipText: String
+    get() =
+      PomodoroNotificationHelper.formatChipText(
+        state =
+          PomodoroTimerSnapshot(
+            mode = mode,
+            totalSeconds = totalSeconds,
+            remainingSeconds = remainingSeconds,
+            elapsedSeconds = elapsedSeconds,
+            isRunning = isRunning,
+            isOvertime = isOvertime,
+            isEnded = liveState == PomodoroLiveState.ENDED,
+          ),
+        liveState = liveState,
+      )
 }
 
 class PomodoroViewModel(application: Application) : AndroidViewModel(application) {
@@ -67,17 +104,38 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     combine(
         controller.state,
         repository.activeTasks,
+        repository.allCategories,
         repository.observeTodayAllSessions(StudyRepository.todayDateKey()),
-      ) { snapshot, allActiveTasks, allTodaySessions ->
+        repository.allPomodoroSessions,
+        repository.syncPreferences,
+      ) { values ->
+        val snapshot = values[0] as PomodoroTimerSnapshot
+        @Suppress("UNCHECKED_CAST")
+        val allActiveTasks = values[1] as List<StudyTaskEntity>
+        @Suppress("UNCHECKED_CAST")
+        val categories = values[2] as List<TaskCategoryEntity>
+        @Suppress("UNCHECKED_CAST")
+        val allTodaySessions = values[3] as List<PomodoroSessionEntity>
+        @Suppress("UNCHECKED_CAST")
+        val allSessions = values[4] as List<PomodoroSessionEntity>
+        val prefs = values[5] as SyncPreferencesState
+
         val unfinished = allActiveTasks.filter { !it.isCompleted }
         val matchedTask = unfinished.firstOrNull { it.id == snapshot.boundTaskId }
         if (matchedTask != null && snapshot.boundTaskTitle != matchedTask.title) {
           controller.syncBoundTaskTitle(matchedTask.id, matchedTask.title)
         }
+        val categoriesByKey = categories.associateBy { it.categoryKey }
         val focusSessions = allTodaySessions.focusOnly()
         val breakSessions = allTodaySessions.breakOnly()
         val focusSummary = SessionDeviationSummary.fromSessions(focusSessions)
         val breakSummary = SessionDeviationSummary.fromSessions(breakSessions)
+        val goalSummary =
+          FocusGoalCalculator.compute(
+            sessions = allSessions,
+            dailyGoalMinutes = prefs.dailyFocusGoalMinutes,
+            weeklyGoalMinutes = prefs.weeklyFocusGoalMinutes,
+          )
         PomodoroUiState(
           mode = snapshot.mode,
           focusDurationMinutes = snapshot.focusDurationMinutes,
@@ -91,12 +149,14 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
           boundTask = matchedTask,
           unfinishedTasks = unfinished,
           allTasks = allActiveTasks,
+          categoriesByKey = categoriesByKey,
           todayFocusCount = focusSummary.sessionCount,
           todayActualFocusSeconds = focusSummary.totalActualSeconds,
           todayDeviationSeconds = focusSummary.totalDeviationSeconds,
           todayFocusMinutes = focusSummary.totalActualSeconds / 60,
           todayFocusDeviation = focusSummary,
           todayBreakDeviation = breakSummary,
+          focusGoalSummary = goalSummary,
           todaySessions = focusSessions,
           todayBreakSessions = breakSessions,
           lastCompletedMessage = snapshot.lastCompletedMessage,
@@ -115,6 +175,14 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
 
   fun selectFocusDuration(minutes: Int) {
     controller.selectFocusDuration(minutes)
+  }
+
+  fun updateDurations(focusMinutes: Int, shortBreakMinutes: Int, longBreakMinutes: Int) {
+    controller.updateDurations(focusMinutes, shortBreakMinutes, longBreakMinutes)
+  }
+
+  fun updateFocusGoals(dailyMinutes: Int, weeklyMinutes: Int) {
+    viewModelScope.launch { repository.setFocusGoals(dailyMinutes, weeklyMinutes) }
   }
 
   fun bindTask(task: StudyTaskEntity?) {
