@@ -174,6 +174,18 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch { repository.setDefaultReminderMinutesBefore(minutesBefore) }
   }
 
+  fun setAutoBackupConfig(enabled: Boolean, intervalHours: Int, folderUri: String) {
+    viewModelScope.launch {
+      repository.setAutoBackupConfig(enabled, intervalHours, folderUri)
+      backupStatusMessage.value =
+        when {
+          !enabled -> "已停用定期本機自動備份"
+          folderUri.isBlank() -> "請先選擇自動備份資料夾"
+          else -> "已啟用每 ${intervalHours} 小時自動備份"
+        }
+    }
+  }
+
   fun exportBackupToUri(context: Context, uri: Uri) {
     if (isBackupBusy.value) return
     viewModelScope.launch {

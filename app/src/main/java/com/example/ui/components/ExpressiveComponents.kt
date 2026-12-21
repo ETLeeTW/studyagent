@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.ExpressiveMotion
+import androidx.compose.material3.ExposedDropdownMenu
 
 /**
  * Official Material 3 Expressive connected toggle button group powered by [ToggleButton] and

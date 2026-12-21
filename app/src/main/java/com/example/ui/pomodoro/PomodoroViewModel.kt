@@ -48,6 +48,10 @@ data class PomodoroUiState(
   val todayBreakSessions: List<PomodoroSessionEntity> = emptyList(),
   val lastCompletedMessage: String? = null,
   val isLiveNotificationDismissed: Boolean = false,
+  val autoLongBreakCycle: Boolean = true,
+  val sessionsBeforeLongBreak: Int = 4,
+  val whiteNoiseMode: WhiteNoiseMode = WhiteNoiseMode.OFF,
+  val dndReminderEnabled: Boolean = false,
 ) {
   val progress: Float
     get() =
@@ -161,6 +165,12 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
           todayBreakSessions = breakSessions,
           lastCompletedMessage = snapshot.lastCompletedMessage,
           isLiveNotificationDismissed = snapshot.isLiveNotificationDismissed,
+          autoLongBreakCycle = prefs.pomodoroAutoLongBreakCycle,
+          sessionsBeforeLongBreak = prefs.pomodoroSessionsBeforeLongBreak,
+          whiteNoiseMode =
+            runCatching { WhiteNoiseMode.valueOf(prefs.pomodoroWhiteNoiseMode) }
+              .getOrDefault(WhiteNoiseMode.OFF),
+          dndReminderEnabled = prefs.pomodoroDndReminderEnabled,
         )
       }
       .stateIn(
@@ -175,6 +185,18 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
 
   fun selectFocusDuration(minutes: Int) {
     controller.selectFocusDuration(minutes)
+  }
+
+  fun setWhiteNoiseMode(mode: WhiteNoiseMode) {
+    controller.setWhiteNoiseMode(mode)
+  }
+
+  fun setCycleSettings(autoCycle: Boolean, sessionsCount: Int) {
+    controller.setCycleSettings(autoCycle, sessionsCount)
+  }
+
+  fun setDndReminderEnabled(enabled: Boolean) {
+    controller.setDndReminderEnabled(enabled)
   }
 
   fun updateDurations(focusMinutes: Int, shortBreakMinutes: Int, longBreakMinutes: Int) {

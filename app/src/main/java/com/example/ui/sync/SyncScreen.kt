@@ -104,6 +104,7 @@ import com.example.util.StudyFormatters
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.content.Intent
 
 private val AUTO_SYNC_HOURS_OPTIONS = listOf(1, 6, 12, 24)
 private val POMODORO_DEFAULT_OPTIONS = listOf(15, 25, 45, 50)
@@ -182,6 +183,23 @@ fun SyncScreen(
       }
     }
 
+  val selectAutoBackupFolderLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+      if (uri != null) {
+        runCatching {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        }
+        viewModel.setAutoBackupConfig(
+          enabled = true,
+          intervalHours = uiState.preferences.autoBackupIntervalHours,
+          folderUri = uri.toString(),
+        )
+      }
+    }
+
   val handleDefaultReminderSelect: (Int?) -> Unit = { mins ->
     if (mins != null &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -252,12 +270,38 @@ fun SyncScreen(
             )
             BackupRestoreSettingsCard(
               isBusy = uiState.isBackupBusy,
+              autoBackupEnabled = uiState.preferences.autoBackupEnabled,
+              autoBackupIntervalHours = uiState.preferences.autoBackupIntervalHours,
+              autoBackupFolderUri = uiState.preferences.autoBackupFolderUri,
+              lastAutoBackupTimestampMillis = uiState.preferences.lastAutoBackupTimestampMillis,
+              lastAutoBackupSummary = uiState.preferences.lastAutoBackupSummary,
               onExportBackup = {
                 val dateTag = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                 createBackupLauncher.launch("study_planner_backup_$dateTag.json")
               },
               onImportBackup = {
                 openBackupLauncher.launch(arrayOf("application/json", "*/*"))
+              },
+              onSelectAutoBackupFolder = {
+                selectAutoBackupFolderLauncher.launch(null)
+              },
+              onToggleAutoBackup = { enabled ->
+                if (enabled && uiState.preferences.autoBackupFolderUri.isBlank()) {
+                  selectAutoBackupFolderLauncher.launch(null)
+                } else {
+                  viewModel.setAutoBackupConfig(
+                    enabled = enabled,
+                    intervalHours = uiState.preferences.autoBackupIntervalHours,
+                    folderUri = uiState.preferences.autoBackupFolderUri,
+                  )
+                }
+              },
+              onSelectAutoBackupInterval = { hours ->
+                viewModel.setAutoBackupConfig(
+                  enabled = uiState.preferences.autoBackupEnabled,
+                  intervalHours = hours,
+                  folderUri = uiState.preferences.autoBackupFolderUri,
+                )
               },
             )
           }
@@ -328,12 +372,38 @@ fun SyncScreen(
           item(key = "backup_restore_section") {
             BackupRestoreSettingsCard(
               isBusy = uiState.isBackupBusy,
+              autoBackupEnabled = uiState.preferences.autoBackupEnabled,
+              autoBackupIntervalHours = uiState.preferences.autoBackupIntervalHours,
+              autoBackupFolderUri = uiState.preferences.autoBackupFolderUri,
+              lastAutoBackupTimestampMillis = uiState.preferences.lastAutoBackupTimestampMillis,
+              lastAutoBackupSummary = uiState.preferences.lastAutoBackupSummary,
               onExportBackup = {
                 val dateTag = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                 createBackupLauncher.launch("study_planner_backup_$dateTag.json")
               },
               onImportBackup = {
                 openBackupLauncher.launch(arrayOf("application/json", "*/*"))
+              },
+              onSelectAutoBackupFolder = {
+                selectAutoBackupFolderLauncher.launch(null)
+              },
+              onToggleAutoBackup = { enabled ->
+                if (enabled && uiState.preferences.autoBackupFolderUri.isBlank()) {
+                  selectAutoBackupFolderLauncher.launch(null)
+                } else {
+                  viewModel.setAutoBackupConfig(
+                    enabled = enabled,
+                    intervalHours = uiState.preferences.autoBackupIntervalHours,
+                    folderUri = uiState.preferences.autoBackupFolderUri,
+                  )
+                }
+              },
+              onSelectAutoBackupInterval = { hours ->
+                viewModel.setAutoBackupConfig(
+                  enabled = uiState.preferences.autoBackupEnabled,
+                  intervalHours = hours,
+                  folderUri = uiState.preferences.autoBackupFolderUri,
+                )
               },
               modifier = Modifier.animateItem(),
             )
@@ -992,8 +1062,16 @@ private fun PomodoroAndGoalsSettingsCard(
 @Composable
 private fun BackupRestoreSettingsCard(
   isBusy: Boolean,
+  autoBackupEnabled: Boolean,
+  autoBackupIntervalHours: Int,
+  autoBackupFolderUri: String,
+  lastAutoBackupTimestampMillis: Long?,
+  lastAutoBackupSummary: String,
   onExportBackup: () -> Unit,
   onImportBackup: () -> Unit,
+  onSelectAutoBackupFolder: () -> Unit,
+  onToggleAutoBackup: (Boolean) -> Unit,
+  onSelectAutoBackupInterval: (Int) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   ExpressiveSectionCard(
@@ -1036,6 +1114,79 @@ private fun BackupRestoreSettingsCard(
         Spacer(modifier = Modifier.size(6.dp))
         Text("匯入還原")
       }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "定期本機自動備份",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text =
+            if (autoBackupFolderUri.isBlank()) "尚未選擇備份資料夾（支援 SAF / 下載 / Drive）"
+            else "已授權資料夾，背景定期寫入 JSON 備份",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Switch(
+        checked = autoBackupEnabled,
+        onCheckedChange = onToggleAutoBackup,
+        thumbContent = {
+          Icon(
+            imageVector = if (autoBackupEnabled) Icons.Default.Check else Icons.Default.Close,
+            contentDescription = null,
+            modifier = Modifier.size(SwitchDefaults.IconSize),
+          )
+        },
+        modifier = Modifier.testTag("auto_backup_switch"),
+      )
+    }
+
+    if (autoBackupEnabled) {
+      val intervals = listOf(12 to "每 12 小時", 24 to "每日", 168 to "每週")
+      ExpressiveConnectedSegmentedRow(
+        items = intervals.map { it.first },
+        selectedItem = if (autoBackupIntervalHours in listOf(12, 24, 168)) autoBackupIntervalHours else 24,
+        onSelect = onSelectAutoBackupInterval,
+        labelOf = { hours -> intervals.firstOrNull { it.first == hours }?.second ?: "每日" },
+        tagPrefix = "auto_backup_interval",
+      )
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      OutlinedButton(
+        onClick = onSelectAutoBackupFolder,
+        modifier = Modifier.testTag("select_auto_backup_folder_button"),
+      ) {
+        Text(if (autoBackupFolderUri.isBlank()) "選擇備份資料夾" else "更換資料夾")
+      }
+      if (lastAutoBackupTimestampMillis != null) {
+        Text(
+          text = "上次：${StudyFormatters.formatDateTime(lastAutoBackupTimestampMillis)}",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+    if (lastAutoBackupSummary.isNotBlank()) {
+      Text(
+        text = lastAutoBackupSummary,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
   }
 }

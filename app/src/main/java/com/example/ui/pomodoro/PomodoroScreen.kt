@@ -566,6 +566,19 @@ fun PomodoroScreen(
             PomodoroSummaryCard(uiState = uiState)
           }
 
+          item(key = "pomodoro_enhancements") {
+            PomodoroEnhancementsCard(
+              todayFocusCount = uiState.todayFocusCount,
+              autoLongBreakCycle = uiState.autoLongBreakCycle,
+              sessionsBeforeLongBreak = uiState.sessionsBeforeLongBreak,
+              whiteNoiseMode = uiState.whiteNoiseMode,
+              dndReminderEnabled = uiState.dndReminderEnabled,
+              onSelectWhiteNoise = viewModel::setWhiteNoiseMode,
+              onCycleSettingsChange = viewModel::setCycleSettings,
+              onDndReminderChange = viewModel::setDndReminderEnabled,
+            )
+          }
+
           if (uiState.todaySessions.isNotEmpty()) {
             val visibleFocusSessions = uiState.todaySessions.take(focusSessionLimit)
             item(key = "pomodoro_sessions_header") {

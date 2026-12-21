@@ -45,6 +45,15 @@ class SyncPreferencesRepository(private val context: Context) {
     val THEME_PALETTE = stringPreferencesKey("theme_palette")
     val DYNAMIC_COLOR_ENABLED = booleanPreferencesKey("dynamic_color_enabled")
     val SCREEN_ORIENTATION_MODE = stringPreferencesKey("screen_orientation_mode")
+    val POMODORO_AUTO_LONG_BREAK_CYCLE = booleanPreferencesKey("pomodoro_auto_long_break_cycle")
+    val POMODORO_SESSIONS_BEFORE_LONG_BREAK = intPreferencesKey("pomodoro_sessions_before_long_break")
+    val POMODORO_WHITE_NOISE_MODE = stringPreferencesKey("pomodoro_white_noise_mode")
+    val POMODORO_DND_REMINDER_ENABLED = booleanPreferencesKey("pomodoro_dnd_reminder_enabled")
+    val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
+    val AUTO_BACKUP_INTERVAL_HOURS = intPreferencesKey("auto_backup_interval_hours")
+    val AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
+    val LAST_AUTO_BACKUP_TIMESTAMP = longPreferencesKey("last_auto_backup_timestamp")
+    val LAST_AUTO_BACKUP_SUMMARY = stringPreferencesKey("last_auto_backup_summary")
   }
 
   val preferencesFlow: Flow<SyncPreferencesState> =
@@ -185,6 +194,44 @@ class SyncPreferencesRepository(private val context: Context) {
     context.studyPlannerDataStore.edit { prefs -> prefs[Keys.SCREEN_ORIENTATION_MODE] = mode.name }
   }
 
+  suspend fun setPomodoroCycleSettings(autoCycle: Boolean, sessionsBeforeLongBreak: Int) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.POMODORO_AUTO_LONG_BREAK_CYCLE] = autoCycle
+      prefs[Keys.POMODORO_SESSIONS_BEFORE_LONG_BREAK] = sessionsBeforeLongBreak.coerceIn(2, 8)
+    }
+  }
+
+  suspend fun setPomodoroWhiteNoiseMode(modeName: String) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.POMODORO_WHITE_NOISE_MODE] = modeName
+    }
+  }
+
+  suspend fun setPomodoroDndReminderEnabled(enabled: Boolean) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.POMODORO_DND_REMINDER_ENABLED] = enabled
+    }
+  }
+
+  suspend fun setAutoBackupConfig(
+    enabled: Boolean,
+    intervalHours: Int,
+    folderUri: String,
+  ) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.AUTO_BACKUP_ENABLED] = enabled
+      prefs[Keys.AUTO_BACKUP_INTERVAL_HOURS] = intervalHours.coerceIn(12, 168)
+      prefs[Keys.AUTO_BACKUP_FOLDER_URI] = folderUri
+    }
+  }
+
+  suspend fun updateLastAutoBackupInfo(timestampMillis: Long, summary: String) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.LAST_AUTO_BACKUP_TIMESTAMP] = timestampMillis
+      prefs[Keys.LAST_AUTO_BACKUP_SUMMARY] = summary
+    }
+  }
+
   suspend fun applyBackupPreferences(
     pomodoroFocusMinutes: Int,
     pomodoroShortBreakMinutes: Int,
@@ -272,6 +319,15 @@ class SyncPreferencesRepository(private val context: Context) {
       themePalette = themePalette,
       dynamicColorEnabled = this[Keys.DYNAMIC_COLOR_ENABLED] ?: true,
       screenOrientationMode = orientationMode,
+      pomodoroAutoLongBreakCycle = this[Keys.POMODORO_AUTO_LONG_BREAK_CYCLE] ?: true,
+      pomodoroSessionsBeforeLongBreak = (this[Keys.POMODORO_SESSIONS_BEFORE_LONG_BREAK] ?: 4).coerceIn(2, 8),
+      pomodoroWhiteNoiseMode = this[Keys.POMODORO_WHITE_NOISE_MODE] ?: "OFF",
+      pomodoroDndReminderEnabled = this[Keys.POMODORO_DND_REMINDER_ENABLED] ?: false,
+      autoBackupEnabled = this[Keys.AUTO_BACKUP_ENABLED] ?: false,
+      autoBackupIntervalHours = (this[Keys.AUTO_BACKUP_INTERVAL_HOURS] ?: 24).coerceIn(12, 168),
+      autoBackupFolderUri = this[Keys.AUTO_BACKUP_FOLDER_URI] ?: "",
+      lastAutoBackupTimestampMillis = this[Keys.LAST_AUTO_BACKUP_TIMESTAMP],
+      lastAutoBackupSummary = this[Keys.LAST_AUTO_BACKUP_SUMMARY] ?: "",
     )
   }
 

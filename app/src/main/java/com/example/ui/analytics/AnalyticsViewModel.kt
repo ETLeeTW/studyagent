@@ -29,6 +29,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.example.domain.FocusHourHeatmapCell
+import com.example.domain.FocusInsightsCalculator
+import com.example.domain.SubjectEstimationInsight
 
 enum class AnalyticsRange(val days: Int, val label: String) {
   SEVEN_DAYS(7, "近 7 天"),
@@ -116,6 +119,8 @@ data class AnalyticsUiState(
   val weeklyCourseStats: List<WeekdayCourseStat> = emptyList(),
   val totalWeeklyCourseMinutes: Int = 0,
   val focusGoalSummary: FocusGoalSummary = FocusGoalSummary(),
+  val subjectInsights: List<SubjectEstimationInsight> = emptyList(),
+  val focusHeatmap: List<FocusHourHeatmapCell> = emptyList(),
 )
 
 class AnalyticsViewModel(application: Application) : AndroidViewModel(application) {
@@ -321,6 +326,13 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
       weeklyCourseStats = weeklyStats,
       totalWeeklyCourseMinutes = weeklyStats.sumOf { it.totalMinutes },
       focusGoalSummary = focusGoalSummary,
+      subjectInsights =
+        FocusInsightsCalculator.computeSubjectInsights(
+          focusSessions = focusSessionsInRange,
+          tasksById = tasks.associateBy { it.id },
+          categoriesByKey = categoriesByKey,
+        ),
+      focusHeatmap = FocusInsightsCalculator.computeFocusHeatmap(focusSessionsInRange),
     )
   }
 }

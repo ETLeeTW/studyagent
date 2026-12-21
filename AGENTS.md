@@ -113,7 +113,9 @@
 - **Pomodoro**: `pomodoro_lazy_column`, `pomodoro_timer_text`, `pomodoro_fullscreen_button`, `pomodoro_load_more_focus_button`, `pomodoro_collapse_focus_button`, `pomodoro_load_more_break_button`, `pomodoro_collapse_break_button`
 - **Timetable**: `open_csv_import_button`, `add_course_button`, `open_semester_manager_button`, `delete_current_semester_button`, `semester_chip_<sem>`
 - **Analytics**: `analytics_lazy_column`, `analytics_hero_card`, `analytics_range_0/1/2`, `daily_focus_chart_card`, `focus_deviation_card`, `focus_recent_toggle_button`, `break_recent_toggle_button`, `analytics_session_row_<id>`, `category_donut_chart_card`, `category_completion_chart_card`, `weekly_course_chart_card`
-- **Settings**: `settings_screen_title`, `export_backup_button`, `import_backup_button`
+- **Settings**: `settings_screen_title`, `export_backup_button`, `import_backup_button`, `auto_backup_switch`, `select_auto_backup_folder_button`
+- **Analytics (Insights)**: `analytics_subject_error_card`, `analytics_focus_heatmap_card`
+- **Pomodoro (Enhancements)**: `pomodoro_enhancements_card`, `pomodoro_auto_cycle_switch`, `pomodoro_dnd_switch`
 
 ---
 
@@ -129,6 +131,13 @@
 ---
 
 ## 已完成強化紀錄
+- **CI 修復與五大功能升級（2026-12）**：
+  - 修復 `ExpressiveComponents.kt` 在 Compose M3 1.5 的 `Unresolved reference 'ExposedDropdownMenu'`（補上顯式 `import androidx.compose.material3.ExposedDropdownMenu`）。
+  - **任務卡片與通知雙向升級**：`StudyTaskRowContent` 補上高／中／低優先度「形狀＋圖示＋色彩」雙重指示與 `contentDescription`；`PomodoroNotificationHelper.kt` 精簡標題與動作按鈕（「暫停／繼續」、「紀錄」）。
+  - **桌面小工具（Jetpack Glance 1.2.0）**：新增 `widget/StudyPlannerWidget.kt`、`res/xml/study_planner_widget_info.xml` 與 Manifest receiver，顯示今日專注進度、前 3 筆待辦並支援一鍵啟動番茄鐘（套用 Material 動態色彩）。
+  - **番茄鐘進階專注體驗**：新增純本機 `AudioTrack` 合成 `PomodoroWhiteNoisePlayer.kt`（關閉／白噪音／粉紅／褐噪音與完成提示音），以及 `PomodoroEnhancementsCard.kt`（長休息自動循環進度點與免打擾設定快速跳轉）。
+  - **學習統計深度洞察**：於 `SessionDeviationStats.kt` 新增 `FocusInsightsCalculator`，並於 `AnalyticsInsightCharts.kt` 新增「各科目預估誤差率」與「最常專注時段熱力圖」。
+  - **定期本機自動備份**：新增 `data/backup/AutoBackupWorker.kt`（`AutoBackupScheduler`），搭配 `SyncScreen` SAF 資料夾選擇器（`OpenDocumentTree`）與 WorkManager 定期寫入 JSON 備份（每 12 小時／每日／每週）。
 - **截圖與 M3 Foundations 修正（2026-12）**：修復 `PomodoroScreen` 今日統計卡 `EditorialNumericStyle` 折行爆版與「已暫停」重複膠囊；`MainActivity` 動態切換 `SystemBarStyle` 修復淺色模式狀態列圖示過淺；`AnalyticsCharts` 14 天 X 軸標籤改為不換行且保留首尾間距；`ExpressiveDropdownField` 升級為官方 `ExposedDropdownMenuBox`（等寬對齊＋無障礙焦點）；`TaskReminderWorker` 通知文案依 M3 Content Design 調整為短靜態標題＋動態內文＋精簡動作按鈕。
 - **預測式返回與快捷整合**：`PomodoroScreen` 全螢幕退出與 `ScheduleScreen` FAB 選單已升級為 `PredictiveBackHandler`；新增 `PomodoroTileService` 系統快捷圖塊、`res/xml/locales_config.xml` 與 `strings.xml` 核心字串；`SyncScreen` 新增調色盤即時預覽卡，並移除舊版未使用圖示資源。
 - **App 圖示已替換**：採用 IconKitchen 輸出之 Adaptive Icon（含 Android 13+ Monochrome 主題圖示與 `mdpi`–`xxxhdpi` 各解析度）及 Play Store 512×512 圖示。

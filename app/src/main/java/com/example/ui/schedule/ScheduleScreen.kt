@@ -121,6 +121,9 @@ import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.PriorityHigh
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -865,16 +868,50 @@ private fun StudyTaskRowContent(
             )
           }
 
+          val prioShape =
+            when (task.priority) {
+              com.example.data.model.TaskPriority.HIGH -> RoundedCornerShape(50)
+              com.example.data.model.TaskPriority.MEDIUM -> RoundedCornerShape(6.dp)
+              com.example.data.model.TaskPriority.LOW -> RoundedCornerShape(2.dp)
+            }
+          val prioIcon =
+            when (task.priority) {
+              com.example.data.model.TaskPriority.HIGH -> Icons.Default.PriorityHigh
+              com.example.data.model.TaskPriority.MEDIUM -> Icons.Default.DragHandle
+              com.example.data.model.TaskPriority.LOW -> Icons.Default.ArrowDownward
+            }
           Surface(
-            shape = RoundedCornerShape(6.dp),
+            shape = prioShape,
             color = prioColor.copy(alpha = 0.14f),
+            border =
+              if (task.priority == com.example.data.model.TaskPriority.HIGH) {
+                BorderStroke(1.dp, prioColor.copy(alpha = 0.45f))
+              } else null,
+            modifier =
+              Modifier.semantics {
+                contentDescription = "優先度：${task.priority.label}"
+              },
           ) {
-            Text(
-              text = task.priority.label,
-              style = MaterialTheme.typography.labelSmall,
-              color = prioColor,
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(2.dp),
               modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            ) {
+              Icon(
+                imageVector = prioIcon,
+                contentDescription = null,
+                tint = prioColor,
+                modifier = Modifier.size(12.dp),
+              )
+              Text(
+                text = task.priority.label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight =
+                  if (task.priority == com.example.data.model.TaskPriority.HIGH) FontWeight.Bold
+                  else FontWeight.Medium,
+                color = prioColor,
+              )
+            }
           }
 
           if (parsedNotes.totalCount > 0) {

@@ -66,6 +66,11 @@ class PomodoroTimerController(
 
   private var timerJob: Job? = null
   private var latestTodayFocusCount: Int = 0
+  private val whiteNoisePlayer = PomodoroWhiteNoisePlayer()
+  private var autoLongBreakCycle: Boolean = true
+  private var sessionsBeforeLongBreak: Int = 4
+  private var whiteNoiseMode: WhiteNoiseMode = WhiteNoiseMode.OFF
+  private var dndReminderEnabled: Boolean = false
 
   private val initialRestoreDeferred = CompletableDeferred<Unit>()
   private var mutationVersion: Long = 0L
@@ -93,6 +98,17 @@ class PomodoroTimerController(
         val savedFocus = prefs.pomodoroFocusMinutes.coerceIn(1, 180)
         val savedShort = prefs.pomodoroShortBreakMinutes.coerceIn(1, 60)
         val savedLong = prefs.pomodoroLongBreakMinutes.coerceIn(1, 90)
+        autoLongBreakCycle = prefs.pomodoroAutoLongBreakCycle
+        sessionsBeforeLongBreak = prefs.pomodoroSessionsBeforeLongBreak.coerceIn(2, 8)
+        whiteNoiseMode =
+          runCatching { WhiteNoiseMode.valueOf(prefs.pomodoroWhiteNoiseMode) }
+            .getOrDefault(WhiteNoiseMode.OFF)
+        dndReminderEnabled = prefs.pomodoroDndReminderEnabled
+        if (_state.value.isRunning && _state.value.mode == PomodoroMode.FOCUS) {
+          whiteNoisePlayer.start(whiteNoiseMode)
+        } else {
+          whiteNoisePlayer.stop()
+        }
         _state.update { current ->
           if (!current.isActiveSession) {
             val targetMins =
@@ -129,6 +145,7 @@ class PomodoroTimerController(
   }
 
   internal fun disposeForTest() {
+    whiteNoisePlayer.release()
     timerJob?.cancel()
     timerJob = null
     scope.coroutineContext[Job]?.cancel()
@@ -433,6 +450,11 @@ class PomodoroTimerController(
       alarmScheduler.cancel()
     }
 
+    if (_state.value.mode == PomodoroMode.FOCUS && whiteNoiseMode != WhiteNoiseMode.OFF) {
+      whiteNoisePlayer.start(whiteNoiseMode)
+    } else {
+      whiteNoisePlayer.stop()
+    }
     syncLiveService()
     ensureTimerLoopRunning()
   }
@@ -496,6 +518,7 @@ class PomodoroTimerController(
     alarmScheduler.cancel()
     activeTargetElapsedRealtimeMs = 0L
     activeTargetEpochMs = 0L
+    whiteNoisePlayer.stop()
     _state.update { it.copy(isRunning = false) }
     if (persistAfterPause) {
       persistCurrentState()
@@ -633,6 +656,8 @@ class PomodoroTimerController(
 
   private fun recordAndAdvance(finishedSnapshot: PomodoroTimerSnapshot, actualSec: Int) {
     triggerVibration()
+    whiteNoisePlayer.stop()
+    whiteNoisePlayer.playCompletionChime()
     val finishedMode = finishedSnapshot.mode
     val targetSec = finishedSnapshot.totalSeconds
     val deviationSec = actualSec - targetSec
@@ -660,7 +685,7 @@ class PomodoroTimerController(
 
     if (finishedMode == PomodoroMode.FOCUS) {
       val nextBreak =
-        if ((latestTodayFocusCount + 1) % 4 == 0) {
+        if (autoLongBreakCycle && (latestTodayFocusCount + 1) % sessionsBeforeLongBreak.coerceIn(2, 8) == 0) {
           PomodoroMode.LONG_BREAK
         } else {
           PomodoroMode.SHORT_BREAK
@@ -733,6 +758,28 @@ class PomodoroTimerController(
     runCatching {
       appContext.stopService(Intent(appContext, PomodoroTimerService::class.java))
     }
+  }
+
+  fun setWhiteNoiseMode(mode: WhiteNoiseMode) {
+    whiteNoiseMode = mode
+    scope.launch { repository.setPomodoroWhiteNoiseMode(mode.name) }
+    if (_state.value.isRunning && _state.value.mode == PomodoroMode.FOCUS && mode != WhiteNoiseMode.OFF) {
+      whiteNoisePlayer.start(mode)
+    } else {
+      whiteNoisePlayer.stop()
+    }
+  }
+
+  fun setCycleSettings(autoCycle: Boolean, sessionsCount: Int) {
+    val safeCount = sessionsCount.coerceIn(2, 8)
+    autoLongBreakCycle = autoCycle
+    sessionsBeforeLongBreak = safeCount
+    scope.launch { repository.setPomodoroCycleSettings(autoCycle, safeCount) }
+  }
+
+  fun setDndReminderEnabled(enabled: Boolean) {
+    dndReminderEnabled = enabled
+    scope.launch { repository.setPomodoroDndReminderEnabled(enabled) }
   }
 
   private fun triggerVibration() {

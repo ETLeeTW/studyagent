@@ -258,29 +258,29 @@ object PomodoroNotificationHelper {
 
     val title =
       when (liveState) {
-        PomodoroLiveState.NORMAL -> "${state.mode.label} · $timeLabel"
-        PomodoroLiveState.ENDING_SOON -> "${state.mode.label}即將結束 · $timeLabel"
+        PomodoroLiveState.NORMAL -> "${state.mode.label}中"
+        PomodoroLiveState.ENDING_SOON -> "即將結束"
         PomodoroLiveState.ENDED -> "${state.mode.label}已結束"
-        PomodoroLiveState.OVERTIME -> "${state.mode.label}已超時 $timeLabel"
-        PomodoroLiveState.PAUSED -> "${state.mode.label}已暫停 · $timeLabel"
+        PomodoroLiveState.OVERTIME -> "${state.mode.label}已超時"
+        PomodoroLiveState.PAUSED -> "${state.mode.label}已暫停"
       }
 
     val detailText =
       when (liveState) {
-        PomodoroLiveState.NORMAL -> "已計時 $elapsedLabel · $taskLabel"
-        PomodoroLiveState.ENDING_SOON -> "即將達目標 · 已計時 $elapsedLabel · $taskLabel"
+        PomodoroLiveState.NORMAL -> "剩 $timeLabel · $taskLabel"
+        PomodoroLiveState.ENDING_SOON -> "剩 $timeLabel · $taskLabel"
         PomodoroLiveState.ENDED -> {
           val dev = state.elapsedSeconds - state.totalSeconds
           val devText =
             when {
-              dev > 0 -> "（超時 ${StudyFormatters.formatDurationSeconds(dev)}）"
-              dev < 0 -> "（提前 ${StudyFormatters.formatDurationSeconds(-dev)}）"
-              else -> "（準時）"
+              dev > 0 -> "超時 ${StudyFormatters.formatDurationSeconds(dev)}"
+              dev < 0 -> "提前 ${StudyFormatters.formatDurationSeconds(-dev)}"
+              else -> "準時"
             }
-          "實際 $elapsedLabel$devText · $taskLabel"
+          "$elapsedLabel ($devText) · $taskLabel"
         }
         PomodoroLiveState.OVERTIME -> "累計 $elapsedLabel · $taskLabel"
-        PomodoroLiveState.PAUSED -> "累計 $elapsedLabel · $taskLabel"
+        PomodoroLiveState.PAUSED -> "剩 $timeLabel · $taskLabel"
       }
 
     val maxProgress = state.totalSeconds.coerceAtLeast(1)
@@ -434,7 +434,7 @@ object PomodoroNotificationHelper {
       )
       builder.addAction(
         0,
-        "停止並紀錄",
+        "紀錄",
         stopPendingIntent,
       )
     }
@@ -509,13 +509,13 @@ object PomodoroNotificationHelper {
       NotificationCompat.Builder(context, CHANNEL_ALERT_ID)
         .setSmallIcon(R.drawable.ic_timer_overtime)
         .setColor(COLOR_OVERTIME)
-        .setContentTitle("${state.mode.label}已達目標時間")
-        .setContentText("已進入超時計時，請手動停止並紀錄。")
+        .setContentTitle("${state.mode.label}已達標")
+        .setContentText("已進入超時，請點擊紀錄。")
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setCategory(NotificationCompat.CATEGORY_ALARM)
         .setAutoCancel(true)
         .setContentIntent(contentPendingIntent)
-        .addAction(0, "停止並紀錄", stopPendingIntent)
+        .addAction(0, "紀錄", stopPendingIntent)
         .build()
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

@@ -35,6 +35,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import com.example.data.backup.AutoBackupScheduler
 
 class StudyRepository(
   private val appContext: Context,
@@ -537,6 +538,27 @@ class StudyRepository(
 
   suspend fun setScreenOrientationMode(mode: ScreenOrientationMode) {
     preferencesRepository.setScreenOrientationMode(mode)
+  }
+
+  suspend fun setPomodoroCycleSettings(autoCycle: Boolean, sessionsBeforeLongBreak: Int) {
+    preferencesRepository.setPomodoroCycleSettings(autoCycle, sessionsBeforeLongBreak)
+  }
+
+  suspend fun setPomodoroWhiteNoiseMode(modeName: String) {
+    preferencesRepository.setPomodoroWhiteNoiseMode(modeName)
+  }
+
+  suspend fun setPomodoroDndReminderEnabled(enabled: Boolean) {
+    preferencesRepository.setPomodoroDndReminderEnabled(enabled)
+  }
+
+  suspend fun setAutoBackupConfig(enabled: Boolean, intervalHours: Int, folderUri: String) {
+    preferencesRepository.setAutoBackupConfig(enabled, intervalHours, folderUri)
+    AutoBackupScheduler.scheduleOrCancel(appContext, enabled && folderUri.isNotBlank(), intervalHours)
+  }
+
+  suspend fun updateLastAutoBackupInfo(timestampMillis: Long, summary: String) {
+    preferencesRepository.updateLastAutoBackupInfo(timestampMillis, summary)
   }
 
   suspend fun syncWithLocalCalendar(): SyncResult = syncManager.syncNow()

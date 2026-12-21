@@ -168,4 +168,13 @@ data class SyncPreferencesState(
   val themePalette: AppThemePalette = AppThemePalette.OCEAN,
   val dynamicColorEnabled: Boolean = true,
   val screenOrientationMode: ScreenOrientationMode = ScreenOrientationMode.AUTO,
+  val pomodoroAutoLongBreakCycle: Boolean = true,
+  val pomodoroSessionsBeforeLongBreak: Int = 4,
+  val pomodoroWhiteNoiseMode: String = "OFF",
+  val pomodoroDndReminderEnabled: Boolean = false,
+  val autoBackupEnabled: Boolean = false,
+  val autoBackupIntervalHours: Int = 24,
+  val autoBackupFolderUri: String = "",
+  val lastAutoBackupTimestampMillis: Long? = null,
+  val lastAutoBackupSummary: String = "",
 )

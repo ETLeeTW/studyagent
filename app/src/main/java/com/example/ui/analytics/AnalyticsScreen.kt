@@ -177,6 +177,23 @@ fun AnalyticsScreen(
             }
           }
 
+          item(key = "analytics_wide_insights_row") {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(14.dp),
+              verticalAlignment = Alignment.Top,
+            ) {
+              SubjectErrorRateCard(
+                insights = uiState.subjectInsights,
+                modifier = Modifier.weight(1f),
+              )
+              FocusHeatmapCard(
+                cells = uiState.focusHeatmap,
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+
           item(key = "analytics_weekly_course") {
             WeeklyCourseLoadChartCard(
               weeklyStats = uiState.weeklyCourseStats,
@@ -222,6 +239,14 @@ fun AnalyticsScreen(
 
           item(key = "analytics_category_completion") {
             CategoryCompletionChartCard(categoryStats = uiState.categoryStats)
+          }
+
+          item(key = "analytics_subject_error") {
+            SubjectErrorRateCard(insights = uiState.subjectInsights)
+          }
+
+          item(key = "analytics_focus_heatmap") {
+            FocusHeatmapCard(cells = uiState.focusHeatmap)
           }
 
           item(key = "analytics_weekly_course") {
