@@ -1,19 +1,22 @@
 package com.example.ui.schedule
 
 import android.Manifest
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,22 +30,27 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AssistChip
@@ -52,7 +60,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,35 +74,44 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
 import com.example.domain.NotesChecklistCodec
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
-import com.example.ui.components.ExpressiveFloatingToolbar
 import com.example.ui.components.ExpressiveLoadMoreFooter
 import com.example.ui.components.ExpressiveMorphingLoader
 import com.example.ui.components.ExpressiveSegmentedSwipeItem
 import com.example.ui.components.ExpressiveWavyProgressBar
+import com.example.ui.theme.EditorialNumericStyle
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
@@ -118,11 +134,18 @@ fun ScheduleScreen(
   val context = LocalContext.current
 
   var showTaskSheet by remember { mutableStateOf(false) }
+  var openBatchImportOnSheet by remember { mutableStateOf(false) }
   var editingTask by remember { mutableStateOf<StudyTaskEntity?>(null) }
   var showCalendarFilterSheet by remember { mutableStateOf(false) }
   var showFilterSheet by remember { mutableStateOf(false) }
   var showCategoryManagerSheet by remember { mutableStateOf(false) }
   var calendarDayLimit by remember(uiState.selectedDateKey) { mutableIntStateOf(CALENDAR_DAY_PAGE_SIZE) }
+  var toolbarExpanded by rememberSaveable { mutableStateOf(true) }
+  var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+
+  BackHandler(enabled = fabMenuExpanded) {
+    fabMenuExpanded = false
+  }
 
   val scheduleFileLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -170,8 +193,8 @@ fun ScheduleScreen(
           Column {
             Text(
               text = "學習時程",
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
+              style = MaterialTheme.typography.headlineMedium,
+              fontWeight = FontWeight.ExtraBold,
             )
             Text(
               text = StudyFormatters.formatDateOnly(System.currentTimeMillis()),
@@ -218,7 +241,7 @@ fun ScheduleScreen(
             modifier = Modifier.testTag("quick_sync_button"),
           ) {
             if (uiState.isSyncing) {
-              ExpressiveMorphingLoader(size = 22.dp)
+              ExpressiveMorphingLoader(size = 24.dp)
             } else {
               Icon(
                 imageVector = Icons.Default.Sync,
@@ -233,67 +256,35 @@ fun ScheduleScreen(
           ),
       )
     },
-    floatingActionButton = {
-      ExpressiveFloatingToolbar(
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-      ) {
-        IconButton(
-          onClick = onNavigateToAnalytics,
-          modifier = Modifier.testTag("toolbar_analytics_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Default.BarChart,
-            contentDescription = "查看統計圖表",
-            tint = MaterialTheme.colorScheme.primary,
-          )
-        }
-        Button(
-          onClick = {
-            editingTask = null
-            showTaskSheet = true
-          },
-          shape = RoundedCornerShape(24.dp),
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.primary,
-              contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-          contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-          modifier = Modifier.testTag("add_task_fab"),
-        ) {
-          Icon(imageVector = Icons.Default.Add, contentDescription = null)
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("新增排程")
-        }
-      }
-    },
   ) { innerPadding ->
-    Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-      ExpressiveConnectedSegmentedRow(
-        items = ScheduleViewMode.entries,
-        selectedItem = uiState.viewMode,
-        onSelect = viewModel::setViewMode,
-        labelOf = { it.label },
-        tagOf = { _, mode -> "schedule_view_${mode.name.lowercase()}" },
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-      )
+    Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+      Column(modifier = Modifier.fillMaxSize()) {
+        ExpressiveConnectedSegmentedRow(
+          items = ScheduleViewMode.entries,
+          selectedItem = uiState.viewMode,
+          onSelect = viewModel::setViewMode,
+          labelOf = { it.label },
+          tagOf = { _, mode -> "schedule_view_${mode.name.lowercase()}" },
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
 
-      AnimatedContent(
-        targetState = uiState.viewMode,
-        transitionSpec = {
-          (fadeIn(animationSpec = tween(220)) +
-            slideInVertically(animationSpec = ExpressiveMotion.spatialSpring()) { it / 18 })
-            .togetherWith(fadeOut(animationSpec = tween(150)))
-        },
-        label = "schedule_view_mode_transition",
-        modifier = Modifier.weight(1f).fillMaxWidth(),
-      ) { viewMode ->
-        LazyColumn(
-          modifier = Modifier.fillMaxSize().testTag("schedule_lazy_column"),
-          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-          verticalArrangement = Arrangement.spacedBy(if (viewMode == ScheduleViewMode.GANTT) 12.dp else 3.dp),
-        ) {
+        AnimatedContent(
+          targetState = uiState.viewMode,
+          transitionSpec = {
+            (fadeIn(animationSpec = tween(220)) +
+              slideInVertically(animationSpec = ExpressiveMotion.spatialSpring()) { it / 18 })
+              .togetherWith(fadeOut(animationSpec = tween(150)))
+          },
+          label = "schedule_view_mode_transition",
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) { viewMode ->
+          LazyColumn(
+            modifier =
+              Modifier.fillMaxSize()
+                .testTag("schedule_lazy_column"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(if (viewMode == ScheduleViewMode.GANTT) 12.dp else 3.dp),
+          ) {
           when (viewMode) {
             ScheduleViewMode.LIST -> {
               item(key = "list_overview") {
@@ -336,6 +327,7 @@ fun ScheduleScreen(
                     onClearFilters = { viewModel.resetFilters(keepSearch = false) },
                     onAddTask = {
                       editingTask = null
+                      openBatchImportOnSheet = false
                       showTaskSheet = true
                     },
                   )
@@ -374,8 +366,8 @@ fun ScheduleScreen(
                     totalCount = uiState.displayedTasks.size,
                     onSwipeRemove = { viewModel.deleteTask(task) },
                     containerColor =
-                      if (task.isCompleted) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                      else MaterialTheme.colorScheme.surface,
+                      if (task.isCompleted) MaterialTheme.colorScheme.surfaceContainer
+                      else MaterialTheme.colorScheme.surfaceContainerLow,
                     tonalElevation = if (task.isCompleted) 0.dp else 1.dp,
                     removeLabel = "移除",
                     swipeTestTag = "task_swipe_${task.id}",
@@ -388,6 +380,7 @@ fun ScheduleScreen(
                       onToggleChecklistItem = { itemIdx -> viewModel.toggleChecklistItem(task, itemIdx) },
                       onClick = {
                         editingTask = task
+                        openBatchImportOnSheet = false
                         showTaskSheet = true
                       },
                       onStartPomodoro = { onStartPomodoroForTask(task.id) },
@@ -426,6 +419,7 @@ fun ScheduleScreen(
                 },
                 onTaskClick = { task ->
                   editingTask = task
+                  openBatchImportOnSheet = false
                   showTaskSheet = true
                 },
                 onDeleteTask = { task -> viewModel.deleteTask(task) },
@@ -444,15 +438,96 @@ fun ScheduleScreen(
                 onSelectCategory = viewModel::setCategoryFilter,
                 onTaskClick = { task ->
                   editingTask = task
+                  openBatchImportOnSheet = false
                   showTaskSheet = true
                 },
                 onAddTask = {
                   editingTask = null
+                  openBatchImportOnSheet = false
                   showTaskSheet = true
                 },
               )
             }
           }
+        }
+      }
+      }
+
+      AnimatedVisibility(
+        visible = fabMenuExpanded,
+        enter = fadeIn(animationSpec = tween(180)),
+        exit = fadeOut(animationSpec = tween(150)),
+        modifier = Modifier.fillMaxSize().zIndex(1f),
+      ) {
+        Box(
+          modifier =
+            Modifier.fillMaxSize()
+              .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.24f))
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { fabMenuExpanded = false },
+              )
+        )
+      }
+
+      Row(
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .padding(16.dp)
+            .zIndex(2f),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Surface(
+          shape = RoundedCornerShape(24.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          shadowElevation = 4.dp,
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            IconButton(
+              onClick = onNavigateToAnalytics,
+              modifier = Modifier.testTag("toolbar_analytics_button"),
+            ) {
+              Icon(imageVector = Icons.Default.BarChart, contentDescription = "查看統計圖表")
+            }
+            IconButton(
+              onClick = { showFilterSheet = true },
+              modifier = Modifier.testTag("toolbar_filter_button"),
+            ) {
+              Icon(imageVector = Icons.Default.FilterList, contentDescription = "進階篩選排程")
+            }
+            IconButton(
+              onClick = { showCategoryManagerSheet = true },
+              modifier = Modifier.testTag("fab_menu_categories"),
+            ) {
+              Icon(imageVector = Icons.Default.Category, contentDescription = "管理任務類型")
+            }
+          }
+        }
+
+        Button(
+          onClick = {
+            editingTask = null
+            openBatchImportOnSheet = false
+            showTaskSheet = true
+          },
+          shape = RoundedCornerShape(24.dp),
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("add_task_fab"),
+        ) {
+          Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("新增排程", maxLines = 1, softWrap = false)
         }
       }
     }
@@ -494,6 +569,7 @@ fun ScheduleScreen(
       categoriesByKey = uiState.categoriesByKey,
       defaultReminderMinutesBefore = uiState.syncPreferences.defaultReminderMinutesBefore,
       courseSuggestions = uiState.courseSuggestions,
+      initialBatchImport = openBatchImportOnSheet,
       importState = importState,
       onImportInputChange = viewModel::updateImportInput,
       onSelectImportFormat = viewModel::selectImportFormat,
@@ -567,12 +643,13 @@ private fun ScheduleOverviewCard(
 ) {
   val total = unfinishedCount + completedCount
   val progress = if (total == 0) 0f else completedCount.toFloat() / total.toFloat()
+  val completionPct = (progress * 100f).toInt().coerceIn(0, 100)
   val gradient =
     Brush.linearGradient(
       colors =
         listOf(
           MaterialTheme.colorScheme.primaryContainer,
-          MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+          MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
         )
     )
 
@@ -583,20 +660,38 @@ private fun ScheduleOverviewCard(
       CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().background(gradient).padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      modifier = Modifier.fillMaxWidth().background(gradient).padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
       ) {
-        Text(
-          text = "學習概覽",
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onPrimaryContainer,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = "學習概覽",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+          )
+          Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Text(
+              text = "${completionPct}%",
+              style = EditorialNumericStyle,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+              text = "整體完成率",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+              modifier = Modifier.padding(bottom = 5.dp),
+            )
+          }
+        }
         AssistChip(
           onClick = onOpenSyncSettings,
           label = {
@@ -625,7 +720,7 @@ private fun ScheduleOverviewCard(
       ExpressiveWavyProgressBar(
         progress = progress,
         activeColor = MaterialTheme.colorScheme.primary,
-        trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+        trackColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f),
       )
 
       Row(
@@ -665,7 +760,7 @@ private fun OverviewMetricPill(
     shape = MaterialTheme.shapes.medium,
     color =
       if (isAlert) MaterialTheme.colorScheme.errorContainer
-      else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+      else MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f),
   ) {
     Column(
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -674,7 +769,7 @@ private fun OverviewMetricPill(
       Text(
         text = value,
         style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.titleLarge.fontSize),
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
         color =
           if (isAlert) MaterialTheme.colorScheme.onErrorContainer
           else MaterialTheme.colorScheme.onSurface,
@@ -914,7 +1009,8 @@ private fun ScheduleEmptyStateCard(
   Card(
     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
     shape = MaterialTheme.shapes.large,
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(24.dp),

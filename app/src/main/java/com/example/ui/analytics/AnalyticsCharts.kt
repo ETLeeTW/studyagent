@@ -7,6 +7,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.PomodoroMode
 import com.example.domain.SessionDeviationSummary
 import com.example.ui.components.ExpressiveSegmentedSurface
+import com.example.ui.theme.EditorialNumericStyle
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
@@ -105,53 +107,87 @@ fun DailyFocusBarChartCard(
   val maxMinutes =
     remember(stats) { (stats.maxOfOrNull { it.chartMinutes } ?: 0f).coerceAtLeast(30f) }
   val hasAnyData = stats.any { it.actualSeconds > 0 }
+  val peakIndex =
+    remember(stats) {
+      if (!hasAnyData) -1 else stats.indices.maxByOrNull { stats[it].actualSeconds } ?: -1
+    }
+  val peakStat = stats.getOrNull(peakIndex)
 
   Card(
     modifier = modifier.fillMaxWidth().testTag("daily_focus_chart_card"),
     shape = MaterialTheme.shapes.extraLarge,
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
       ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
             text = "專注趨勢",
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
           )
           Text(
-            text = "$totalSessions 次 · ${StudyFormatters.formatDurationSeconds(totalSeconds)}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = StudyFormatters.formatDurationSeconds(totalSeconds),
+            style = EditorialNumericStyle.copy(fontSize = MaterialTheme.typography.headlineMedium.fontSize),
+            color = MaterialTheme.colorScheme.primary,
           )
-          if (totalSessions > 0) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
             Text(
-              text = "偏差 ${StudyFormatters.formatDeviationSeconds(totalDeviationSeconds)}",
+              text = "$totalSessions 次專注",
               style = MaterialTheme.typography.labelMedium,
-              color =
-                when {
-                  totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.error
-                  totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.tertiary
-                  else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (totalSessions > 0) {
+              Text(
+                text = "· 偏差 ${StudyFormatters.formatDeviationSeconds(totalDeviationSeconds)}",
+                style = MaterialTheme.typography.labelMedium,
+                color =
+                  when {
+                    totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.error
+                    totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                  },
+              )
+            }
           }
         }
-        Surface(
-          shape = MaterialTheme.shapes.medium,
-          color = MaterialTheme.colorScheme.secondaryContainer,
+        Column(
+          horizontalAlignment = Alignment.End,
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Text(
-            text = "日均 ${StudyFormatters.formatDurationSeconds(averageSeconds)}",
-            style = MonoBadgeTextStyle,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-          )
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+          ) {
+            Text(
+              text = "日均 ${StudyFormatters.formatDurationSeconds(averageSeconds)}",
+              style = MonoBadgeTextStyle,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+          }
+          if (peakStat != null && peakStat.actualSeconds > 0) {
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = MaterialTheme.colorScheme.tertiaryContainer,
+            ) {
+              Text(
+                text = "峰值 ${StudyFormatters.formatDurationSeconds(peakStat.actualSeconds)}",
+                style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+              )
+            }
+          }
         }
       }
 
@@ -159,16 +195,28 @@ fun DailyFocusBarChartCard(
         val item = selectedIndex?.let { stats.getOrNull(it) }
         if (item != null) {
           Surface(
-            shape = MaterialTheme.shapes.small,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+            modifier = Modifier.fillMaxWidth(),
           ) {
-            Text(
-              text =
-                "${item.fullLabel}：實際 ${StudyFormatters.formatDurationSeconds(item.actualSeconds)}（${item.sessionCount} 次）· 偏差 ${StudyFormatters.formatDeviationSeconds(item.deviationSeconds)}",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.onPrimaryContainer,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            )
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "${item.fullLabel} · ${item.sessionCount} 次",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+              )
+              Text(
+                text =
+                  "${StudyFormatters.formatDurationSeconds(item.actualSeconds)} (${StudyFormatters.formatDeviationSeconds(item.deviationSeconds)})",
+                style = MonoBadgeTextStyle,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+              )
+            }
           }
         }
       }
@@ -177,9 +225,9 @@ fun DailyFocusBarChartCard(
         Box(
           modifier =
             Modifier.fillMaxWidth()
-              .height(160.dp)
-              .clip(MaterialTheme.shapes.medium)
-              .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+              .height(168.dp)
+              .clip(MaterialTheme.shapes.large)
+              .background(MaterialTheme.colorScheme.surfaceContainer),
           contentAlignment = Alignment.Center,
         ) {
           Text(
@@ -189,84 +237,128 @@ fun DailyFocusBarChartCard(
           )
         }
       } else {
-        val barPrimary = MaterialTheme.colorScheme.secondary
-        val barMuted = MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f)
-        val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        val barPrimary = MaterialTheme.colorScheme.primary
+        val barAccent = MaterialTheme.colorScheme.secondary
+        val barMuted = MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
+        val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         val avgLineColor = MaterialTheme.colorScheme.tertiary
+        val peakDotColor = MaterialTheme.colorScheme.tertiary
+        val surfaceDotRing = MaterialTheme.colorScheme.surfaceContainerLow
 
-        Canvas(
-          modifier =
-            Modifier.fillMaxWidth()
-              .height(176.dp)
-              .pointerInput(stats) {
-                detectTapGestures { offset ->
-                  if (stats.isNotEmpty()) {
-                    val slotWidth = size.width.toFloat() / stats.size
-                    val tappedIdx = (offset.x / slotWidth).toInt().coerceIn(0, stats.lastIndex)
-                    selectedIndex = tappedIdx
+        Box(modifier = Modifier.fillMaxWidth().height(186.dp)) {
+          Canvas(
+            modifier =
+              Modifier.fillMaxSize()
+                .pointerInput(stats) {
+                  detectTapGestures { offset ->
+                    if (stats.isNotEmpty()) {
+                      val slotWidth = size.width.toFloat() / stats.size
+                      val tappedIdx = (offset.x / slotWidth).toInt().coerceIn(0, stats.lastIndex)
+                      selectedIndex = tappedIdx
+                    }
                   }
                 }
-              }
-        ) {
-          val chartBottom = size.height - 8.dp.toPx()
-          val chartTop = 12.dp.toPx()
-          val chartHeight = (chartBottom - chartTop).coerceAtLeast(1f)
-          val count = stats.size.coerceAtLeast(1)
-          val slotWidth = size.width / count
-          val barWidth = (slotWidth * 0.56f).coerceIn(6.dp.toPx(), 26.dp.toPx())
+          ) {
+            val chartBottom = size.height - 8.dp.toPx()
+            val chartTop = 16.dp.toPx()
+            val chartHeight = (chartBottom - chartTop).coerceAtLeast(1f)
+            val count = stats.size.coerceAtLeast(1)
+            val slotWidth = size.width / count
+            val baseBarWidth = (slotWidth * 0.56f).coerceIn(6.dp.toPx(), 28.dp.toPx())
 
-          // Horizontal reference grid lines
-          listOf(0.5f, 1f).forEach { fraction ->
-            val y = chartBottom - chartHeight * fraction
-            drawLine(
-              color = gridColor,
-              start = Offset(0f, y),
-              end = Offset(size.width, y),
-              strokeWidth = 1.dp.toPx(),
-              pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)),
-            )
-          }
+            // Horizontal reference grid lines
+            listOf(0.5f, 1f).forEach { fraction ->
+              val y = chartBottom - chartHeight * fraction
+              drawLine(
+                color = gridColor,
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)),
+              )
+            }
 
-          // Average dashed line
-          if (averageMinutes > 0f) {
-            val avgY = chartBottom - chartHeight * (averageMinutes / maxMinutes).coerceIn(0f, 1f)
-            drawLine(
-              color = avgLineColor,
-              start = Offset(0f, avgY),
-              end = Offset(size.width, avgY),
-              strokeWidth = 1.8.dp.toPx(),
-              pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
-            )
-          }
+            val currentReveal = revealProgressState.value
+            stats.forEachIndexed { idx, stat ->
+              val ratio = (stat.chartMinutes / maxMinutes).coerceIn(0f, 1f)
+              val isSelected = selectedIndex == idx
+              val isPeak = idx == peakIndex && stat.actualSeconds > 0
+              val barWidth =
+                if (isSelected) (baseBarWidth * 1.16f).coerceAtMost(slotWidth * 0.84f)
+                else baseBarWidth
+              val animatedHeight = (chartHeight * ratio * currentReveal).coerceIn(0f, chartHeight)
+              val left = idx * slotWidth + (slotWidth - barWidth) / 2f
+              val top = chartBottom - animatedHeight
+              val radius = (barWidth / 2f).coerceAtMost(14.dp.toPx())
 
-          val currentReveal = revealProgressState.value
-          stats.forEachIndexed { idx, stat ->
-            val ratio = (stat.chartMinutes / maxMinutes).coerceIn(0f, 1f)
-            val animatedHeight = (chartHeight * ratio * currentReveal).coerceIn(0f, chartHeight)
-            val left = idx * slotWidth + (slotWidth - barWidth) / 2f
-            val top = chartBottom - animatedHeight
-            val isSelected = selectedIndex == idx
-            val radius = (barWidth / 2f).coerceAtMost(10.dp.toPx())
-
-            // Subtle track behind bar
-            drawRoundRect(
-              color = gridColor.copy(alpha = 0.16f),
-              topLeft = Offset(left, chartTop),
-              size = Size(barWidth, chartHeight),
-              cornerRadius = CornerRadius(radius, radius),
-            )
-
-            if (animatedHeight > 1f) {
+              // M3 Expressive capsule tonal track behind bar
               drawRoundRect(
-                brush =
-                  Brush.verticalGradient(
-                    colors =
-                      if (isSelected) listOf(barPrimary, barPrimary.copy(alpha = 0.8f))
-                      else listOf(barMuted, barMuted.copy(alpha = 0.65f))
-                  ),
-                topLeft = Offset(left, top),
-                size = Size(barWidth, animatedHeight),
+                color = trackColor,
+                topLeft = Offset(left, chartTop),
+                size = Size(barWidth, chartHeight),
                 cornerRadius = CornerRadius(radius, radius),
+              )
+
+              if (animatedHeight > 1f) {
+                drawRoundRect(
+                  brush =
+                    Brush.verticalGradient(
+                      colors =
+                        when {
+                          isSelected -> listOf(barPrimary, barAccent)
+                          isPeak -> listOf(barAccent, barAccent.copy(alpha = 0.78f))
+                          else -> listOf(barMuted, barMuted.copy(alpha = 0.65f))
+                        }
+                    ),
+                  topLeft = Offset(left, top),
+                  size = Size(barWidth, animatedHeight),
+                  cornerRadius = CornerRadius(radius, radius),
+                )
+
+                // Peak / Selected dot callout at top of capsule bar
+                if (isPeak || isSelected) {
+                  val cx = left + barWidth / 2f
+                  val dotCy = (top - 6.dp.toPx()).coerceAtLeast(6.dp.toPx())
+                  drawCircle(
+                    color = surfaceDotRing,
+                    radius = 5.dp.toPx(),
+                    center = Offset(cx, dotCy),
+                  )
+                  drawCircle(
+                    color = if (isSelected) barPrimary else peakDotColor,
+                    radius = 3.2.dp.toPx(),
+                    center = Offset(cx, dotCy),
+                  )
+                }
+              }
+            }
+
+            // Average dashed line rendered across bars
+            if (averageMinutes > 0f) {
+              val avgY = chartBottom - chartHeight * (averageMinutes / maxMinutes).coerceIn(0f, 1f)
+              drawLine(
+                color = avgLineColor,
+                start = Offset(0f, avgY),
+                end = Offset(size.width, avgY),
+                strokeWidth = 1.8.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
+              )
+            }
+          }
+
+          if (averageMinutes > 0f) {
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.92f),
+              modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp),
+            ) {
+              Text(
+                text = "均線",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
               )
             }
           }
@@ -285,13 +377,26 @@ fun DailyFocusBarChartCard(
         ) {
           stats.forEachIndexed { idx, stat ->
             if (idx % step == 0 || idx == stats.lastIndex) {
-              Text(
-                text = stat.shortLabel,
-                style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+              val isSelected = selectedIndex == idx
+              Surface(
+                shape = RoundedCornerShape(999.dp),
                 color =
-                  if (selectedIndex == idx) MaterialTheme.colorScheme.secondary
-                  else MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+                  if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                  else Color.Transparent,
+                modifier =
+                  Modifier.clip(RoundedCornerShape(999.dp))
+                    .clickable { selectedIndex = idx },
+              ) {
+                Text(
+                  text = stat.shortLabel,
+                  style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                  color =
+                    if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+              }
             }
           }
         }
@@ -315,14 +420,15 @@ fun FocusDeviationCard(
   Card(
     modifier = modifier.fillMaxWidth().testTag("focus_deviation_card"),
     shape = MaterialTheme.shapes.extraLarge,
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
       Text(
         text = "計時偏差",
         style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
       )
 
       DeviationSummarySection(
@@ -440,7 +546,7 @@ private fun CollapsibleDeviationSessionGroup(
         ExpressiveSegmentedSurface(
           index = index,
           totalCount = visibleTotal,
-          containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
+          containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
           tonalElevation = 0.dp,
         ) { _ ->
           DeviationSessionRow(
@@ -464,7 +570,7 @@ private fun CollapsibleDeviationSessionGroup(
             ExpressiveSegmentedSurface(
               index = previewItems.size + offset,
               totalCount = items.size,
-              containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
+              containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
               tonalElevation = 0.dp,
             ) { _ ->
               DeviationSessionRow(
@@ -768,14 +874,15 @@ fun CategoryDonutChartCard(
   Card(
     modifier = modifier.fillMaxWidth().testTag("category_donut_chart_card"),
     shape = MaterialTheme.shapes.extraLarge,
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
       Text(
         text = "類型分佈",
         style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
       )
 
       if (nonEmpty.isEmpty()) {
@@ -906,14 +1013,15 @@ fun CategoryCompletionChartCard(
   Card(
     modifier = modifier.fillMaxWidth().testTag("category_completion_chart_card"),
     shape = MaterialTheme.shapes.extraLarge,
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Text(
         text = "類型完成率",
         style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
       )
 
       if (nonEmpty.isEmpty()) {
@@ -950,9 +1058,9 @@ fun CategoryCompletionChartCard(
             Box(
               modifier =
                 Modifier.fillMaxWidth()
-                  .height(12.dp)
+                  .height(14.dp)
                   .clip(CircleShape)
-                  .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                  .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
               val minVisibleFraction = if (stat.completedCount > 0) 0.04f else 0f
               Box(
@@ -982,6 +1090,18 @@ fun WeeklyCourseLoadChartCard(
   val today = remember { StudyFormatters.todayDayOfWeek() }
   val maxMinutes = remember(weeklyStats) { (weeklyStats.maxOfOrNull { it.totalMinutes } ?: 0).coerceAtLeast(120) }
   val hasCourses = weeklyStats.any { it.totalMinutes > 0 }
+  val peakIndex =
+    remember(weeklyStats) {
+      if (!hasCourses) -1 else weeklyStats.indices.maxByOrNull { weeklyStats[it].totalMinutes } ?: -1
+    }
+  var selectedIndex by
+    remember(weeklyStats) {
+      mutableStateOf(
+        weeklyStats.indexOfFirst { it.dayOfWeek == today && it.totalMinutes > 0 }
+          .takeIf { it >= 0 }
+          ?: peakIndex.takeIf { it >= 0 }
+      )
+    }
 
   var revealStarted by remember(weeklyStats) { mutableStateOf(false) }
   LaunchedEffect(weeklyStats) { revealStarted = true }
@@ -995,8 +1115,9 @@ fun WeeklyCourseLoadChartCard(
   Card(
     modifier = modifier.fillMaxWidth().testTag("weekly_course_chart_card"),
     shape = MaterialTheme.shapes.extraLarge,
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
   ) {
     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Row(
@@ -1004,17 +1125,31 @@ fun WeeklyCourseLoadChartCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
             text = "每週課時",
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
           )
           Text(
             text = StudyFormatters.formatDurationMinutes(totalWeeklyMinutes),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = EditorialNumericStyle.copy(fontSize = MaterialTheme.typography.headlineSmall.fontSize),
+            color = MaterialTheme.colorScheme.primary,
           )
+        }
+        val selectedStat = selectedIndex?.let { weeklyStats.getOrNull(it) }
+        if (selectedStat != null && hasCourses) {
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+          ) {
+            Text(
+              text = "${selectedStat.shortLabel} ${String.format(Locale.US, "%.1fh", selectedStat.hours)}",
+              style = MonoBadgeTextStyle,
+              color = MaterialTheme.colorScheme.onTertiaryContainer,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+          }
         }
       }
 
@@ -1023,8 +1158,8 @@ fun WeeklyCourseLoadChartCard(
           modifier =
             Modifier.fillMaxWidth()
               .height(120.dp)
-              .clip(MaterialTheme.shapes.medium)
-              .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+              .clip(MaterialTheme.shapes.large)
+              .background(MaterialTheme.colorScheme.surfaceContainer),
           contentAlignment = Alignment.Center,
         ) {
           Text(
@@ -1035,21 +1170,39 @@ fun WeeklyCourseLoadChartCard(
         }
       } else {
         val activeColor = MaterialTheme.colorScheme.primary
+        val activeMuted = MaterialTheme.colorScheme.primary.copy(alpha = 0.56f)
         val todayColor = MaterialTheme.colorScheme.tertiary
-        val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
         Row(
-          modifier = Modifier.fillMaxWidth().height(150.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth().height(166.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalAlignment = Alignment.Bottom,
         ) {
-          weeklyStats.forEach { stat ->
+          weeklyStats.forEachIndexed { idx, stat ->
             val ratio = (stat.totalMinutes.toFloat() / maxMinutes.toFloat()).coerceIn(0f, 1f)
             val isToday = stat.dayOfWeek == today
-            val barColor = if (isToday) todayColor else activeColor
+            val isSelected = selectedIndex == idx
+            val isPeak = idx == peakIndex && stat.totalMinutes > 0
+            val barWidth by
+              animateDpAsState(
+                targetValue = if (isSelected) 30.dp else 22.dp,
+                animationSpec = ExpressiveMotion.spatialSpring(),
+                label = "weekly_bar_w_$idx",
+              )
+            val barBrush =
+              when {
+                isToday -> Brush.verticalGradient(listOf(todayColor, todayColor.copy(alpha = 0.8f)))
+                isSelected -> Brush.verticalGradient(listOf(activeColor, MaterialTheme.colorScheme.secondary))
+                else -> Brush.verticalGradient(listOf(activeMuted, activeMuted.copy(alpha = 0.72f)))
+              }
 
             Column(
-              modifier = Modifier.weight(1f),
+              modifier =
+                Modifier.weight(1f)
+                  .clip(MaterialTheme.shapes.medium)
+                  .clickable { selectedIndex = idx }
+                  .padding(vertical = 2.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.Bottom,
             ) {
@@ -1058,38 +1211,70 @@ fun WeeklyCourseLoadChartCard(
                   if (stat.totalMinutes > 0) String.format(Locale.US, "%.1fh", stat.hours)
                   else "-",
                 style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
                 color =
-                  if (isToday) todayColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                  when {
+                    isToday -> todayColor
+                    isSelected -> activeColor
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                  },
               )
-              Spacer(modifier = Modifier.height(4.dp))
+              Spacer(modifier = Modifier.height(6.dp))
               Box(
                 modifier =
-                  Modifier.width(24.dp)
+                  Modifier.width(barWidth)
                     .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(999.dp))
                     .background(trackColor),
                 contentAlignment = Alignment.BottomCenter,
               ) {
                 Box(
                   modifier =
                     Modifier.fillMaxWidth()
-                      .height(96.dp)
+                      .height(100.dp)
                       .graphicsLayer {
                         scaleY = (ratio * revealProgressState.value).coerceIn(0f, 1f)
                         transformOrigin = TransformOrigin(0.5f, 1f)
                       }
-                      .clip(RoundedCornerShape(12.dp))
-                      .background(barColor)
+                      .clip(RoundedCornerShape(999.dp))
+                      .background(barBrush)
                 )
+                if (isPeak && stat.totalMinutes > 0) {
+                  Box(
+                    modifier =
+                      Modifier.align(Alignment.TopCenter)
+                        .padding(top = 4.dp)
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(
+                          if (isToday) todayColor else MaterialTheme.colorScheme.secondary
+                        )
+                  )
+                }
               }
               Spacer(modifier = Modifier.height(6.dp))
-              Text(
-                text = stat.shortLabel,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+              Surface(
+                shape = RoundedCornerShape(999.dp),
                 color =
-                  if (isToday) todayColor else MaterialTheme.colorScheme.onSurface,
-              )
+                  when {
+                    isSelected -> MaterialTheme.colorScheme.primaryContainer
+                    isToday -> MaterialTheme.colorScheme.tertiaryContainer
+                    else -> Color.Transparent
+                  },
+              ) {
+                Text(
+                  text = stat.shortLabel,
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Medium,
+                  color =
+                    when {
+                      isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+                      isToday -> MaterialTheme.colorScheme.onTertiaryContainer
+                      else -> MaterialTheme.colorScheme.onSurface
+                    },
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+              }
             }
           }
         }

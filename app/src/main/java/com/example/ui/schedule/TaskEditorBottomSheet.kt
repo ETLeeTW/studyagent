@@ -118,6 +118,7 @@ fun TaskEditorBottomSheet(
   categoriesByKey: Map<String, TaskCategoryEntity>,
   defaultReminderMinutesBefore: Int?,
   courseSuggestions: List<String>,
+  initialBatchImport: Boolean = false,
   importState: ScheduleImportUiState = ScheduleImportUiState(),
   onImportInputChange: (String) -> Unit = {},
   onSelectImportFormat: (ScheduleImportFormat) -> Unit = {},
@@ -149,7 +150,13 @@ fun TaskEditorBottomSheet(
   val notificationPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
 
-  var createMode by remember(existingTask) { mutableStateOf(TaskCreateMode.MANUAL) }
+  var createMode by
+    remember(existingTask, initialBatchImport) {
+      mutableStateOf(
+        if (existingTask == null && initialBatchImport) TaskCreateMode.BATCH_UPLOAD
+        else TaskCreateMode.MANUAL
+      )
+    }
   var title by remember(existingTask) { mutableStateOf(existingTask?.title ?: "") }
   var courseName by remember(existingTask) { mutableStateOf(existingTask?.courseName ?: "") }
   var categoryKey by remember(existingTask) {

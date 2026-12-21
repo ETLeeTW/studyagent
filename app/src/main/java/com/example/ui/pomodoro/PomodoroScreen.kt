@@ -6,9 +6,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,7 +69,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -88,6 +94,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -114,12 +122,17 @@ import com.example.data.model.TaskPriority
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.components.ExpressiveLoadMoreFooter
 import com.example.ui.components.ExpressiveSegmentedSurface
+import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.components.ReassignSessionTaskSheet
+import com.example.ui.theme.EditorialNumericStyle
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.MonoTimerTextStyle
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private val FOCUS_DURATION_OPTIONS = listOf(15, 25, 45, 50)
 private val SHORT_BREAK_DURATION_OPTIONS = listOf(3, 5, 10, 15)
@@ -200,8 +213,8 @@ fun PomodoroScreen(
         title = {
           Text(
             text = "番茄鐘",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.ExtraBold,
           )
         },
         actions = {
@@ -1129,54 +1142,76 @@ private fun PomodoroTimerRing(
     if (uiState.isOvertime) {
       MaterialTheme.colorScheme.errorContainer
     } else {
-      MaterialTheme.colorScheme.surfaceVariant
+      MaterialTheme.colorScheme.surfaceContainerHighest
     }
+
   Box(
-    modifier = Modifier.size(ringSize).padding(8.dp),
+    modifier = Modifier.size(ringSize).padding(4.dp).testTag("pomodoro_morph_timer_frame"),
     contentAlignment = Alignment.Center,
   ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
-      val strokePx = 16.dp.toPx()
-      if (size.width > strokePx && size.height > strokePx) {
-        val inset = strokePx / 2f
-        val arcSize = Size(size.width - strokePx, size.height - strokePx)
-        val topLeft = Offset(inset, inset)
+      val strokePx = 12.dp.toPx()
+      val ringInset = size.minDimension * 0.12f
+      val arcDiameter = (size.minDimension - ringInset * 2f).coerceAtLeast(strokePx * 2f)
+      val arcLeft = (size.width - arcDiameter) / 2f
+      val arcTop = (size.height - arcDiameter) / 2f
+      val arcSize = Size(arcDiameter, arcDiameter)
+      val topLeft = Offset(arcLeft, arcTop)
 
-        drawArc(
-          color = trackColor,
-          startAngle = 0f,
-          sweepAngle = 360f,
-          useCenter = false,
-          topLeft = topLeft,
-          size = arcSize,
-          style = Stroke(width = strokePx, cap = StrokeCap.Round),
-        )
+      drawArc(
+        color = trackColor,
+        startAngle = 0f,
+        sweepAngle = 360f,
+        useCenter = false,
+        topLeft = topLeft,
+        size = arcSize,
+        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+      )
 
-        drawArc(
-          color = ringColor,
-          startAngle = -90f,
-          sweepAngle = (360f * animatedProgressState.value).coerceIn(0f, 360f),
-          useCenter = false,
-          topLeft = topLeft,
-          size = arcSize,
-          style = Stroke(width = strokePx, cap = StrokeCap.Round),
+      val clampedProgress = animatedProgressState.value.coerceIn(0f, 1f)
+      val sweep = 360f * clampedProgress
+      drawArc(
+        color = ringColor,
+        startAngle = -90f,
+        sweepAngle = sweep,
+        useCenter = false,
+        topLeft = topLeft,
+        size = arcSize,
+        style = Stroke(width = strokePx, cap = StrokeCap.Round),
+      )
+
+      if (sweep > 4f) {
+        val endRad = ((-90f + sweep) * PI / 180.0).toFloat()
+        val radius = arcDiameter / 2f
+        val dotX = size.width / 2f + radius * cos(endRad)
+        val dotY = size.height / 2f + radius * sin(endRad)
+        drawCircle(
+          color = Color.White.copy(alpha = 0.85f),
+          radius = strokePx * 0.24f,
+          center = Offset(dotX, dotY),
         )
       }
     }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Text(
-        text =
-          when (uiState.liveState) {
-            PomodoroLiveState.OVERTIME -> "${uiState.mode.label} · 超時警示"
-            PomodoroLiveState.ENDING_SOON -> "${uiState.mode.label} · 即將結束"
-            else -> uiState.mode.label
-          },
-        style = MaterialTheme.typography.labelLarge,
-        color = ringColor,
-        fontWeight =
-          if (uiState.isOvertime || uiState.isEndingSoon) FontWeight.Bold else FontWeight.Medium,
-      )
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = ringColor.copy(alpha = 0.14f),
+      ) {
+        Text(
+          text =
+            when (uiState.liveState) {
+              PomodoroLiveState.OVERTIME -> "${uiState.mode.label} · 超時警示"
+              PomodoroLiveState.ENDING_SOON -> "${uiState.mode.label} · 即將結束"
+              else -> uiState.mode.label
+            },
+          style = MaterialTheme.typography.labelMedium,
+          color = ringColor,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+        )
+      }
+      Spacer(modifier = Modifier.height(4.dp))
       Text(
         text = StudyFormatters.formatTimerRemaining(uiState.remainingSeconds),
         style = MonoTimerTextStyle,
@@ -1225,8 +1260,8 @@ private fun PomodoroControlButtons(
   ) {
     OutlinedButton(
       onClick = onReset,
-      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-      modifier = Modifier.testTag("pomodoro_reset_button"),
+      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+      modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("pomodoro_reset_button"),
     ) {
       Icon(
         imageVector = Icons.Default.Refresh,
@@ -1247,8 +1282,8 @@ private fun PomodoroControlButtons(
       onClick = onStartOrPause,
       shape = RoundedCornerShape(startCorner.coerceAtLeast(0.dp)),
       colors = ButtonDefaults.buttonColors(containerColor = ringColor),
-      contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-      modifier = Modifier.testTag("pomodoro_start_pause_button"),
+      contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
+      modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("pomodoro_start_pause_button"),
     ) {
       Icon(
         imageVector = if (uiState.isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -1258,6 +1293,7 @@ private fun PomodoroControlButtons(
       Spacer(modifier = Modifier.width(6.dp))
       Text(
         text = if (uiState.isRunning) "暫停" else if (uiState.elapsedSeconds > 0) "繼續" else "開始",
+        fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,
       )
@@ -1265,7 +1301,7 @@ private fun PomodoroControlButtons(
 
     FilledTonalButton(
       onClick = onFinishNow,
-      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
       colors =
         if (uiState.isOvertime) {
           ButtonDefaults.filledTonalButtonColors(
@@ -1275,7 +1311,7 @@ private fun PomodoroControlButtons(
         } else {
           ButtonDefaults.filledTonalButtonColors()
         },
-      modifier = Modifier.testTag("pomodoro_complete_now_button"),
+      modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("pomodoro_complete_now_button"),
     ) {
       Icon(
         imageVector = if (uiState.hasRecordedProgress) Icons.Default.Stop else Icons.Default.SkipNext,
@@ -1304,8 +1340,9 @@ private fun PomodoroBoundTaskCard(
       Modifier.fillMaxWidth()
         .clickable(onClick = onOpenPicker)
         .testTag("bind_task_card"),
-    shape = MaterialTheme.shapes.medium,
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    shape = MaterialTheme.shapes.large,
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -1361,15 +1398,15 @@ private fun PomodoroBoundTaskCard(
 private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
   Card(
     modifier = Modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.large,
+    shape = MaterialTheme.shapes.extraLarge,
     colors =
       CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
       ),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(18.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1378,8 +1415,7 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(
             text = "${uiState.todayFocusCount} 次",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
+            style = EditorialNumericStyle,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.testTag("today_focus_count_text"),
           )
@@ -1392,8 +1428,7 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(
             text = StudyFormatters.formatDurationSeconds(uiState.todayActualFocusSeconds),
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
+            style = EditorialNumericStyle,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.testTag("today_focus_minutes_text"),
           )
@@ -1409,7 +1444,7 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
         Surface(
           modifier = Modifier.align(Alignment.CenterHorizontally).testTag("today_focus_deviation_summary"),
           shape = MaterialTheme.shapes.small,
-          color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+          color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
         ) {
           Text(
             text =
@@ -1423,12 +1458,12 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
       val goal = uiState.focusGoalSummary
       Surface(
         modifier = Modifier.fillMaxWidth().testTag("pomodoro_goal_summary"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f),
       ) {
         Column(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1457,9 +1492,10 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
               color = MaterialTheme.colorScheme.primary,
             )
           }
-          LinearProgressIndicator(
-            progress = { goal.dailyProgress },
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(MaterialTheme.shapes.small),
+          ExpressiveWavyProgressBar(
+            progress = goal.dailyProgress,
+            activeColor = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           )
         }
       }
@@ -1581,7 +1617,7 @@ private fun PomodoroSessionRow(
   ExpressiveSegmentedSurface(
     index = index,
     totalCount = totalCount,
-    containerColor = MaterialTheme.colorScheme.surface,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     tonalElevation = 1.dp,
     modifier = modifier.testTag("pomodoro_session_row_${session.id}"),
   ) { _ ->

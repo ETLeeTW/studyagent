@@ -22,6 +22,8 @@ val MonoTimerTextStyle =
     fontFeatureSettings = "tnum",
   )
 
+val EditorialNumericStyle = MonoTimerTextStyle
+
 val MonoBadgeTextStyle =
   TextStyle(
     fontFamily = JetBrainsMonoFamily,

@@ -1,5 +1,6 @@
 package com.example.ui.analytics
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +27,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -42,7 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.components.ReassignSessionTaskSheet
+import com.example.ui.theme.EditorialNumericStyle
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.util.StudyFormatters
 import kotlin.math.roundToInt
@@ -73,8 +73,8 @@ fun AnalyticsScreen(
         title = {
           Text(
             text = "統計",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.ExtraBold,
           )
         },
         colors =
@@ -266,21 +266,27 @@ private fun AnalyticsSectionHeader(
   modifier: Modifier = Modifier,
 ) {
   Row(
-    modifier = modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp),
+    modifier = modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(
       text = title,
-      style = MaterialTheme.typography.titleMedium,
-      fontWeight = FontWeight.Bold,
+      style = MaterialTheme.typography.titleLarge,
+      fontWeight = FontWeight.ExtraBold,
       color = MaterialTheme.colorScheme.onBackground,
     )
-    Text(
-      text = badge,
-      style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    Surface(
+      shape = MaterialTheme.shapes.small,
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+      Text(
+        text = badge,
+        style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+      )
+    }
   }
 }
 
@@ -332,8 +338,7 @@ private fun ExpressiveHeroAnalyticsCard(
             )
             Text(
               text = StudyFormatters.formatDurationSeconds(uiState.allTimeFocusSeconds),
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
+              style = EditorialNumericStyle.copy(fontSize = MaterialTheme.typography.headlineMedium.fontSize),
               color = MaterialTheme.colorScheme.onPrimaryContainer,
               modifier = Modifier.testTag("analytics_all_time_focus_text"),
             )
@@ -351,7 +356,7 @@ private fun ExpressiveHeroAnalyticsCard(
         ExpressiveWavyProgressBar(
           progress = uiState.completionRate,
           activeColor = MaterialTheme.colorScheme.primary,
-          trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
+          trackColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.55f),
         )
 
         Row(
@@ -376,13 +381,14 @@ private fun ExpressiveHeroAnalyticsCard(
         }
 
         Surface(
-          shape = MaterialTheme.shapes.medium,
-          color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
           modifier = Modifier.fillMaxWidth().testTag("analytics_focus_goal_card"),
         ) {
           Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -425,7 +431,7 @@ private fun ExpressiveHeroAnalyticsCard(
               }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -437,14 +443,15 @@ private fun ExpressiveHeroAnalyticsCard(
                   color = MaterialTheme.colorScheme.primary,
                 )
               }
-              LinearProgressIndicator(
-                progress = { goal.dailyProgress },
-                modifier =
-                  Modifier.fillMaxWidth().height(7.dp).clip(MaterialTheme.shapes.small),
+              ExpressiveWavyProgressBar(
+                progress = goal.dailyProgress,
+                activeColor = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                strokeWidth = 5.dp,
               )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -456,11 +463,11 @@ private fun ExpressiveHeroAnalyticsCard(
                   color = MaterialTheme.colorScheme.tertiary,
                 )
               }
-              LinearProgressIndicator(
-                progress = { goal.weeklyProgress },
-                color = MaterialTheme.colorScheme.tertiary,
-                modifier =
-                  Modifier.fillMaxWidth().height(7.dp).clip(MaterialTheme.shapes.small),
+              ExpressiveWavyProgressBar(
+                progress = goal.weeklyProgress,
+                activeColor = MaterialTheme.colorScheme.tertiary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                strokeWidth = 5.dp,
               )
             }
           }
@@ -535,7 +542,7 @@ private fun HeroStatBadge(
   Surface(
     modifier = modifier,
     shape = MaterialTheme.shapes.medium,
-    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f),
   ) {
     Column(
       modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
@@ -544,7 +551,7 @@ private fun HeroStatBadge(
       Text(
         text = value,
         style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize),
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.ExtraBold,
         color = MaterialTheme.colorScheme.onSurface,
       )
       Text(
