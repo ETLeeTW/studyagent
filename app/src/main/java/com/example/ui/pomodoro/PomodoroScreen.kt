@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -69,7 +71,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -111,6 +117,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -136,7 +143,6 @@ import com.example.data.model.TaskPriority
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.GraphicEq
-import com.example.ui.components.ExpressiveDropdownField
 import com.example.ui.components.ExpressiveLoadMoreFooter
 import com.example.ui.components.ExpressiveSegmentedSurface
 import com.example.ui.components.ExpressiveWavyProgressBar
@@ -380,8 +386,8 @@ fun PomodoroScreen(
       } else {
         LazyColumn(
           modifier = Modifier.fillMaxSize().testTag("pomodoro_lazy_column"),
-          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
+          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           if (uiState.isOvertime || uiState.liveState == PomodoroLiveState.ENDING_SOON) {
@@ -1716,35 +1722,77 @@ private fun PomodoroQuickControlsSection(
     uiState.sessionsBeforeLongBreak.let { if (it in cycleOptions) it else 4 }
 
   Column(
-    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    modifier = Modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    // Simplified task binding: title-only DropdownMenu (or "自由專注")
-    ExpressiveDropdownField<StudyTaskEntity?>(
-      label = "關聯任務",
-      options = taskOptions,
-      selectedOption = uiState.boundTask,
-      onSelect = onBindTask,
-      labelOf = { it?.title ?: "自由專注" },
-      leadingIcon = Icons.Default.Link,
-      fieldTestTag = "bind_task_card",
-      itemTagOf = { _, task -> if (task == null) "bind_task_free" else "bind_task_${task.id}" },
-    )
-
-    // Cycle count DropdownMenu
-    ExpressiveDropdownField(
-      label = "循環次數",
-      options = cycleOptions,
-      selectedOption = selectedCycle,
-      onSelect = onSelectCycleCount,
-      labelOf = { "每 $it 次長休" },
-      leadingIcon = Icons.Default.Loop,
-      fieldTestTag = "pomodoro_cycle_dropdown",
-      itemTagOf = { _, count -> "pomodoro_cycle_option_$count" },
-    )
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+      val useSideBySide = maxWidth >= 280.dp
+      if (useSideBySide) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          CompactPomodoroDropdownField<StudyTaskEntity?>(
+            label = "關聯任務",
+            options = taskOptions,
+            selectedOption = uiState.boundTask,
+            onSelect = onBindTask,
+            displayLabelOf = { it?.title ?: "自由專注" },
+            menuLabelOf = { it?.title ?: "自由專注" },
+            leadingIcon = Icons.Default.Link,
+            fieldTestTag = "bind_task_card",
+            itemTagOf = { _, task -> if (task == null) "bind_task_free" else "bind_task_${task.id}" },
+            modifier = Modifier.weight(1.3f),
+          )
+          CompactPomodoroDropdownField(
+            label = "循環次數",
+            options = cycleOptions,
+            selectedOption = selectedCycle,
+            onSelect = onSelectCycleCount,
+            displayLabelOf = { "每 $it 次" },
+            menuLabelOf = { "每 $it 次長休" },
+            leadingIcon = Icons.Default.Loop,
+            fieldTestTag = "pomodoro_cycle_dropdown",
+            itemTagOf = { _, count -> "pomodoro_cycle_option_$count" },
+            modifier = Modifier.weight(1f),
+          )
+        }
+      } else {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          CompactPomodoroDropdownField<StudyTaskEntity?>(
+            label = "關聯任務",
+            options = taskOptions,
+            selectedOption = uiState.boundTask,
+            onSelect = onBindTask,
+            displayLabelOf = { it?.title ?: "自由專注" },
+            menuLabelOf = { it?.title ?: "自由專注" },
+            leadingIcon = Icons.Default.Link,
+            fieldTestTag = "bind_task_card",
+            itemTagOf = { _, task -> if (task == null) "bind_task_free" else "bind_task_${task.id}" },
+            modifier = Modifier.fillMaxWidth(),
+          )
+          CompactPomodoroDropdownField(
+            label = "循環次數",
+            options = cycleOptions,
+            selectedOption = selectedCycle,
+            onSelect = onSelectCycleCount,
+            displayLabelOf = { "每 $it 次長休" },
+            menuLabelOf = { "每 $it 次長休" },
+            leadingIcon = Icons.Default.Loop,
+            fieldTestTag = "pomodoro_cycle_dropdown",
+            itemTagOf = { _, count -> "pomodoro_cycle_option_$count" },
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+      }
+    }
 
     // White noise selector
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1753,11 +1801,11 @@ private fun PomodoroQuickControlsSection(
           imageVector = Icons.Default.GraphicEq,
           contentDescription = null,
           tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(16.dp),
+          modifier = Modifier.size(15.dp),
         )
         Text(
           text = "背景音場",
-          style = MaterialTheme.typography.labelLarge,
+          style = MaterialTheme.typography.labelMedium,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1770,6 +1818,148 @@ private fun PomodoroQuickControlsSection(
         tagPrefix = "pomodoro_noise",
         minHeight = 44.dp,
       )
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> CompactPomodoroDropdownField(
+  label: String,
+  options: List<T>,
+  selectedOption: T,
+  onSelect: (T) -> Unit,
+  displayLabelOf: (T) -> String,
+  menuLabelOf: (T) -> String,
+  leadingIcon: ImageVector,
+  modifier: Modifier = Modifier,
+  fieldTestTag: String? = null,
+  itemTagOf: ((Int, T) -> String)? = null,
+) {
+  var expanded by remember { mutableStateOf(false) }
+  val chevronRotationState =
+    animateFloatAsState(
+      targetValue = if (expanded) 180f else 0f,
+      animationSpec = ExpressiveMotion.fastSpring(),
+      label = "compact_dropdown_chevron",
+    )
+
+  ExposedDropdownMenuBox(
+    expanded = expanded && options.isNotEmpty(),
+    onExpandedChange = { next ->
+      if (options.isNotEmpty()) {
+        expanded = next
+      }
+    },
+    modifier = modifier,
+  ) {
+    Surface(
+      shape = RoundedCornerShape(16.dp),
+      color =
+        if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+      border =
+        BorderStroke(
+          width = 1.dp,
+          color =
+            if (expanded) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outlineVariant,
+        ),
+      modifier =
+        Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .let { base -> if (fieldTestTag != null) base.testTag(fieldTestTag) else base },
+    ) {
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          imageVector = leadingIcon,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(16.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text = displayLabelOf(selectedOption),
+            style = MaterialTheme.typography.labelLarge.copy(lineHeight = 16.sp),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        Icon(
+          imageVector = Icons.Default.KeyboardArrowDown,
+          contentDescription = if (expanded) "收合選單" else "展開選單",
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier =
+            Modifier.size(18.dp)
+              .graphicsLayer { rotationZ = chevronRotationState.value },
+        )
+      }
+    }
+
+    ExposedDropdownMenu(
+      expanded = expanded && options.isNotEmpty(),
+      onDismissRequest = { expanded = false },
+      matchAnchorWidth = false,
+      shape = RoundedCornerShape(18.dp),
+      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+      modifier = Modifier.widthIn(min = 190.dp, max = 300.dp),
+    ) {
+      options.forEachIndexed { index, option ->
+        val isSelected = option == selectedOption
+        DropdownMenuItem(
+          text = {
+            Text(
+              text = menuLabelOf(option),
+              style = MaterialTheme.typography.bodyMedium,
+              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              color =
+                if (isSelected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface,
+            )
+          },
+          trailingIcon =
+            if (isSelected) {
+              {
+                Icon(
+                  imageVector = Icons.Default.Check,
+                  contentDescription = "已選取",
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            } else null,
+          onClick = {
+            onSelect(option)
+            expanded = false
+          },
+          modifier =
+            Modifier.defaultMinSize(minHeight = 48.dp)
+              .let { base ->
+                val tag = itemTagOf?.invoke(index, option)
+                if (tag != null) base.testTag(tag) else base
+              },
+        )
+      }
     }
   }
 }

@@ -184,6 +184,8 @@
 
 - **統計分頁 Robolectric 測試修復（`StudyPlannerTest.kt`）**：新增 `waitForTagExists` 輔助函式，於 `analytics_page_tab_2`／`analytics_page_tab_3` 的捲動後元件（`focus_recent_toggle_button`、`category_completion_chart_card`）先等待節點存在再呼叫 `performScrollTo().assertIsDisplayed()`，解決 CI `:app:testDebugUnitTest` 2 項失敗。
 
+- **番茄鐘下拉選單精簡並排（`PomodoroScreen.kt`）**：新增 `CompactPomodoroDropdownField`（`48.dp` 緊湊高度，`ExposedDropdownMenuBox` + `matchAnchorWidth = false`），將「關聯任務」與「循環次數」並排於同一列（寬度 `< 280.dp` 時自動改為上下排列），並收斂底部間距讓直式畫面免上下捲動。
+
 1. **字體資源補齊（高優先）**
    - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
 2. **套件名稱重構與未使用依賴清理（中優先）**
