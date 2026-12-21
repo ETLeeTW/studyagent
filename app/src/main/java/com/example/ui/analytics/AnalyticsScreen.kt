@@ -57,7 +57,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +79,6 @@ import com.example.ui.theme.EditorialNumericStyle
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.util.StudyFormatters
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 private val ANALYTICS_PAGE_LABELS = listOf("達成", "專注", "偏差", "類型", "熱力", "課時")
 
@@ -96,7 +94,6 @@ fun AnalyticsScreen(
   var showCustomRangeDialog by remember { mutableStateOf(false) }
 
   val pagerState = rememberPagerState(initialPage = 0, pageCount = { ANALYTICS_PAGE_LABELS.size })
-  val coroutineScope = rememberCoroutineScope()
 
   Column(
     modifier =
@@ -110,7 +107,7 @@ fun AnalyticsScreen(
       labels = ANALYTICS_PAGE_LABELS,
       currentPage = pagerState.currentPage,
       onSelectPage = { target ->
-        coroutineScope.launch { pagerState.scrollToPage(target) }
+        pagerState.requestScrollToPage(target)
       },
       modifier = Modifier.fillMaxWidth().widthIn(max = 1040.dp).padding(horizontal = 16.dp, vertical = 8.dp),
     )

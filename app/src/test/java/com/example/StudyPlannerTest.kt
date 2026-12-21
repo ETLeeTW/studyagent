@@ -279,9 +279,11 @@ class StudyPlannerTest {
     composeTestRule.onNodeWithTag("analytics_range_1").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("analytics_page_tab_2").performClick()
+    composeTestRule.waitForIdle()
     waitForTagDisplayed("focus_deviation_card")
     composeTestRule.onNodeWithTag("focus_deviation_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("analytics_page_tab_3").performClick()
+    composeTestRule.waitForIdle()
     waitForTagDisplayed("category_completion_chart_card")
     composeTestRule.onNodeWithTag("category_completion_chart_card").performScrollTo().assertIsDisplayed()
 
@@ -1805,6 +1807,7 @@ class StudyPlannerTest {
     composeTestRule.onNodeWithTag("nav_tab_analytics").performClick()
     waitForTagDisplayed("analytics_hero_card")
     composeTestRule.onNodeWithTag("analytics_page_tab_2").performClick()
+    composeTestRule.waitForIdle()
     waitForTagDisplayed("focus_recent_toggle_button")
     composeTestRule.onNodeWithTag("focus_recent_toggle_button").performScrollTo().assertIsDisplayed()
     assertTrue(
