@@ -1,3 +1,4 @@
+[![Android CI](https://github.com/ETLeeTW/studyagent/actions/workflows/android-ci.yml/badge.svg)](https://github.com/ETLeeTW/studyagent/actions/workflows/android-ci.yml)
 # 學程規劃（StudyPlanner）專案說明文件
 
 > **文件同步規則**：本專案同時維護給開發者閱讀的 [`README.md`](./README.md) 與給 AI Agent 查詢的 [`AGENTS.md`](./AGENTS.md)。每次調整功能、頁面結構、資料表或測試流程後，請務必同步更新這兩個檔案。
