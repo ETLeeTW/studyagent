@@ -129,6 +129,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.PomodoroSessionEntity
+import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskPriority
@@ -1719,7 +1720,7 @@ private fun PomodoroQuickControlsSection(
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     // Simplified task binding: title-only DropdownMenu (or "自由專注")
-    ExpressiveDropdownField(
+    ExpressiveDropdownField<StudyTaskEntity?>(
       label = "關聯任務",
       options = taskOptions,
       selectedOption = uiState.boundTask,

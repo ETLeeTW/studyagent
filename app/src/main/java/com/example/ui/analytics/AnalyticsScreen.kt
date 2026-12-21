@@ -260,7 +260,7 @@ fun AnalyticsScreen(
   editingSession?.let { session ->
     ReassignSessionTaskSheet(
       currentTaskId = session.taskId,
-      sessionTitle = session.title,
+      sessionSummary = "${session.title} · ${StudyFormatters.formatDurationSeconds(session.actualSeconds)}", 
       tasks = uiState.availableTasks,
       categoriesByKey = uiState.categoriesByKey,
       onSelectTask = { target ->
