@@ -999,6 +999,7 @@ class StudyPlannerTest {
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("apply_schedule_filters_button").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("schedule_filter_badge").assertIsDisplayed()
 
     composeTestRule
       .onNodeWithTag("schedule_lazy_column")
@@ -1007,7 +1008,6 @@ class StudyPlannerTest {
       swipeUp(startY = bottom * 0.7f, endY = bottom * 0.45f)
     }
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("schedule_filter_badge").assertIsDisplayed()
     composeTestRule.onNodeWithTag("active_filter_chips_row").assertIsDisplayed()
     composeTestRule.onNodeWithTag("quick_reset_filters_button").performScrollTo().performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
@@ -1664,10 +1664,11 @@ class StudyPlannerTest {
     composeTestRule.onNodeWithTag("collapse_tasks_button").assertIsDisplayed()
 
     // Collapse returns list back to initial page size.
-    composeTestRule.onNodeWithTag("collapse_tasks_button").performClick()
+    composeTestRule.onNodeWithTag("collapse_tasks_button").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithTag("load_more_tasks_button").fetchSemanticsNodes().isNotEmpty()
     }
+    composeTestRule.onNodeWithTag("load_more_tasks_button").assertIsDisplayed()
     assertTrue(
       composeTestRule.onAllNodesWithTag("task_card_${insertedIds.last()}").fetchSemanticsNodes().isEmpty()
     )

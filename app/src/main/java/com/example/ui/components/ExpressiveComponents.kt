@@ -38,12 +38,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -232,11 +231,7 @@ fun <T> ExpressiveDropdownField(
   }
   val handleDismissRequest = remember { { expanded = false } }
 
-  ExposedDropdownMenuBox(
-    expanded = expanded && enabled && options.isNotEmpty(),
-    onExpandedChange = handleExpandedChange,
-    modifier = modifier.fillMaxWidth(),
-  ) {
+  Box(modifier = modifier.fillMaxWidth()) {
     val selectedSwatch = selectedOption?.let { swatchColorOf?.invoke(it) }
     val selectedText = selectedOption?.let(labelOf) ?: placeholder
 
@@ -286,14 +281,30 @@ fun <T> ExpressiveDropdownField(
           unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.18f),
         ),
       modifier =
-        Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = enabled)
+        Modifier
           .fillMaxWidth()
+          .clickable(enabled = enabled) {
+            if (enabled && options.isNotEmpty()) {
+              expanded = !expanded
+            }
+          }
           .let { base -> if (fieldTestTag != null) base.testTag(fieldTestTag) else base },
     )
 
-    ExposedDropdownMenu(
+    Box(
+      modifier =
+        Modifier
+          .matchParentSize()
+          .clickable(enabled = enabled) {
+            if (enabled && options.isNotEmpty()) {
+              expanded = !expanded
+            }
+          }
+    )
+
+    DropdownMenu(
       expanded = expanded && enabled && options.isNotEmpty(),
-      onDismissRequest = handleDismissRequest,
+      onDismissRequest = { expanded = false },
       shape = RoundedCornerShape(20.dp),
       containerColor = MaterialTheme.colorScheme.surface,
     ) {

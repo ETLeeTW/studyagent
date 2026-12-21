@@ -9,7 +9,7 @@
 ## 1. Project Snapshot & Commands
 
 - **Package / Namespace**: `com.example` (`applicationId = "com.aistudio.studyplanner.krmvtz"`)
-- **Stack**: Kotlin + Jetpack Compose + Material 3 (`composeBom = 2024.09.00`) + Navigation Compose + Room (`version = 5`, KSP) + DataStore Preferences + WorkManager + Coroutines/Flow.
+- **Stack**: Kotlin + Jetpack Compose + Material 3 (`composeBom = 2026.12.00`) + Navigation Compose + Room (`version = 5`, KSP) + DataStore Preferences + WorkManager + Coroutines/Flow.
 - **SDK**: `compileSdk = 36.1`, `targetSdk = 36`, `minSdk = 24`.
 - **Tests**: Robolectric 4.16.1 `@Config(sdk = [36])` in `app/src/test/java/com/example/StudyPlannerTest.kt`.
 
@@ -25,7 +25,7 @@
 - **Keep Docs Updated**: Any code/behavior/schema/`testTag` change requires updating **both `AGENTS.md` and `README.md`**.
 - Never edit `signingConfigs` / `signingConfig` in `app/build.gradle.kts`, `debug.keystore`, or `debug.keystore.base64`.
 - Keep `metadata.json` `"name"` synced with `res/values/strings.xml` `app_name` (`學程規劃`), and preserve `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API` in `metadata.json`.
-- `composeBom` is `2024.09.00` (pre-M3 Expressive alpha artifacts) — Expressive patterns (`ExpressiveMotion`, `ExpressiveSegmentedSwipeItem`, `ExpressiveSegmentedSurface`, etc.) are implemented on top of standard M3 in `ui/theme/Theme.kt` and `ui/components/`.
+- `composeBom` is `2026.12.00` — Expressive patterns (`ExpressiveMotion`, `ExpressiveSegmentedSwipeItem`, `ExpressiveSegmentedSurface`, etc.) are implemented on top of standard M3 in `ui/theme/Theme.kt` and `ui/components/`.
 
 ---
 

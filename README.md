@@ -61,7 +61,7 @@ app/src/main/java/com/example/
 
 ## 開發環境與測試指令
 
-- **建置規格**：`compileSdk 36.1`、`targetSdk 36`、`minSdk 24`、Compose BOM `2024.09.00`、Room `2.7.0`（KSP）。
+- **建置規格**：`compileSdk 36.1`、`targetSdk 36`、`minSdk 24`、Compose BOM `2026.12.00`、Room `2.7.0`（KSP）。
 - **離線執行全部 Robolectric 單元與介面測試**：
   ```bash
   JAVA_TOOL_OPTIONS="-Drobolectric.offline=true -Drobolectric.dependency.dir=/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7" ./gradlew :app:testDebugUnitTest --console=plain
