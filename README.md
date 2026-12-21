@@ -102,6 +102,10 @@ app/src/main/java/com/example/
   - **長條圖與熱力圖層次強化**：`DailyFocusBarChartCard` 選中長條加上淡色外光暈與 `2.dp` `primary` 描邊，軌道與數值條圓角一致；`FocusHeatmapCard` 補上格線邊框並提高低／中活躍度對比；核心 KPI 補上等寬數字 `tnum`。
   - **設定頁形狀階梯與 Switch／下拉選單質感**：頂部授權狀態卡改用 `CircleShape`／`28.dp` 區隔一般設定群組；四顆 `Switch` 全面導入高對比 `SwitchDefaults.colors`；「立即同步」按鈕提升至 `54.dp` 高；`ExpressiveDropdownField` 鎖定 `TextAlign.Start` 與 `maxLines = 1` + `Ellipsis` 防止窄螢幕裁切。
 
+- **CI 編譯修復與 Node 24 工作流程升級（`AnalyticsScreen.kt`、`.github/workflows/`）**：
+  - 修復 `AnalyticsScreen.kt` 漏匯入 `androidx.compose.foundation.shape.RoundedCornerShape` 導致的 `:app:compileDebugKotlin` 編譯錯誤（其餘所有檔案均已編譯通過）。
+  - 將 `android-ci.yml` 與 `android-release.yml` 升級為 Node 24 原生支援版本：`actions/checkout@v5`、`actions/setup-java@v5`、`gradle/actions/setup-gradle@v5`、`actions/upload-artifact@v6`。
+
 1. **字體資源補齊（高優先）**
    - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
 2. **套件名稱重構與未使用依賴清理（中優先）**
