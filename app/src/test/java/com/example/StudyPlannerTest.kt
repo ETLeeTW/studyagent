@@ -1489,6 +1489,8 @@ class StudyPlannerTest {
 
     try {
       awaitMainCondition { controller1.isInitialRestoreComplete() }
+      controller1.updateDurations(focusMinutes = 25, shortBreakMinutes = 5, longBreakMinutes = 15)
+      awaitMainCondition { controller1.state.value.totalSeconds == 1500 }
       controller1.startOrPause()
 
       // Run for 5 minutes then pause
