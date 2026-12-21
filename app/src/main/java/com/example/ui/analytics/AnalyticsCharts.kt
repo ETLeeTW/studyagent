@@ -376,7 +376,8 @@ fun DailyFocusBarChartCard(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           stats.forEachIndexed { idx, stat ->
-            if (idx % step == 0 || idx == stats.lastIndex) {
+            val showLabel = (idx % step == 0 && (stats.lastIndex - idx >= step || idx == stats.lastIndex)) || idx == stats.lastIndex
+            if (showLabel) {
               val isSelected = selectedIndex == idx
               Surface(
                 shape = RoundedCornerShape(999.dp),
@@ -391,6 +392,8 @@ fun DailyFocusBarChartCard(
                   text = stat.shortLabel,
                   style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
                   fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                  maxLines = 1,
+                  softWrap = false,
                   color =
                     if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
                     else MaterialTheme.colorScheme.onSurfaceVariant,

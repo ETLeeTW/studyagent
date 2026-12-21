@@ -91,22 +91,26 @@ class TaskReminderWorker(
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
-    val detailParts = buildList {
+    val dueText = StudyFormatters.formatDateTime(task.dueTimeMillis)
+    val collapsedBody = "${task.title} · 截止 $dueText"
+    val expandedDetails = buildList {
+      add(task.title)
       add(categoryName)
       if (task.courseName.isNotBlank()) add(task.courseName)
-      add("截止 ${StudyFormatters.formatDateTime(task.dueTimeMillis)}")
-    }
+      add("截止 $dueText")
+    }.joinToString(" · ")
 
     val notification =
       NotificationCompat.Builder(applicationContext, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_timer_notification)
-        .setContentTitle("排程提醒：${task.title}")
-        .setContentText(detailParts.joinToString(" · "))
+        .setContentTitle("排程截止提醒")
+        .setContentText(collapsedBody)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(expandedDetails))
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setAutoCancel(true)
         .setContentIntent(contentPendingIntent)
-        .addAction(0, "標記完成", completePendingIntent)
-        .addAction(0, "開始專注", focusPendingIntent)
+        .addAction(0, "完成", completePendingIntent)
+        .addAction(0, "專注", focusPendingIntent)
         .build()
 
     NotificationManagerCompat.from(applicationContext).notify(notifId, notification)

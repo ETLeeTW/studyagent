@@ -1,6 +1,7 @@
 package com.example.ui.pomodoro
 
 import android.Manifest
+import androidx.compose.material3.VerticalDivider
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import kotlinx.coroutines.CancellationException
@@ -1067,12 +1068,22 @@ private fun PomodoroLiveNotificationPill(
           )
         }
       }
-      Text(
-        text = statusLabel,
-        style = MaterialTheme.typography.labelMedium,
-        color = contentColor,
-        maxLines = 1,
-      )
+      val displayStatusLabel =
+        if (statusLabel == chipText && liveState == PomodoroLiveState.PAUSED) {
+          "點擊繼續"
+        } else if (statusLabel == chipText) {
+          ""
+        } else {
+          statusLabel
+        }
+      if (displayStatusLabel.isNotBlank()) {
+        Text(
+          text = displayStatusLabel,
+          style = MaterialTheme.typography.labelMedium,
+          color = contentColor,
+          maxLines = 1,
+        )
+      }
     }
   }
 }
@@ -1406,12 +1417,18 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+          modifier = Modifier.weight(1f),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
           Text(
             text = "${uiState.todayFocusCount} 次",
-            style = EditorialNumericStyle,
+            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.testTag("today_focus_count_text"),
           )
@@ -1421,10 +1438,21 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
             color = MaterialTheme.colorScheme.onPrimaryContainer,
           )
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        VerticalDivider(
+          modifier = Modifier.height(40.dp),
+          color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f),
+        )
+        Column(
+          modifier = Modifier.weight(1.4f),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
           Text(
             text = StudyFormatters.formatDurationSeconds(uiState.todayActualFocusSeconds),
-            style = EditorialNumericStyle,
+            style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.testTag("today_focus_minutes_text"),
           )

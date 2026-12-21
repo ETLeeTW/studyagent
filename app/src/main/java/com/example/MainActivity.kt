@@ -1,6 +1,10 @@
 package com.example
 
 import android.content.Intent
+import android.graphics.Color as AndroidColor
+import androidx.activity.SystemBarStyle
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.example.data.model.AppThemeMode
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -41,6 +45,23 @@ class MainActivity : ComponentActivity() {
         if (requestedOrientation != targetOrientation) {
           requestedOrientation = targetOrientation
         }
+      }
+
+      val systemDark = isSystemInDarkTheme()
+      val isDarkTheme =
+        when (prefs.themeMode) {
+          AppThemeMode.SYSTEM -> systemDark
+          AppThemeMode.LIGHT -> false
+          AppThemeMode.DARK -> true
+        }
+      LaunchedEffect(isDarkTheme) {
+        val barStyle =
+          if (isDarkTheme) {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+          } else {
+            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+          }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
       }
 
       StudyPlannerTheme(

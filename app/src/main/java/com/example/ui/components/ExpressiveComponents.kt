@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -157,7 +159,15 @@ fun <T> ExpressiveDropdownField(
       label = "dropdown_chevron_rot",
     )
 
-  Box(modifier = modifier.fillMaxWidth()) {
+  ExposedDropdownMenuBox(
+    expanded = expanded && enabled && options.isNotEmpty(),
+    onExpandedChange = { next ->
+      if (enabled && options.isNotEmpty()) {
+        expanded = next
+      }
+    },
+    modifier = modifier.fillMaxWidth(),
+  ) {
     val selectedSwatch = selectedOption?.let { swatchColorOf?.invoke(it) }
     val selectedText = selectedOption?.let(labelOf) ?: placeholder
 
@@ -208,27 +218,12 @@ fun <T> ExpressiveDropdownField(
         ),
       modifier =
         Modifier
+          .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled)
           .fillMaxWidth()
-          .clickable(enabled = enabled) {
-            if (enabled && options.isNotEmpty()) {
-              expanded = !expanded
-            }
-          }
           .let { base -> if (fieldTestTag != null) base.testTag(fieldTestTag) else base },
     )
 
-    Box(
-      modifier =
-        Modifier
-          .matchParentSize()
-          .clickable(enabled = enabled) {
-            if (enabled && options.isNotEmpty()) {
-              expanded = !expanded
-            }
-          }
-    )
-
-    DropdownMenu(
+    ExposedDropdownMenu(
       expanded = expanded && enabled && options.isNotEmpty(),
       onDismissRequest = { expanded = false },
       shape = RoundedCornerShape(20.dp),
