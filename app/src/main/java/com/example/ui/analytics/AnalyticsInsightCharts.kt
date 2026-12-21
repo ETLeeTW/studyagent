@@ -1,6 +1,7 @@
 package com.example.ui.analytics
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -206,16 +207,20 @@ fun FocusHeatmapCard(
             val bgColor =
               when {
                 intensity <= 0.01f -> MaterialTheme.colorScheme.surfaceContainerHighest
-                intensity < 0.34f -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                intensity < 0.67f -> MaterialTheme.colorScheme.primary.copy(alpha = 0.60f)
+                intensity < 0.34f -> MaterialTheme.colorScheme.primary.copy(alpha = 0.36f)
+                intensity < 0.67f -> MaterialTheme.colorScheme.primary.copy(alpha = 0.68f)
                 else -> MaterialTheme.colorScheme.primary
               }
+            val cellBorderColor =
+              if (intensity <= 0.01f) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
+              else MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
             Box(
               modifier =
                 Modifier.weight(1f)
                   .aspectRatio(1.6f)
                   .clip(RoundedCornerShape(6.dp))
-                  .background(bgColor),
+                  .background(bgColor)
+                  .border(1.dp, cellBorderColor, RoundedCornerShape(6.dp)),
             )
           }
         }
@@ -234,8 +239,8 @@ fun FocusHeatmapCard(
         Spacer(modifier = Modifier.width(6.dp))
         listOf(
           MaterialTheme.colorScheme.surfaceContainerHighest,
-          MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-          MaterialTheme.colorScheme.primary.copy(alpha = 0.60f),
+          MaterialTheme.colorScheme.primary.copy(alpha = 0.36f),
+          MaterialTheme.colorScheme.primary.copy(alpha = 0.68f),
           MaterialTheme.colorScheme.primary,
         ).forEach { color ->
           Box(
@@ -243,6 +248,7 @@ fun FocusHeatmapCard(
               Modifier.size(12.dp)
                 .clip(RoundedCornerShape(3.dp))
                 .background(color)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(3.dp))
           )
           Spacer(modifier = Modifier.width(4.dp))
         }

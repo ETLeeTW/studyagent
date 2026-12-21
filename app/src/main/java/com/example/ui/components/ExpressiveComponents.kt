@@ -40,6 +40,7 @@ import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -84,6 +86,8 @@ fun <T> ExpressiveConnectedSegmentedRow(
   enabled: Boolean = true,
   tagPrefix: String = "expressive_seg",
   tagOf: ((Int, T) -> String)? = null,
+  checkedContainerColor: Color = MaterialTheme.colorScheme.primary,
+  checkedContentColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
   Row(
     modifier = modifier.fillMaxWidth(),
@@ -107,8 +111,8 @@ fun <T> ExpressiveConnectedSegmentedRow(
         shapes = shapes,
         colors =
           ToggleButtonDefaults.colors(
-            checkedContainerColor = MaterialTheme.colorScheme.primary,
-            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+            checkedContainerColor = checkedContainerColor,
+            checkedContentColor = checkedContentColor,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
           ),
@@ -178,7 +182,8 @@ fun <T> ExpressiveDropdownField(
       readOnly = true,
       enabled = enabled,
       singleLine = true,
-      label = { Text(label) },
+      textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Start),
+      label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
       leadingIcon =
         when {
           selectedSwatch != null -> {
@@ -242,6 +247,8 @@ fun <T> ExpressiveDropdownField(
                 text = labelOf(option),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 color =
                   if (isSelected) MaterialTheme.colorScheme.primary
                   else MaterialTheme.colorScheme.onSurface,
@@ -430,9 +437,11 @@ fun ExpressiveWavyProgressBar(
 
   LinearWavyProgressIndicator(
     progress = { animatedProgress.coerceIn(0f, 1f) },
-    modifier = modifier.fillMaxWidth().height(16.dp),
+    modifier = modifier.fillMaxWidth().height(10.dp),
     color = activeColor,
     trackColor = trackColor,
+    amplitude = { p -> if (p <= 0.01f || p >= 0.999f) 0f else 0.55f },
+    wavelength = 32.dp,
   )
 }
 

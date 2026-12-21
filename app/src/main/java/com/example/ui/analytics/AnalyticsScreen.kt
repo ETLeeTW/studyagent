@@ -355,7 +355,7 @@ private fun ExpressiveHeroAnalyticsCard(
             )
             Text(
               text = "${(uiState.completionRate * 100).roundToInt()}%",
-              style = MaterialTheme.typography.displayLarge,
+              style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
               fontWeight = FontWeight.ExtraBold,
               color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
@@ -467,11 +467,31 @@ private fun ExpressiveHeroAnalyticsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Text("今日專注目標", style = MaterialTheme.typography.labelSmall)
-                Text(
-                  text = "${goal.todayFocusMinutes} / ${goal.dailyGoalMinutes} 分",
-                  style = MonoBadgeTextStyle,
-                  color = MaterialTheme.colorScheme.primary,
-                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  if (goal.todayFocusMinutes >= goal.dailyGoalMinutes && goal.dailyGoalMinutes > 0) {
+                    val extra = goal.todayFocusMinutes - goal.dailyGoalMinutes
+                    Surface(
+                      shape = RoundedCornerShape(999.dp),
+                      color = MaterialTheme.colorScheme.tertiaryContainer,
+                    ) {
+                      Text(
+                        text = if (extra > 0) "已達標 +${extra}分" else "已達標",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+                  Text(
+                    text = "${goal.todayFocusMinutes} / ${goal.dailyGoalMinutes} 分",
+                    style = MonoBadgeTextStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                }
               }
               ExpressiveWavyProgressBar(
                 progress = goal.dailyProgress,
@@ -487,11 +507,31 @@ private fun ExpressiveHeroAnalyticsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Text("本週專注目標", style = MaterialTheme.typography.labelSmall)
-                Text(
-                  text = "${goal.weeklyFocusMinutes} / ${goal.weeklyGoalMinutes} 分",
-                  style = MonoBadgeTextStyle,
-                  color = MaterialTheme.colorScheme.tertiary,
-                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  if (goal.weeklyFocusMinutes >= goal.weeklyGoalMinutes && goal.weeklyGoalMinutes > 0) {
+                    val extra = goal.weeklyFocusMinutes - goal.weeklyGoalMinutes
+                    Surface(
+                      shape = RoundedCornerShape(999.dp),
+                      color = MaterialTheme.colorScheme.tertiaryContainer,
+                    ) {
+                      Text(
+                        text = if (extra > 0) "已達標 +${extra}分" else "已達標",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+                  Text(
+                    text = "${goal.weeklyFocusMinutes} / ${goal.weeklyGoalMinutes} 分",
+                    style = MonoBadgeTextStyle,
+                    color = MaterialTheme.colorScheme.tertiary,
+                  )
+                }
               }
               ExpressiveWavyProgressBar(
                 progress = goal.weeklyProgress,

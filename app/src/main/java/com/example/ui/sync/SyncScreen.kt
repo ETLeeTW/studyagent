@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -549,7 +550,7 @@ private fun AppearanceAndDisplaySection(
         ) {
           Box(contentAlignment = Alignment.Center) {
             Text(
-              text = "主色",
+              text = "主色", maxLines = 1, softWrap = false,
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onPrimary,
               fontWeight = FontWeight.Bold,
@@ -563,7 +564,7 @@ private fun AppearanceAndDisplaySection(
         ) {
           Box(contentAlignment = Alignment.Center) {
             Text(
-              text = "容器",
+              text = "容器", maxLines = 1, softWrap = false,
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
@@ -576,7 +577,7 @@ private fun AppearanceAndDisplaySection(
         ) {
           Box(contentAlignment = Alignment.Center) {
             Text(
-              text = "次色",
+              text = "次色", maxLines = 1, softWrap = false,
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
@@ -589,7 +590,7 @@ private fun AppearanceAndDisplaySection(
         ) {
           Box(contentAlignment = Alignment.Center) {
             Text(
-              text = "強調",
+              text = "強調", maxLines = 1, softWrap = false,
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
@@ -629,6 +630,16 @@ private fun AppearanceAndDisplaySection(
                     modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
                 },
+          colors =
+            SwitchDefaults.colors(
+              checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+              checkedTrackColor = MaterialTheme.colorScheme.primary,
+              checkedIconColor = MaterialTheme.colorScheme.primary,
+              uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+              uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+              uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+              uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ),
           onCheckedChange = onToggleDynamicColor,
           modifier = Modifier.testTag("dynamic_color_switch"),
         )
@@ -684,7 +695,7 @@ private fun CalendarPermissionCard(
 ) {
   Card(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(24.dp),
+    shape = if (hasPermissions) CircleShape else RoundedCornerShape(28.dp),
     colors =
       CardDefaults.cardColors(
         containerColor =
@@ -765,6 +776,16 @@ private fun CalendarSyncSettingsSection(
                     modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
                 },
+          colors =
+            SwitchDefaults.colors(
+              checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+              checkedTrackColor = MaterialTheme.colorScheme.primary,
+              checkedIconColor = MaterialTheme.colorScheme.primary,
+              uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+              uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+              uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+              uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ),
         onCheckedChange = onToggleDedicatedCalendar,
         modifier = Modifier.testTag("dedicated_calendar_switch"),
       )
@@ -840,6 +861,16 @@ private fun CalendarSyncSettingsSection(
                     modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
                 },
+          colors =
+            SwitchDefaults.colors(
+              checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+              checkedTrackColor = MaterialTheme.colorScheme.primary,
+              checkedIconColor = MaterialTheme.colorScheme.primary,
+              uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+              uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+              uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+              uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ),
         onCheckedChange = { enabled ->
           onSetAutoSync(enabled, uiState.preferences.autoSyncIntervalHours)
         },
@@ -876,7 +907,7 @@ private fun CalendarSyncSettingsSection(
         uiState.hasPermissions && uiState.preferences.selectedCalendarId != null,
       isLoading = uiState.isSyncing,
       icon = Icons.Default.Sync,
-      modifier = Modifier.testTag("sync_now_button"),
+      modifier = Modifier.height(54.dp).testTag("sync_now_button"),
     )
 
     val lastSummary = uiState.lastSyncResult?.message ?: uiState.preferences.lastSyncSummary
@@ -1147,6 +1178,16 @@ private fun BackupRestoreSettingsCard(
             modifier = Modifier.size(SwitchDefaults.IconSize),
           )
         },
+        colors =
+          SwitchDefaults.colors(
+            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+            checkedTrackColor = MaterialTheme.colorScheme.primary,
+            checkedIconColor = MaterialTheme.colorScheme.primary,
+            uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+            uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+          ),
         modifier = Modifier.testTag("auto_backup_switch"),
       )
     }

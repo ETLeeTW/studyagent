@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.PomodoroMode
 import com.example.domain.SessionDeviationSummary
 import com.example.ui.components.ExpressiveSegmentedSurface
+import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.theme.EditorialNumericStyle
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
@@ -152,8 +153,8 @@ fun DailyFocusBarChartCard(
                 style = MaterialTheme.typography.labelMedium,
                 color =
                   when {
-                    totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.error
-                    totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.tertiary
+                    totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.tertiary
+                    totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.secondary
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                   },
               )
@@ -292,7 +293,18 @@ fun DailyFocusBarChartCard(
               val top = chartBottom - animatedHeight
               val radius = (barWidth / 2f).coerceAtMost(14.dp.toPx())
 
-              // M3 Expressive capsule tonal track behind bar
+              // Subtle highlight backing for selected bar slot
+              if (isSelected) {
+                val haloPad = 3.dp.toPx()
+                drawRoundRect(
+                  color = barPrimary.copy(alpha = 0.14f),
+                  topLeft = Offset(left - haloPad, chartTop - haloPad),
+                  size = Size(barWidth + haloPad * 2f, chartHeight + haloPad * 2f),
+                  cornerRadius = CornerRadius(radius + haloPad, radius + haloPad),
+                )
+              }
+
+              // M3 Expressive capsule tonal track behind bar (matching corner radius)
               drawRoundRect(
                 color = trackColor,
                 topLeft = Offset(left, chartTop),
@@ -315,6 +327,16 @@ fun DailyFocusBarChartCard(
                   size = Size(barWidth, animatedHeight),
                   cornerRadius = CornerRadius(radius, radius),
                 )
+
+                if (isSelected) {
+                  drawRoundRect(
+                    color = barPrimary,
+                    topLeft = Offset(left, top),
+                    size = Size(barWidth, animatedHeight),
+                    cornerRadius = CornerRadius(radius, radius),
+                    style = Stroke(width = 2.dp.toPx()),
+                  )
+                }
 
                 // Peak / Selected dot callout at top of capsule bar
                 if (isPeak || isSelected) {
@@ -650,8 +672,8 @@ private fun DeviationSummarySection(
         shape = MaterialTheme.shapes.medium,
         color =
           when {
-            summary.totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.errorContainer
-            summary.totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.tertiaryContainer
+            summary.totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.tertiaryContainer
+            summary.totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.secondaryContainer
             else -> MaterialTheme.colorScheme.surfaceVariant
           },
       ) {
@@ -665,8 +687,8 @@ private fun DeviationSummarySection(
           style = MonoBadgeTextStyle,
           color =
             when {
-              summary.totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.onErrorContainer
-              summary.totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
+              summary.totalDeviationSeconds > 0 -> MaterialTheme.colorScheme.onTertiaryContainer
+              summary.totalDeviationSeconds < 0 -> MaterialTheme.colorScheme.onSecondaryContainer
               else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -684,16 +706,16 @@ private fun DeviationSummarySection(
         durationSubtext =
           if (summary.totalOvertimeSeconds > 0) "+${StudyFormatters.formatDurationSeconds(summary.totalOvertimeSeconds)}"
           else null,
-        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.78f),
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         modifier = Modifier.weight(1f).testTag("${tagPrefix}_overtime_pill"),
       )
       DeviationCountPill(
         label = "準時",
         count = summary.onTimeCount,
         durationSubtext = null,
-        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         modifier = Modifier.weight(1f).testTag("${tagPrefix}_ontime_pill"),
       )
       DeviationCountPill(
@@ -702,8 +724,8 @@ private fun DeviationSummarySection(
         durationSubtext =
           if (summary.totalEarlySeconds > 0) "-${StudyFormatters.formatDurationSeconds(summary.totalEarlySeconds)}"
           else null,
-        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
-        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         modifier = Modifier.weight(1f).testTag("${tagPrefix}_early_pill"),
       )
     }
@@ -778,8 +800,8 @@ private fun DeviationSessionRow(
           shape = RoundedCornerShape(8.dp),
           color =
             when {
-              item.deviationSeconds > 0 -> MaterialTheme.colorScheme.errorContainer
-              item.deviationSeconds < 0 -> MaterialTheme.colorScheme.tertiaryContainer
+              item.deviationSeconds > 0 -> MaterialTheme.colorScheme.tertiaryContainer
+              item.deviationSeconds < 0 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)
               else -> MaterialTheme.colorScheme.surfaceVariant
             },
         ) {
@@ -789,8 +811,8 @@ private fun DeviationSessionRow(
             fontWeight = FontWeight.SemiBold,
             color =
               when {
-                item.deviationSeconds > 0 -> MaterialTheme.colorScheme.onErrorContainer
-                item.deviationSeconds < 0 -> MaterialTheme.colorScheme.onTertiaryContainer
+                item.deviationSeconds > 0 -> MaterialTheme.colorScheme.onTertiaryContainer
+                item.deviationSeconds < 0 -> MaterialTheme.colorScheme.onSecondaryContainer
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
               },
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1058,25 +1080,12 @@ fun CategoryCompletionChartCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
-            Box(
-              modifier =
-                Modifier.fillMaxWidth()
-                  .height(14.dp)
-                  .clip(CircleShape)
-                  .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            ) {
-              val minVisibleFraction = if (stat.completedCount > 0) 0.04f else 0f
-              Box(
-                modifier =
-                  Modifier.fillMaxSize()
-                    .graphicsLayer {
-                      scaleX = animatedRatioState.value.coerceIn(minVisibleFraction, 1f)
-                      transformOrigin = TransformOrigin(0f, 0.5f)
-                    }
-                    .clip(CircleShape)
-                    .background(barColor)
-              )
-            }
+            ExpressiveWavyProgressBar(
+              progress = animatedRatioState.value.coerceIn(0f, 1f),
+              activeColor = barColor,
+              trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+              strokeWidth = 6.dp,
+            )
           }
         }
       }

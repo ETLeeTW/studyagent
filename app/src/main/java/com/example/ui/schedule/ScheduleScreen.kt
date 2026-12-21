@@ -124,6 +124,13 @@ import com.example.util.StudyFormatters
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.PriorityHigh
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
+import androidx.compose.ui.graphics.graphicsLayer
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -198,6 +205,7 @@ fun ScheduleScreen(
   }
 
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+  val isToolbarExpanded = scrollBehavior.state.collapsedFraction < 0.35f
 
   Scaffold(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -218,15 +226,6 @@ fun ScheduleScreen(
         },
         scrollBehavior = scrollBehavior,
         actions = {
-          IconButton(
-            onClick = onNavigateToAnalytics,
-            modifier = Modifier.testTag("open_analytics_shortcut"),
-          ) {
-            Icon(
-              imageVector = Icons.Default.BarChart,
-              contentDescription = "查看學習統計圖表",
-            )
-          }
           IconButton(
             onClick = { viewModel.toggleShowCompleted() },
             modifier = Modifier.testTag("toggle_completed_button"),
@@ -296,7 +295,7 @@ fun ScheduleScreen(
             modifier =
               Modifier.fillMaxSize()
                 .testTag("schedule_lazy_column"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 128.dp),
             verticalArrangement = Arrangement.spacedBy(if (viewMode == ScheduleViewMode.GANTT) 12.dp else 3.dp),
           ) {
           when (viewMode) {
@@ -380,8 +379,8 @@ fun ScheduleScreen(
                     totalCount = uiState.displayedTasks.size,
                     onSwipeRemove = { viewModel.deleteTask(task) },
                     containerColor =
-                      if (task.isCompleted) MaterialTheme.colorScheme.surfaceContainer
-                      else MaterialTheme.colorScheme.surfaceContainerLow,
+                      if (task.isCompleted) MaterialTheme.colorScheme.surfaceContainerLow
+                      else MaterialTheme.colorScheme.surfaceContainer,
                     tonalElevation = if (task.isCompleted) 0.dp else 1.dp,
                     removeLabel = "移除",
                     swipeTestTag = "task_swipe_${task.id}",
@@ -488,39 +487,30 @@ fun ScheduleScreen(
       Row(
         modifier =
           Modifier.align(Alignment.BottomEnd)
-            .padding(16.dp)
+            .padding(end = 16.dp, bottom = 16.dp)
             .zIndex(2f),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Surface(
-          shape = RoundedCornerShape(24.dp),
-          color = MaterialTheme.colorScheme.surfaceContainerHigh,
-          shadowElevation = 4.dp,
+        HorizontalFloatingToolbar(
+          expanded = isToolbarExpanded,
+          colors =
+            FloatingToolbarDefaults.standardFloatingToolbarColors(
+              toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+              toolbarContentColor = MaterialTheme.colorScheme.onSurface,
+            ),
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          IconButton(
+            onClick = { showFilterSheet = true },
+            modifier = Modifier.testTag("toolbar_filter_button"),
           ) {
-            IconButton(
-              onClick = onNavigateToAnalytics,
-              modifier = Modifier.testTag("toolbar_analytics_button"),
-            ) {
-              Icon(imageVector = Icons.Default.BarChart, contentDescription = "查看統計圖表")
-            }
-            IconButton(
-              onClick = { showFilterSheet = true },
-              modifier = Modifier.testTag("toolbar_filter_button"),
-            ) {
-              Icon(imageVector = Icons.Default.FilterList, contentDescription = "進階篩選排程")
-            }
-            IconButton(
-              onClick = { showCategoryManagerSheet = true },
-              modifier = Modifier.testTag("fab_menu_categories"),
-            ) {
-              Icon(imageVector = Icons.Default.Category, contentDescription = "管理任務類型")
-            }
+            Icon(imageVector = Icons.Default.FilterList, contentDescription = "進階篩選排程")
+          }
+          IconButton(
+            onClick = { showCategoryManagerSheet = true },
+            modifier = Modifier.testTag("fab_menu_categories"),
+          ) {
+            Icon(imageVector = Icons.Default.Category, contentDescription = "管理任務類型")
           }
         }
 
@@ -530,18 +520,27 @@ fun ScheduleScreen(
             openBatchImportOnSheet = false
             showTaskSheet = true
           },
-          shape = RoundedCornerShape(24.dp),
+          shapes = ButtonDefaults.shapes(),
           colors =
             ButtonDefaults.buttonColors(
               containerColor = MaterialTheme.colorScheme.primary,
               contentColor = MaterialTheme.colorScheme.onPrimary,
             ),
-          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-          modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("add_task_fab"),
+          contentPadding =
+            if (isToolbarExpanded) PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+            else PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+          modifier =
+            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+              .animateContentSize(animationSpec = ExpressiveMotion.spatialSpring())
+              .testTag("add_task_fab"),
         ) {
-          Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("新增排程", maxLines = 1, softWrap = false)
+          Icon(imageVector = Icons.Default.Add, contentDescription = "新增排程", modifier = Modifier.size(20.dp))
+          AnimatedVisibility(visible = isToolbarExpanded) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("新增排程", maxLines = 1, softWrap = false)
+            }
+          }
         }
       }
     }
@@ -645,6 +644,7 @@ fun ScheduleScreen(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ScheduleOverviewCard(
   unfinishedCount: Int,
@@ -680,55 +680,65 @@ private fun ScheduleOverviewCard(
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
           Text(
             text = "學習概覽",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
           )
-          Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Text(
-              text = "${completionPct}%",
-              style = EditorialNumericStyle,
-              color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-            Text(
-              text = "整體完成率",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
-              modifier = Modifier.padding(bottom = 5.dp),
-            )
-          }
+          Text(
+            text = "整體完成率 $completionPct%（已完成 $completedCount / $total 項）",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+          )
+          AssistChip(
+            onClick = onOpenSyncSettings,
+            label = {
+              Text(
+                text =
+                  when {
+                    !hasPermissions -> "未授權日曆"
+                    calendarName.isBlank() -> "選擇日曆"
+                    else -> calendarName
+                  },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            },
+            leadingIcon = {
+              Icon(
+                imageVector = Icons.Default.EventAvailable,
+                contentDescription = "日曆同步狀態",
+                modifier = Modifier.size(16.dp),
+              )
+            },
+            modifier = Modifier.testTag("sync_status_chip"),
+          )
         }
-        AssistChip(
-          onClick = onOpenSyncSettings,
-          label = {
-            Text(
-              text =
-                when {
-                  !hasPermissions -> "未授權日曆"
-                  calendarName.isBlank() -> "選擇日曆"
-                  else -> calendarName
-                },
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          },
-          leadingIcon = {
-            Icon(
-              imageVector = Icons.Default.EventAvailable,
-              contentDescription = "日曆同步狀態",
-              modifier = Modifier.size(16.dp),
-            )
-          },
-          modifier = Modifier.testTag("sync_status_chip"),
-        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier.size(76.dp),
+        ) {
+          CircularWavyProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.size(76.dp),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.55f),
+          )
+          Text(
+            text = "$completionPct%",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+          )
+        }
       }
 
       ExpressiveWavyProgressBar(
@@ -833,19 +843,56 @@ private fun StudyTaskRowContent(
             .background(catColor)
       )
 
-      IconButton(
-        onClick = onToggleComplete,
-        modifier = Modifier.align(Alignment.Top).testTag("task_check_${task.id}"),
-      ) {
-        Icon(
-          imageVector =
-            if (task.isCompleted) Icons.Default.CheckCircle
-            else Icons.Default.RadioButtonUnchecked,
-          contentDescription = if (task.isCompleted) "標記為未完成" else "標記為已完成",
-          tint =
+      val checkBg by
+        animateColorAsState(
+          targetValue =
             if (task.isCompleted) MaterialTheme.colorScheme.tertiary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            else MaterialTheme.colorScheme.surfaceContainerHighest,
+          animationSpec = ExpressiveMotion.fastSpring(),
+          label = "task_check_bg_${task.id}",
         )
+      val checkScale by
+        animateFloatAsState(
+          targetValue = if (task.isCompleted) 1.0f else 0.94f,
+          animationSpec = ExpressiveMotion.fastSpring(),
+          label = "task_check_scale_${task.id}",
+        )
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+          Modifier.align(Alignment.Top)
+            .size(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onToggleComplete)
+            .semantics {
+              contentDescription = if (task.isCompleted) "標記為未完成" else "標記為已完成"
+            }
+            .testTag("task_check_${task.id}"),
+      ) {
+        Surface(
+          shape = RoundedCornerShape(if (task.isCompleted) 10.dp else 14.dp),
+          color = checkBg,
+          border =
+            if (task.isCompleted) null
+            else BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+          modifier =
+            Modifier.size(26.dp)
+              .graphicsLayer {
+                scaleX = checkScale
+                scaleY = checkScale
+              },
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            if (task.isCompleted) {
+              Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiary,
+                modifier = Modifier.size(16.dp),
+              )
+            }
+          }
+        }
       }
 
       Column(
@@ -871,8 +918,8 @@ private fun StudyTaskRowContent(
           val prioShape =
             when (task.priority) {
               com.example.data.model.TaskPriority.HIGH -> RoundedCornerShape(50)
-              com.example.data.model.TaskPriority.MEDIUM -> RoundedCornerShape(6.dp)
-              com.example.data.model.TaskPriority.LOW -> RoundedCornerShape(2.dp)
+              com.example.data.model.TaskPriority.MEDIUM -> RoundedCornerShape(8.dp)
+              com.example.data.model.TaskPriority.LOW -> RoundedCornerShape(4.dp)
             }
           val prioIcon =
             when (task.priority) {
@@ -880,13 +927,28 @@ private fun StudyTaskRowContent(
               com.example.data.model.TaskPriority.MEDIUM -> Icons.Default.DragHandle
               com.example.data.model.TaskPriority.LOW -> Icons.Default.ArrowDownward
             }
+          val prioContainerColor =
+            when (task.priority) {
+              com.example.data.model.TaskPriority.HIGH -> MaterialTheme.colorScheme.errorContainer
+              com.example.data.model.TaskPriority.MEDIUM -> MaterialTheme.colorScheme.tertiaryContainer
+              com.example.data.model.TaskPriority.LOW -> MaterialTheme.colorScheme.surfaceContainerHighest
+            }
+          val prioContentColor =
+            when (task.priority) {
+              com.example.data.model.TaskPriority.HIGH -> MaterialTheme.colorScheme.onErrorContainer
+              com.example.data.model.TaskPriority.MEDIUM -> MaterialTheme.colorScheme.onTertiaryContainer
+              com.example.data.model.TaskPriority.LOW -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+          val prioBorder =
+            when (task.priority) {
+              com.example.data.model.TaskPriority.HIGH -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
+              com.example.data.model.TaskPriority.MEDIUM -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
+              com.example.data.model.TaskPriority.LOW -> null
+            }
           Surface(
             shape = prioShape,
-            color = prioColor.copy(alpha = 0.14f),
-            border =
-              if (task.priority == com.example.data.model.TaskPriority.HIGH) {
-                BorderStroke(1.dp, prioColor.copy(alpha = 0.45f))
-              } else null,
+            color = prioContainerColor,
+            border = prioBorder,
             modifier =
               Modifier.semantics {
                 contentDescription = "優先度：${task.priority.label}"
@@ -895,12 +957,12 @@ private fun StudyTaskRowContent(
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(2.dp),
-              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
             ) {
               Icon(
                 imageVector = prioIcon,
                 contentDescription = null,
-                tint = prioColor,
+                tint = prioContentColor,
                 modifier = Modifier.size(12.dp),
               )
               Text(
@@ -908,8 +970,8 @@ private fun StudyTaskRowContent(
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight =
                   if (task.priority == com.example.data.model.TaskPriority.HIGH) FontWeight.Bold
-                  else FontWeight.Medium,
-                color = prioColor,
+                  else FontWeight.SemiBold,
+                color = prioContentColor,
               )
             }
           }
@@ -928,25 +990,27 @@ private fun StudyTaskRowContent(
             }
           }
 
-          if (task.courseName.isNotBlank()) {
-            Text(
-              text = task.courseName,
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.primary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
         }
 
         Text(
           text = task.title,
           style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
           textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
           color =
             if (task.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant
             else MaterialTheme.colorScheme.onSurface,
         )
+
+        if (task.courseName.isNotBlank()) {
+          Text(
+            text = task.courseName,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
 
         if (parsedNotes.checklist.isNotEmpty()) {
           Column(
@@ -1033,15 +1097,30 @@ private fun StudyTaskRowContent(
       }
 
       if (!task.isCompleted) {
-        IconButton(
-          onClick = onStartPomodoro,
-          modifier = Modifier.align(Alignment.CenterVertically).testTag("task_focus_${task.id}"),
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.align(Alignment.CenterVertically)
+              .size(48.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .clickable(onClick = onStartPomodoro)
+              .semantics { contentDescription = "以此任務開始番茄鐘專注" }
+              .testTag("task_focus_${task.id}"),
         ) {
-          Icon(
-            imageVector = Icons.Default.PlayArrow,
-            contentDescription = "以此任務開始番茄鐘專注",
-            tint = MaterialTheme.colorScheme.secondary,
-          )
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.size(38.dp),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
         }
       }
     }

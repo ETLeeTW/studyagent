@@ -85,6 +85,12 @@ import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.material3.HorizontalDivider
+import com.example.ui.components.ExpressiveSegmentedSwipeItem
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -100,6 +106,7 @@ fun TimetableScreen(
   var showAddCourseSheet by remember { mutableStateOf(false) }
   var showSemesterManagerSheet by remember { mutableStateOf(false) }
   var showDeleteCurrentSemesterDialog by remember { mutableStateOf(false) }
+  var pendingDeleteCourse by remember { mutableStateOf<CourseScheduleEntity?>(null) }
 
   val csvPickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -136,15 +143,6 @@ fun TimetableScreen(
         },
         scrollBehavior = scrollBehavior,
         actions = {
-          IconButton(
-            onClick = { showSemesterManagerSheet = true },
-            modifier = Modifier.testTag("open_semester_manager_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Default.DateRange,
-              contentDescription = "管理學期切換",
-            )
-          }
           IconButton(
             onClick = {
               val nextMode =
@@ -221,7 +219,9 @@ fun TimetableScreen(
       } else if (uiState.displayMode == TimetableDisplayMode.DAILY) {
         val dayCourses =
           remember(uiState.courses, uiState.selectedDayOfWeek) {
-            uiState.courses.filter { it.dayOfWeek == uiState.selectedDayOfWeek }
+            uiState.courses
+              .filter { it.dayOfWeek == uiState.selectedDayOfWeek }
+              .sortedBy { it.startMinuteOfDay }
           }
         if (dayCourses.isEmpty()) {
           Box(
@@ -237,15 +237,66 @@ fun TimetableScreen(
         } else {
           LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            items(dayCourses, key = { it.id }) { course ->
-              CourseCard(
-                course = course,
-                onDelete = { viewModel.deleteCourse(course) },
-                modifier = Modifier.animateItem(),
-              )
+            dayCourses.forEachIndexed { idx, course ->
+              if (idx > 0) {
+                val prev = dayCourses[idx - 1]
+                val gapMinutes = course.startMinuteOfDay - prev.endMinuteOfDay
+                if (gapMinutes >= 40) {
+                  item(key = "gap_${prev.id}_${course.id}") {
+                    val gapLabel =
+                      when {
+                        prev.endMinuteOfDay <= 12 * 60 + 15 && course.startMinuteOfDay >= 13 * 60 ->
+                          "午休空堂 · ${StudyFormatters.formatDurationMinutes(gapMinutes)}"
+                        else -> "空堂 · ${StudyFormatters.formatDurationMinutes(gapMinutes)}"
+                      }
+                    Row(
+                      modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp, horizontal = 8.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                      HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                      )
+                      Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                      ) {
+                        Text(
+                          text = gapLabel,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                      }
+                      HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                      )
+                    }
+                  }
+                }
+              }
+              item(key = course.id) {
+                ExpressiveSegmentedSwipeItem(
+                  index = idx,
+                  totalCount = dayCourses.size,
+                  onSwipeRemove = { viewModel.deleteCourse(course) },
+                  containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                  tonalElevation = 1.dp,
+                  removeLabel = "刪除",
+                  swipeTestTag = "course_swipe_${course.id}",
+                  modifier = Modifier.animateItem(),
+                ) { _ ->
+                  CourseCard(
+                    course = course,
+                    onRequestDelete = { pendingDeleteCourse = course },
+                  )
+                }
+              }
             }
           }
         }
@@ -259,6 +310,34 @@ fun TimetableScreen(
         )
       }
     }
+  }
+
+  val courseToDelete = pendingDeleteCourse
+  if (courseToDelete != null) {
+    AlertDialog(
+      onDismissRequest = { pendingDeleteCourse = null },
+      title = { Text("刪除課程") },
+      text = {
+        Text(
+          "確定要刪除「${courseToDelete.courseName}」（${StudyFormatters.formatMinuteOfDay(courseToDelete.startMinuteOfDay)}–${StudyFormatters.formatMinuteOfDay(courseToDelete.endMinuteOfDay)}）嗎？"
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            viewModel.deleteCourse(courseToDelete)
+            pendingDeleteCourse = null
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.testTag("confirm_delete_course_${courseToDelete.id}"),
+        ) {
+          Text("確定刪除")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingDeleteCourse = null }) { Text("取消") }
+      },
+    )
   }
 
   if (showDeleteCurrentSemesterDialog) {
@@ -346,39 +425,69 @@ private fun SemesterSelectorRow(
   selectedSemester: String,
   onSelectSemester: (String) -> Unit,
   onManageSemesters: () -> Unit,
-  onRequestDeleteCurrentSemester: () -> Unit,
+  @Suppress("UNUSED_PARAMETER") onRequestDeleteCurrentSemester: () -> Unit,
 ) {
   Row(
     modifier =
       Modifier.fillMaxWidth()
         .horizontalScroll(rememberScrollState())
-        .padding(horizontal = 16.dp, vertical = 6.dp),
+        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     allSemesters.forEach { semester ->
-      FilterChip(
-        selected = semester == selectedSemester,
-        onClick = { onSelectSemester(semester) },
-        label = { Text(semester) },
-        modifier = Modifier.testTag("semester_chip_$semester"),
-      )
+      val isSelected = semester == selectedSemester
+      Surface(
+        shape = CircleShape,
+        color =
+          if (isSelected) MaterialTheme.colorScheme.primaryContainer
+          else MaterialTheme.colorScheme.surfaceContainer,
+        border =
+          if (isSelected) null
+          else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier =
+          Modifier.clip(CircleShape)
+            .clickable { onSelectSemester(semester) }
+            .testTag("semester_chip_$semester"),
+      ) {
+        Text(
+          text = semester,
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+          color =
+            if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+      }
     }
-    TextButton(
-      onClick = onManageSemesters,
-      modifier = Modifier.testTag("manage_semesters_button"),
+    Surface(
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      modifier =
+        Modifier.clip(CircleShape)
+          .clickable(onClick = onManageSemesters)
+          .testTag("manage_semesters_button"),
     ) {
-      Text("管理+")
-    }
-    IconButton(
-      onClick = onRequestDeleteCurrentSemester,
-      modifier = Modifier.testTag("delete_current_semester_button"),
-    ) {
-      Icon(
-        imageVector = Icons.Default.DeleteOutline,
-        contentDescription = "刪除整學期課表",
-        tint = MaterialTheme.colorScheme.error,
-      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Default.Add,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.size(16.dp),
+        )
+        Text(
+          text = "管理",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.Medium,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
     }
   }
 }
@@ -587,7 +696,7 @@ private fun DaySelectorRow(
   val coursesByDay = remember(courses) { courses.groupBy { it.dayOfWeek } }
   Row(
     modifier =
-      Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+      Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
     horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     (1..7).forEach { day ->
@@ -596,36 +705,38 @@ private fun DaySelectorRow(
       Surface(
         modifier =
           Modifier.weight(1f)
-            .clip(MaterialTheme.shapes.small)
+            .clip(RoundedCornerShape(18.dp))
             .clickable { onSelectDay(day) }
             .testTag("day_tab_$day"),
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(18.dp),
         color =
-          if (isSelected) MaterialTheme.colorScheme.primary
-          else MaterialTheme.colorScheme.surface,
-        tonalElevation = if (isSelected) 0.dp else 1.dp,
+          if (isSelected) MaterialTheme.colorScheme.primaryContainer
+          else MaterialTheme.colorScheme.surfaceContainer,
+        border =
+          if (!isSelected && day == today) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+          else null,
       ) {
         Column(
           modifier = Modifier.padding(vertical = 10.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(4.dp),
+          verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
           Text(
             text = StudyFormatters.dayOfWeekShortLabel(day),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = if (isSelected || day == today) FontWeight.Bold else FontWeight.Medium,
             color =
-              if (isSelected) MaterialTheme.colorScheme.onPrimary
+              if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
               else MaterialTheme.colorScheme.onSurface,
           )
           Box(
             modifier =
-              Modifier.size(6.dp)
+              Modifier.size(5.dp)
                 .clip(CircleShape)
                 .background(
                   when {
-                    hasCourses && isSelected -> MaterialTheme.colorScheme.onPrimary
-                    hasCourses -> MaterialTheme.colorScheme.secondary
+                    hasCourses && isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+                    hasCourses -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
                     else -> MaterialTheme.colorScheme.surface.copy(alpha = 0f)
                   }
                 )
@@ -636,59 +747,100 @@ private fun DaySelectorRow(
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CourseCard(
   course: CourseScheduleEntity,
-  onDelete: () -> Unit,
+  onRequestDelete: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val accentColor = StudySemanticColors.courseColor(course.colorIndex, LocalIsDarkTheme.current)
-  Card(
-    modifier = modifier.fillMaxWidth().testTag("course_card_${course.id}"),
-    shape = MaterialTheme.shapes.medium,
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+  val accentColor =
+    StudySemanticColors.courseColor(course.colorIndex, LocalIsDarkTheme.current)
+      .copy(alpha = if (LocalIsDarkTheme.current) 0.85f else 1f)
+  val durationMin = (course.endMinuteOfDay - course.startMinuteOfDay).coerceAtLeast(30)
+  val minCardHeight =
+    when {
+      durationMin >= 150 -> 108.dp
+      durationMin >= 100 -> 88.dp
+      else -> 72.dp
+    }
+  val durationBadge =
+    when {
+      durationMin % 60 == 0 -> "${durationMin / 60}h"
+      durationMin >= 60 -> "${durationMin / 60}h${durationMin % 60}m"
+      else -> "${durationMin}m"
+    }
+
+  Box(
+    modifier =
+      modifier.fillMaxWidth()
+        .defaultMinSize(minHeight = minCardHeight)
+        .combinedClickable(
+          onClick = {},
+          onLongClick = onRequestDelete,
+        )
+        .testTag("course_card_${course.id}"),
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
+      Column(
+        modifier = Modifier.width(58.dp),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        Text(
+          text = StudyFormatters.formatMinuteOfDay(course.startMinuteOfDay),
+          style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.titleMedium.fontSize),
+          fontWeight = FontWeight.ExtraBold,
+          color = accentColor,
+        )
+        Text(
+          text = StudyFormatters.formatMinuteOfDay(course.endMinuteOfDay),
+          style = MonoBadgeTextStyle,
+          color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+        )
+      }
+
       Box(
         modifier =
-          Modifier.width(5.dp)
-            .height(54.dp)
-            .clip(RoundedCornerShape(4.dp))
+          Modifier.width(4.dp)
+            .height((minCardHeight - 28.dp).coerceAtLeast(44.dp))
+            .clip(CircleShape)
             .background(accentColor)
       )
+
       Spacer(modifier = Modifier.width(12.dp))
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text =
-              "${StudyFormatters.formatMinuteOfDay(course.startMinuteOfDay)} - ${StudyFormatters.formatMinuteOfDay(course.endMinuteOfDay)}",
-            style = MonoBadgeTextStyle,
-            color = accentColor,
+            text = course.courseName,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
           )
+          Spacer(modifier = Modifier.width(8.dp))
           Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+            shape = CircleShape,
+            color = accentColor.copy(alpha = 0.16f),
           ) {
             Text(
-              text = course.semester,
+              text = durationBadge,
               style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSecondaryContainer,
-              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              fontWeight = FontWeight.SemiBold,
+              color = accentColor,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             )
           }
         }
-        Text(
-          text = course.courseName,
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.Bold,
-        )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
           if (course.classroom.isNotBlank()) {
             Row(
@@ -727,16 +879,6 @@ private fun CourseCard(
             }
           }
         }
-      }
-      IconButton(
-        onClick = onDelete,
-        modifier = Modifier.testTag("delete_course_${course.id}"),
-      ) {
-        Icon(
-          imageVector = Icons.Default.DeleteOutline,
-          contentDescription = "刪除課程",
-          tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
       }
     }
   }

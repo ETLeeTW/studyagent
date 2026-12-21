@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -61,7 +62,6 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
-import com.example.ui.components.ExpressiveFloatingToolbar
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.AlertDialog
@@ -72,11 +72,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -118,6 +121,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
@@ -204,16 +208,17 @@ fun PomodoroScreen(
       label = "pomodoro_ring_progress",
     )
 
+  val isDarkTheme = LocalIsDarkTheme.current
+  val modeAccentColor = pomodoroModeAccentColor(uiState.mode, isDarkTheme)
+  val modeOnAccentColor = pomodoroModeOnAccentColor(uiState.mode, isDarkTheme)
+  val modeContainerColor = pomodoroModeContainerColor(uiState.mode, isDarkTheme)
+  val modeOnContainerColor = pomodoroModeOnContainerColor(uiState.mode, isDarkTheme)
+
   val ringColor =
     when (uiState.liveState) {
       PomodoroLiveState.OVERTIME -> MaterialTheme.colorScheme.error
-      PomodoroLiveState.ENDING_SOON -> StudySemanticColors.priorityColor(TaskPriority.MEDIUM, LocalIsDarkTheme.current)
-      else ->
-        when (uiState.mode) {
-          PomodoroMode.FOCUS -> MaterialTheme.colorScheme.secondary
-          PomodoroMode.SHORT_BREAK -> MaterialTheme.colorScheme.tertiary
-          PomodoroMode.LONG_BREAK -> MaterialTheme.colorScheme.primary
-        }
+      PomodoroLiveState.ENDING_SOON -> StudySemanticColors.priorityColor(TaskPriority.MEDIUM, isDarkTheme)
+      else -> modeAccentColor
     }
 
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -293,6 +298,8 @@ fun PomodoroScreen(
                 labelOf = { it.label },
                 enabled = !uiState.hasRecordedProgress,
                 tagOf = { _, modeItem -> "pomodoro_mode_${modeItem.name.lowercase()}" },
+                checkedContainerColor = modeAccentColor,
+                checkedContentColor = modeOnAccentColor,
               )
               if (uiState.hasRecordedProgress) {
                 Text(
@@ -311,6 +318,9 @@ fun PomodoroScreen(
               shortBreakMinutes = uiState.shortBreakMinutes,
               longBreakMinutes = uiState.longBreakMinutes,
               isLocked = uiState.hasRecordedProgress,
+              accentContainerColor = modeContainerColor,
+              accentContentColor = modeOnContainerColor,
+              accentBorderColor = modeAccentColor,
               onSelectDuration = { mins ->
                 when (uiState.mode) {
                   PomodoroMode.FOCUS -> viewModel.selectFocusDuration(mins)
@@ -334,7 +344,7 @@ fun PomodoroScreen(
               uiState = uiState,
               animatedProgressState = animatedProgressState,
               ringColor = ringColor,
-              ringSize = 216.dp,
+              ringSize = 196.dp,
             )
 
             PomodoroControlButtons(
@@ -454,19 +464,23 @@ fun PomodoroScreen(
       } else {
         LazyColumn(
           modifier = Modifier.fillMaxSize().testTag("pomodoro_lazy_column"),
-          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
-          verticalArrangement = Arrangement.spacedBy(16.dp),
+          contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-          item(key = "pomodoro_overtime_banner") {
-            PomodoroOvertimeWarningBanner(uiState = uiState)
+          if (uiState.isOvertime || uiState.liveState == PomodoroLiveState.ENDING_SOON) {
+            item(key = "pomodoro_overtime_banner") {
+              PomodoroOvertimeWarningBanner(uiState = uiState)
+            }
           }
 
-          item(key = "pomodoro_banner") {
-            PomodoroCompletedBanner(
-              message = uiState.lastCompletedMessage,
-              onDismiss = viewModel::dismissCompletedMessage,
-            )
+          if (!uiState.lastCompletedMessage.isNullOrBlank()) {
+            item(key = "pomodoro_banner") {
+              PomodoroCompletedBanner(
+                message = uiState.lastCompletedMessage,
+                onDismiss = viewModel::dismissCompletedMessage,
+              )
+            }
           }
 
           item(key = "pomodoro_mode_selector") {
@@ -482,6 +496,8 @@ fun PomodoroScreen(
                 labelOf = { it.label },
                 enabled = !uiState.hasRecordedProgress,
                 tagOf = { _, modeItem -> "pomodoro_mode_${modeItem.name.lowercase()}" },
+                checkedContainerColor = modeAccentColor,
+                checkedContentColor = modeOnAccentColor,
               )
               if (uiState.hasRecordedProgress) {
                 Text(
@@ -502,6 +518,9 @@ fun PomodoroScreen(
               shortBreakMinutes = uiState.shortBreakMinutes,
               longBreakMinutes = uiState.longBreakMinutes,
               isLocked = uiState.hasRecordedProgress,
+              accentContainerColor = modeContainerColor,
+              accentContentColor = modeOnContainerColor,
+              accentBorderColor = modeAccentColor,
               onSelectDuration = { mins ->
                 when (uiState.mode) {
                   PomodoroMode.FOCUS -> viewModel.selectFocusDuration(mins)
@@ -527,7 +546,7 @@ fun PomodoroScreen(
               uiState = uiState,
               animatedProgressState = animatedProgressState,
               ringColor = ringColor,
-              ringSize = 252.dp,
+              ringSize = 216.dp,
             )
           }
 
@@ -563,7 +582,12 @@ fun PomodoroScreen(
           }
 
           item(key = "pomodoro_summary") {
-            PomodoroSummaryCard(uiState = uiState)
+            PomodoroSummaryCard(
+              uiState = uiState,
+              modeAccentColor = modeAccentColor,
+              modeContainerColor = modeContainerColor,
+              modeOnContainerColor = modeOnContainerColor,
+            )
           }
 
           item(key = "pomodoro_enhancements") {
@@ -1137,6 +1161,38 @@ private fun PomodoroCompletedBanner(message: String?, onDismiss: () -> Unit) {
 }
 
 @Composable
+private fun pomodoroModeAccentColor(mode: PomodoroMode, isDark: Boolean): Color =
+  when (mode) {
+    PomodoroMode.FOCUS -> MaterialTheme.colorScheme.primary
+    PomodoroMode.SHORT_BREAK -> if (isDark) Color(0xFF4DB6AC) else Color(0xFF00796B)
+    PomodoroMode.LONG_BREAK -> if (isDark) Color(0xFFB39DDB) else Color(0xFF6A1B9A)
+  }
+
+@Composable
+private fun pomodoroModeOnAccentColor(mode: PomodoroMode, isDark: Boolean): Color =
+  when (mode) {
+    PomodoroMode.FOCUS -> MaterialTheme.colorScheme.onPrimary
+    PomodoroMode.SHORT_BREAK -> if (isDark) Color(0xFF003731) else Color.White
+    PomodoroMode.LONG_BREAK -> if (isDark) Color(0xFF28104B) else Color.White
+  }
+
+@Composable
+private fun pomodoroModeContainerColor(mode: PomodoroMode, isDark: Boolean): Color =
+  when (mode) {
+    PomodoroMode.FOCUS -> MaterialTheme.colorScheme.primaryContainer
+    PomodoroMode.SHORT_BREAK -> if (isDark) Color(0xFF004F47) else Color(0xFFB2DFDB)
+    PomodoroMode.LONG_BREAK -> if (isDark) Color(0xFF3E2763) else Color(0xFFE1BEE7)
+  }
+
+@Composable
+private fun pomodoroModeOnContainerColor(mode: PomodoroMode, isDark: Boolean): Color =
+  when (mode) {
+    PomodoroMode.FOCUS -> MaterialTheme.colorScheme.onPrimaryContainer
+    PomodoroMode.SHORT_BREAK -> if (isDark) Color(0xFFB2F1E8) else Color(0xFF00201C)
+    PomodoroMode.LONG_BREAK -> if (isDark) Color(0xFFEDE0FF) else Color(0xFF2A0047)
+  }
+
+@Composable
 private fun PomodoroDurationRow(
   mode: PomodoroMode,
   focusMinutes: Int,
@@ -1144,6 +1200,9 @@ private fun PomodoroDurationRow(
   longBreakMinutes: Int,
   isLocked: Boolean,
   onSelectDuration: (Int) -> Unit,
+  accentContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+  accentContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+  accentBorderColor: Color = MaterialTheme.colorScheme.primary,
 ) {
   val selectedMinutes =
     when (mode) {
@@ -1174,11 +1233,31 @@ private fun PomodoroDurationRow(
     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
   ) {
     options.forEach { mins ->
+      val isSelected = selectedMinutes == mins
       FilterChip(
-        selected = selectedMinutes == mins,
+        selected = isSelected,
         onClick = { onSelectDuration(mins) },
-        label = { Text("${mins} 分") },
+        label = {
+          Text(
+            text = "${mins} 分",
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+          )
+        },
         enabled = !isLocked,
+        shape = RoundedCornerShape(14.dp),
+        colors =
+          FilterChipDefaults.filterChipColors(
+            selectedContainerColor = accentContainerColor,
+            selectedLabelColor = accentContentColor,
+            selectedLeadingIconColor = accentContentColor,
+          ),
+        border =
+          FilterChipDefaults.filterChipBorder(
+            enabled = !isLocked,
+            selected = isSelected,
+            selectedBorderColor = accentBorderColor.copy(alpha = 0.5f),
+            selectedBorderWidth = 1.dp,
+          ),
         modifier = Modifier.testTag("$tagPrefix$mins"),
       )
     }
@@ -1217,7 +1296,10 @@ private fun PomodoroTimerRing(
       amplitude = { if (uiState.isRunning) 0.8f else 0f },
     )
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
       Surface(
         shape = RoundedCornerShape(999.dp),
         color = ringColor.copy(alpha = 0.14f),
@@ -1232,13 +1314,19 @@ private fun PomodoroTimerRing(
           style = MaterialTheme.typography.labelMedium,
           color = ringColor,
           fontWeight = FontWeight.Bold,
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         )
       }
-      Spacer(modifier = Modifier.height(4.dp))
       Text(
         text = StudyFormatters.formatTimerRemaining(uiState.remainingSeconds),
-        style = MonoTimerTextStyle,
+        style =
+          MaterialTheme.typography.displayLarge.copy(
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = if (useFullscreenTimerTestTag) 56.sp else 46.sp,
+            lineHeight = if (useFullscreenTimerTestTag) 62.sp else 50.sp,
+            letterSpacing = (-1.5).sp,
+            fontFeatureSettings = "tnum",
+          ),
         color =
           if (uiState.isOvertime) MaterialTheme.colorScheme.error
           else MaterialTheme.colorScheme.onBackground,
@@ -1278,73 +1366,75 @@ private fun PomodoroControlButtons(
   onStartOrPause: () -> Unit,
   onFinishNow: () -> Unit,
 ) {
-  Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-    ExpressiveFloatingToolbar(
-      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-      contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-    OutlinedButton(
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    OutlinedIconButton(
       onClick = onReset,
-      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-      modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("pomodoro_reset_button"),
+      shape = CircleShape,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      colors =
+        IconButtonDefaults.outlinedIconButtonColors(
+          containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+          contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+      modifier = Modifier.size(52.dp).testTag("pomodoro_reset_button"),
     ) {
       Icon(
         imageVector = Icons.Default.Refresh,
         contentDescription = "重設計時器",
-        modifier = Modifier.size(18.dp),
+        modifier = Modifier.size(22.dp),
       )
-      Spacer(modifier = Modifier.width(4.dp))
-      Text("重設", maxLines = 1, softWrap = false)
     }
 
     Button(
       onClick = onStartOrPause,
-      shapes = ButtonDefaults.shapes(),
+      shape = RoundedCornerShape(24.dp),
       colors = ButtonDefaults.buttonColors(containerColor = ringColor),
-      contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
-      modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("pomodoro_start_pause_button"),
+      contentPadding = PaddingValues(horizontal = 32.dp, vertical = 14.dp),
+      modifier =
+        Modifier.defaultMinSize(minWidth = 152.dp, minHeight = 60.dp)
+          .testTag("pomodoro_start_pause_button"),
     ) {
       Icon(
         imageVector = if (uiState.isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
         contentDescription = null,
-        modifier = Modifier.size(18.dp),
+        modifier = Modifier.size(24.dp),
       )
-      Spacer(modifier = Modifier.width(6.dp))
+      Spacer(modifier = Modifier.width(8.dp))
       Text(
         text = if (uiState.isRunning) "暫停" else if (uiState.elapsedSeconds > 0) "繼續" else "開始",
+        style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,
       )
     }
 
-    FilledTonalButton(
+    FilledTonalIconButton(
       onClick = onFinishNow,
-      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+      shape = CircleShape,
       colors =
         if (uiState.isOvertime) {
-          ButtonDefaults.filledTonalButtonColors(
+          IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
           )
         } else {
-          ButtonDefaults.filledTonalButtonColors()
+          IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+          )
         },
-      modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("pomodoro_complete_now_button"),
+      modifier = Modifier.size(52.dp).testTag("pomodoro_complete_now_button"),
     ) {
       Icon(
         imageVector = if (uiState.hasRecordedProgress) Icons.Default.Stop else Icons.Default.SkipNext,
-        contentDescription = "停止並紀錄",
-        modifier = Modifier.size(18.dp),
+        contentDescription = if (uiState.hasRecordedProgress) "停止並紀錄" else "完成本段",
+        modifier = Modifier.size(22.dp),
       )
-      Spacer(modifier = Modifier.width(4.dp))
-      Text(
-        text = if (uiState.hasRecordedProgress) "停止並紀錄" else "完成",
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
     }
   }
 }
@@ -1397,17 +1487,19 @@ private fun PomodoroBoundTaskCard(
         }
       }
       if (uiState.boundTask != null) {
-        TextButton(
+        FilledTonalButton(
           onClick = onCompleteBoundTask,
-          modifier = Modifier.testTag("complete_bound_task_button"),
+          shape = RoundedCornerShape(14.dp),
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+          modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("complete_bound_task_button"),
         ) {
           Icon(
             imageVector = Icons.Default.DoneAll,
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(16.dp),
           )
           Spacer(modifier = Modifier.width(4.dp))
-          Text("結案")
+          Text("結案", fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         }
       }
     }
@@ -1415,18 +1507,23 @@ private fun PomodoroBoundTaskCard(
 }
 
 @Composable
-private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
+private fun PomodoroSummaryCard(
+  uiState: PomodoroUiState,
+  modeAccentColor: Color = MaterialTheme.colorScheme.primary,
+  modeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+  modeOnContainerColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+) {
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.extraLarge,
     colors =
       CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+        containerColor = modeContainerColor.copy(alpha = 0.72f)
       ),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().padding(18.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1442,18 +1539,18 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            color = modeOnContainerColor,
             modifier = Modifier.testTag("today_focus_count_text"),
           )
           Text(
             text = "今日次數",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            color = modeOnContainerColor.copy(alpha = 0.85f),
           )
         }
         VerticalDivider(
-          modifier = Modifier.height(40.dp),
-          color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f),
+          modifier = Modifier.height(36.dp),
+          color = modeOnContainerColor.copy(alpha = 0.2f),
         )
         Column(
           modifier = Modifier.weight(1.4f),
@@ -1466,30 +1563,56 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            color = modeOnContainerColor,
             modifier = Modifier.testTag("today_focus_minutes_text"),
           )
           Text(
             text = "今日專注",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            color = modeOnContainerColor.copy(alpha = 0.85f),
           )
         }
       }
       val focusDev = uiState.todayFocusDeviation
       if (focusDev.sessionCount > 0) {
-        Surface(
-          modifier = Modifier.align(Alignment.CenterHorizontally).testTag("today_focus_deviation_summary"),
-          shape = MaterialTheme.shapes.small,
-          color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+        Row(
+          modifier = Modifier.fillMaxWidth().testTag("today_focus_deviation_summary"),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Text(
-            text =
-              "專注｜超時 ${focusDev.overtimeCount} (+${StudyFormatters.formatDurationSeconds(focusDev.totalOvertimeSeconds)}) · 提前 ${focusDev.earlyCount} (-${StudyFormatters.formatDurationSeconds(focusDev.totalEarlySeconds)})",
-            style = MonoBadgeTextStyle,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-          )
+          Surface(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f),
+          ) {
+            Text(
+              text =
+                "超時 ${focusDev.overtimeCount} (+${StudyFormatters.formatDurationSeconds(focusDev.totalOvertimeSeconds)})",
+              style = MonoBadgeTextStyle.copy(fontSize = 12.sp),
+              color = MaterialTheme.colorScheme.error,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+            )
+          }
+          Surface(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f),
+          ) {
+            Text(
+              text =
+                "提前 ${focusDev.earlyCount} (-${StudyFormatters.formatDurationSeconds(focusDev.totalEarlySeconds)})",
+              style = MonoBadgeTextStyle.copy(fontSize = 12.sp),
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+            )
+          }
         }
       }
       val goal = uiState.focusGoalSummary
@@ -1514,7 +1637,7 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
               Icon(
                 imageVector = Icons.Default.LocalFireDepartment,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
+                tint = modeAccentColor,
                 modifier = Modifier.size(16.dp),
               )
               Text(
@@ -1526,12 +1649,12 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
             Text(
               text = "今日 ${goal.todayFocusMinutes} / ${goal.dailyGoalMinutes} 分",
               style = MonoBadgeTextStyle,
-              color = MaterialTheme.colorScheme.primary,
+              color = modeAccentColor,
             )
           }
           ExpressiveWavyProgressBar(
             progress = goal.dailyProgress,
-            activeColor = MaterialTheme.colorScheme.primary,
+            activeColor = modeAccentColor,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           )
         }
@@ -1554,12 +1677,31 @@ private fun PomodoroSummaryCard(uiState: PomodoroUiState) {
               fontWeight = FontWeight.SemiBold,
               color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
-            Text(
-              text =
-                "超時 ${breakDev.overtimeCount} (+${StudyFormatters.formatDurationSeconds(breakDev.totalOvertimeSeconds)}) · 提前 ${breakDev.earlyCount} (-${StudyFormatters.formatDurationSeconds(breakDev.totalEarlySeconds)})",
-              style = MonoBadgeTextStyle,
-              color = MaterialTheme.colorScheme.onTertiaryContainer,
-            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                text =
+                  "超時 ${breakDev.overtimeCount} (+${StudyFormatters.formatDurationSeconds(breakDev.totalOvertimeSeconds)})",
+                style = MonoBadgeTextStyle.copy(fontSize = 12.sp),
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+              )
+              Text(
+                text =
+                  "提前 ${breakDev.earlyCount} (-${StudyFormatters.formatDurationSeconds(breakDev.totalEarlySeconds)})",
+                style = MonoBadgeTextStyle.copy(fontSize = 12.sp),
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+              )
+            }
           }
         }
       }
