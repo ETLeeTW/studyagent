@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,13 +53,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
 
 /**
  * Computes Material 3 Expressive segmented list corner geometry based on item position in a group.
  * Outer group corners are generously rounded (20.dp) while inner adjacent corners are tight (4.dp).
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun rememberExpressiveSegmentedShape(
   index: Int,
@@ -71,17 +72,18 @@ fun rememberExpressiveSegmentedShape(
   val isLast = index == (totalCount - 1).coerceAtLeast(0)
   val targetTop = if (morphFullRounded || isFirst) outerRadius else innerRadius
   val targetBottom = if (morphFullRounded || isLast) outerRadius else innerRadius
+  val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Dp>()
 
   val topRadius by
     animateDpAsState(
       targetValue = targetTop,
-      animationSpec = ExpressiveMotion.spatialSpring(),
+      animationSpec = spatialSpec,
       label = "seg_list_top_$index",
     )
   val bottomRadius by
     animateDpAsState(
       targetValue = targetBottom,
-      animationSpec = ExpressiveMotion.spatialSpring(),
+      animationSpec = spatialSpec,
       label = "seg_list_bottom_$index",
     )
 
@@ -95,17 +97,18 @@ fun rememberExpressiveSegmentedShape(
 
 /**
  * Material 3 Expressive segmented list row container with optional EndToStart (left) swipe-to-remove
- * gesture, spring-morphed corners, haptic threshold feedback, and TalkBack custom dismiss action.
+ * gesture, tonal surfaceContainerLow default, spring-morphed corners, haptic threshold feedback,
+ * and TalkBack custom dismiss action.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveSegmentedSwipeItem(
   index: Int,
   totalCount: Int,
   onSwipeRemove: () -> Unit,
   modifier: Modifier = Modifier,
-  containerColor: Color = MaterialTheme.colorScheme.surface,
-  tonalElevation: Dp = 1.dp,
+  containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+  tonalElevation: Dp = 0.dp,
   removeLabel: String = "移除",
   swipeTestTag: String? = null,
   content: @Composable (shape: Shape) -> Unit,
@@ -146,7 +149,7 @@ fun ExpressiveSegmentedSwipeItem(
   val iconScale by
     animateFloatAsState(
       targetValue = if (willDismiss) 1.15f else 0.92f,
-      animationSpec = ExpressiveMotion.fastSpring(),
+      animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
       label = "swipe_delete_icon_scale",
     )
 
@@ -155,7 +158,7 @@ fun ExpressiveSegmentedSwipeItem(
       targetValue =
         if (willDismiss) MaterialTheme.colorScheme.error
         else MaterialTheme.colorScheme.errorContainer,
-      animationSpec = ExpressiveMotion.effectsSpring(),
+      animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
       label = "swipe_delete_bg",
     )
 
@@ -164,7 +167,7 @@ fun ExpressiveSegmentedSwipeItem(
       targetValue =
         if (willDismiss) MaterialTheme.colorScheme.onError
         else MaterialTheme.colorScheme.onErrorContainer,
-      animationSpec = ExpressiveMotion.effectsSpring(),
+      animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
       label = "swipe_delete_fg",
     )
 
@@ -189,7 +192,7 @@ fun ExpressiveSegmentedSwipeItem(
       val bgColor =
         if (isSwipingLeft) {
           lerp(
-            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.surfaceContainerHigh,
             backgroundBaseColor,
             dismissState.progress.coerceIn(0.25f, 1f),
           )
@@ -251,8 +254,8 @@ fun ExpressiveSegmentedSurface(
   index: Int,
   totalCount: Int,
   modifier: Modifier = Modifier,
-  containerColor: Color = MaterialTheme.colorScheme.surface,
-  tonalElevation: Dp = 1.dp,
+  containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+  tonalElevation: Dp = 0.dp,
   content: @Composable (shape: Shape) -> Unit,
 ) {
   val shape =
@@ -273,9 +276,10 @@ fun ExpressiveSegmentedSurface(
 }
 
 /**
- * Material 3 Expressive pagination footer displaying remaining count and a pill-shaped load-more
+ * Material 3 Expressive pagination footer displaying remaining count and a morphing load-more
  * (or collapse) control at the bottom of a segmented list.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveLoadMoreFooter(
   shownCount: Int,
@@ -307,7 +311,7 @@ fun ExpressiveLoadMoreFooter(
     if (remaining > 0) {
       FilledTonalButton(
         onClick = onLoadMore,
-        shape = RoundedCornerShape(24.dp),
+        shapes = ButtonDefaults.shapes(),
         colors =
           ButtonDefaults.filledTonalButtonColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,

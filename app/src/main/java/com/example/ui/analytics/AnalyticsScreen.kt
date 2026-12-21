@@ -33,6 +33,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -56,7 +59,7 @@ import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.util.StudyFormatters
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AnalyticsScreen(
   viewModel: AnalyticsViewModel,
@@ -66,17 +69,19 @@ fun AnalyticsScreen(
   var editingSession by remember { mutableStateOf<FocusSessionDeviationItem?>(null) }
   var showGoalDialog by remember { mutableStateOf(false) }
 
+  val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
   Scaffold(
-    modifier = modifier.fillMaxSize(),
+    modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
-      TopAppBar(
+      MediumFlexibleTopAppBar(
         title = {
           Text(
             text = "統計",
-            style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.ExtraBold,
           )
         },
+        scrollBehavior = scrollBehavior,
         colors =
           TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background

@@ -4,5 +4,14 @@
     <string name="nav_pomodoro">番茄鐘</string>
     <string name="nav_timetable">課表</string>
     <string name="nav_analytics">統計</string>
-    <string name="nav_sync">設定</string>
+    <string name="nav_settings">設定</string>
+    <string name="action_add">新增</string>
+    <string name="action_save">儲存</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_delete">刪除</string>
+    <string name="action_undo">復原</string>
+    <string name="action_reset">重設</string>
+    <string name="pomodoro_tile_label">開始番茄鐘</string>
+    <string name="pomodoro_tile_subtitle_idle">點擊開啟專注</string>
+    <string name="pomodoro_tile_subtitle_running">專注計時中</string>
 </resources>

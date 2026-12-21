@@ -56,9 +56,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -111,7 +116,7 @@ private fun reminderOptionLabel(minutes: Int?): String =
     else -> "截止前 $minutes 分鐘"
   }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SyncScreen(
   viewModel: SyncViewModel,
@@ -183,19 +188,21 @@ fun SyncScreen(
     viewModel.setDefaultReminderMinutesBefore(mins)
   }
 
+  val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
   Scaffold(
-    modifier = modifier.fillMaxSize(),
+    modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
     snackbarHost = { SnackbarHost(snackbarHostState) },
     topBar = {
-      TopAppBar(
+      MediumFlexibleTopAppBar(
         title = {
           Text(
             text = "設定",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.testTag("settings_screen_title"),
           )
         },
+        scrollBehavior = scrollBehavior,
         actions = {
           IconButton(
             onClick = { viewModel.refreshCalendars() },
@@ -450,6 +457,73 @@ private fun AppearanceAndDisplaySection(
       itemTagOf = { _, palette -> "palette_option_${palette.name.lowercase()}" },
     )
 
+    // Live Material 3 Expressive palette swatch preview
+    Surface(
+      shape = RoundedCornerShape(20.dp),
+      color = MaterialTheme.colorScheme.surfaceContainer,
+      modifier = Modifier.fillMaxWidth().testTag("theme_palette_preview_card"),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.weight(1.2f).height(28.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Text(
+              text = "主色",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onPrimary,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+          modifier = Modifier.weight(1f).height(28.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Text(
+              text = "容器",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+          }
+        }
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          modifier = Modifier.weight(1f).height(28.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Text(
+              text = "次色",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+          }
+        }
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = MaterialTheme.colorScheme.tertiaryContainer,
+          modifier = Modifier.weight(1f).height(28.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Text(
+              text = "強調",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+          }
+        }
+      }
+    }
+
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -474,6 +548,13 @@ private fun AppearanceAndDisplaySection(
         }
         Switch(
           checked = uiState.preferences.dynamicColorEnabled,
+                thumbContent = {
+                  Icon(
+                    imageVector = if (uiState.preferences.dynamicColorEnabled) Icons.Default.Check else Icons.Default.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
           onCheckedChange = onToggleDynamicColor,
           modifier = Modifier.testTag("dynamic_color_switch"),
         )
@@ -603,6 +684,13 @@ private fun CalendarSyncSettingsSection(
       )
       Switch(
         checked = uiState.preferences.useDedicatedCalendarForNewTasks,
+                thumbContent = {
+                  Icon(
+                    imageVector = if (uiState.preferences.useDedicatedCalendarForNewTasks) Icons.Default.Check else Icons.Default.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
         onCheckedChange = onToggleDedicatedCalendar,
         modifier = Modifier.testTag("dedicated_calendar_switch"),
       )
@@ -671,6 +759,13 @@ private fun CalendarSyncSettingsSection(
       )
       Switch(
         checked = uiState.preferences.autoSyncEnabled,
+                thumbContent = {
+                  Icon(
+                    imageVector = if (uiState.preferences.autoSyncEnabled) Icons.Default.Check else Icons.Default.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
         onCheckedChange = { enabled ->
           onSetAutoSync(enabled, uiState.preferences.autoSyncIntervalHours)
         },

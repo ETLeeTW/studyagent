@@ -2,7 +2,8 @@ package com.example.ui.pomodoro
 
 import android.Manifest
 import android.os.Build
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import kotlinx.coroutines.CancellationException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -59,6 +60,9 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
+import com.example.ui.components.ExpressiveFloatingToolbar
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,6 +81,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -85,6 +92,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -126,6 +134,7 @@ import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.components.ReassignSessionTaskSheet
 import com.example.ui.theme.EditorialNumericStyle
 import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.MonoTimerTextStyle
 import com.example.ui.theme.StudySemanticColors
@@ -139,7 +148,7 @@ private val SHORT_BREAK_DURATION_OPTIONS = listOf(3, 5, 10, 15)
 private val LONG_BREAK_DURATION_OPTIONS = listOf(10, 15, 20, 30)
 private const val POMODORO_SESSION_PAGE_SIZE = 5
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PomodoroScreen(
   viewModel: PomodoroViewModel,
@@ -197,7 +206,7 @@ fun PomodoroScreen(
   val ringColor =
     when (uiState.liveState) {
       PomodoroLiveState.OVERTIME -> MaterialTheme.colorScheme.error
-      PomodoroLiveState.ENDING_SOON -> StudySemanticColors.priorityColor(TaskPriority.MEDIUM)
+      PomodoroLiveState.ENDING_SOON -> StudySemanticColors.priorityColor(TaskPriority.MEDIUM, LocalIsDarkTheme.current)
       else ->
         when (uiState.mode) {
           PomodoroMode.FOCUS -> MaterialTheme.colorScheme.secondary
@@ -206,17 +215,19 @@ fun PomodoroScreen(
         }
     }
 
+  val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
   Scaffold(
-    modifier = modifier.fillMaxSize(),
+    modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
     topBar = {
-      TopAppBar(
+      MediumFlexibleTopAppBar(
         title = {
           Text(
             text = "番茄鐘",
-            style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.ExtraBold,
           )
         },
+        scrollBehavior = scrollBehavior,
         actions = {
           IconButton(
             onClick = { showDurationSettingsDialog = true },
@@ -796,9 +807,28 @@ private fun PomodoroFullScreenOverlay(
         decorFitsSystemWindows = false,
       ),
   ) {
-    BackHandler(onBack = onExitFullscreen)
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler { progressFlow ->
+      try {
+        progressFlow.collect { event ->
+          backProgress = event.progress.coerceIn(0f, 1f)
+        }
+        backProgress = 0f
+        onExitFullscreen()
+      } catch (_: CancellationException) {
+        backProgress = 0f
+      }
+    }
     Surface(
-      modifier = Modifier.fillMaxSize().testTag("pomodoro_fullscreen_container"),
+      modifier =
+        Modifier.fillMaxSize()
+          .graphicsLayer {
+            val scale = 1f - 0.08f * backProgress
+            scaleX = scale
+            scaleY = scale
+            alpha = 1f - 0.25f * backProgress
+          }
+          .testTag("pomodoro_fullscreen_container"),
       color = overlayBackgroundColor,
     ) {
       BoxWithConstraints(
@@ -976,8 +1006,8 @@ private fun PomodoroLiveNotificationPill(
   val chipContainerColor =
     when (liveState) {
       PomodoroLiveState.NORMAL -> MaterialTheme.colorScheme.primary
-      PomodoroLiveState.ENDING_SOON -> StudySemanticColors.priorityColor(TaskPriority.MEDIUM)
-      PomodoroLiveState.ENDED -> StudySemanticColors.priorityColor(TaskPriority.LOW)
+      PomodoroLiveState.ENDING_SOON -> StudySemanticColors.priorityColor(TaskPriority.MEDIUM, LocalIsDarkTheme.current)
+      PomodoroLiveState.ENDED -> StudySemanticColors.priorityColor(TaskPriority.LOW, LocalIsDarkTheme.current)
       PomodoroLiveState.OVERTIME -> MaterialTheme.colorScheme.error
       PomodoroLiveState.PAUSED -> MaterialTheme.colorScheme.outline
     }
@@ -1130,6 +1160,7 @@ private fun PomodoroDurationRow(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PomodoroTimerRing(
   uiState: PomodoroUiState,
@@ -1149,49 +1180,17 @@ private fun PomodoroTimerRing(
     modifier = Modifier.size(ringSize).padding(4.dp).testTag("pomodoro_morph_timer_frame"),
     contentAlignment = Alignment.Center,
   ) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-      val strokePx = 12.dp.toPx()
-      val ringInset = size.minDimension * 0.12f
-      val arcDiameter = (size.minDimension - ringInset * 2f).coerceAtLeast(strokePx * 2f)
-      val arcLeft = (size.width - arcDiameter) / 2f
-      val arcTop = (size.height - arcDiameter) / 2f
-      val arcSize = Size(arcDiameter, arcDiameter)
-      val topLeft = Offset(arcLeft, arcTop)
-
-      drawArc(
-        color = trackColor,
-        startAngle = 0f,
-        sweepAngle = 360f,
-        useCenter = false,
-        topLeft = topLeft,
-        size = arcSize,
-        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-      )
-
-      val clampedProgress = animatedProgressState.value.coerceIn(0f, 1f)
-      val sweep = 360f * clampedProgress
-      drawArc(
-        color = ringColor,
-        startAngle = -90f,
-        sweepAngle = sweep,
-        useCenter = false,
-        topLeft = topLeft,
-        size = arcSize,
-        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-      )
-
-      if (sweep > 4f) {
-        val endRad = ((-90f + sweep) * PI / 180.0).toFloat()
-        val radius = arcDiameter / 2f
-        val dotX = size.width / 2f + radius * cos(endRad)
-        val dotY = size.height / 2f + radius * sin(endRad)
-        drawCircle(
-          color = Color.White.copy(alpha = 0.85f),
-          radius = strokePx * 0.24f,
-          center = Offset(dotX, dotY),
-        )
-      }
-    }
+    val strokePx = with(LocalDensity.current) { 10.dp.toPx() }
+    val clampedProgress = animatedProgressState.value.coerceIn(0f, 1f)
+    CircularWavyProgressIndicator(
+      progress = { clampedProgress },
+      modifier = Modifier.size(ringSize * 0.88f),
+      color = ringColor,
+      trackColor = trackColor,
+      stroke = Stroke(width = strokePx, cap = StrokeCap.Round),
+      trackStroke = Stroke(width = strokePx, cap = StrokeCap.Round),
+      amplitude = { if (uiState.isRunning) 0.8f else 0f },
+    )
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
       Surface(
@@ -1245,6 +1244,7 @@ private fun PomodoroTimerRing(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PomodoroControlButtons(
   uiState: PomodoroUiState,
@@ -1253,11 +1253,11 @@ private fun PomodoroControlButtons(
   onStartOrPause: () -> Unit,
   onFinishNow: () -> Unit,
 ) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
+  Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    ExpressiveFloatingToolbar(
+      containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+      contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
     OutlinedButton(
       onClick = onReset,
       contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
@@ -1272,15 +1272,9 @@ private fun PomodoroControlButtons(
       Text("重設", maxLines = 1, softWrap = false)
     }
 
-    val startCorner by
-      animateDpAsState(
-        targetValue = if (uiState.isRunning) 16.dp else 32.dp,
-        animationSpec = ExpressiveMotion.spatialSpring(),
-        label = "play_morph_corner",
-      )
     Button(
       onClick = onStartOrPause,
-      shape = RoundedCornerShape(startCorner.coerceAtLeast(0.dp)),
+      shapes = ButtonDefaults.shapes(),
       colors = ButtonDefaults.buttonColors(containerColor = ringColor),
       contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
       modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("pomodoro_start_pause_button"),
@@ -1325,6 +1319,7 @@ private fun PomodoroControlButtons(
         softWrap = false,
         overflow = TextOverflow.Ellipsis,
       )
+    }
     }
   }
 }

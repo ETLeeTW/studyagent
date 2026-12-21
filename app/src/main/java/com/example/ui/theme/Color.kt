@@ -24,6 +24,14 @@ val WarmSurfaceVariant = Color(0xFFE6ECF0)
 val InkPrimary = Color(0xFF16202A)
 val InkSecondary = Color(0xFF4B5B6B)
 val OutlineSubtle = Color(0xFFC4CFD9)
+val OutlineVariantLight = Color(0xFFD9E2EA)
+
+// Ocean Light Surface Container Hierarchy
+val OceanSurfaceContainerLowestLight = Color(0xFFFFFFFF)
+val OceanSurfaceContainerLowLight = Color(0xFFF2F5F8)
+val OceanSurfaceContainerLight = Color(0xFFECEFF3)
+val OceanSurfaceContainerHighLight = Color(0xFFE5EAEE)
+val OceanSurfaceContainerHighestLight = Color(0xFFDFE5EA)
 
 // Dark Theme Tokens
 val SkyBlueDark = Color(0xFF8ECAE6)
@@ -43,10 +51,23 @@ val SlateDarkSurface = Color(0xFF17202A)
 val SlateDarkSurfaceVariant = Color(0xFF23303E)
 val LightInk = Color(0xFFEBF1F6)
 val MutedInk = Color(0xFF9FB0C0)
-val DarkOutline = Color(0xFF3B4B5B)
+val DarkOutline = Color(0xFF4F6070)
+val OutlineVariantDark = Color(0xFF2F3D4B)
+
+// Ocean Dark Surface Container Hierarchy
+val OceanSurfaceContainerLowestDark = Color(0xFF0A0F14)
+val OceanSurfaceContainerLowDark = Color(0xFF141C24)
+val OceanSurfaceContainerDark = Color(0xFF19222C)
+val OceanSurfaceContainerHighDark = Color(0xFF212D39)
+val OceanSurfaceContainerHighestDark = Color(0xFF2B3947)
 
 val ErrorRed = Color(0xFFBA1A1A)
+val ErrorContainerLight = Color(0xFFFFDAD6)
+val OnErrorContainerLight = Color(0xFF410002)
+
 val ErrorRedDark = Color(0xFFFFB4AB)
+val ErrorContainerDark = Color(0xFF93000A)
+val OnErrorContainerDark = Color(0xFFFFDAD6)
 
 object StudySemanticColors {
   val categoryPalette: List<CategoryColorOption> =
@@ -76,11 +97,11 @@ object StudySemanticColors {
     return Color(fallback.defaultColorHex)
   }
 
-  fun priorityColor(priority: TaskPriority): Color =
+  fun priorityColor(priority: TaskPriority, darkTheme: Boolean = false): Color =
     when (priority) {
-      TaskPriority.HIGH -> Color(0xFFD64550)
-      TaskPriority.MEDIUM -> Color(0xFFD9822B)
-      TaskPriority.LOW -> Color(0xFF2A9D8F)
+      TaskPriority.HIGH -> if (darkTheme) Color(0xFFFF8990) else Color(0xFFC93B47)
+      TaskPriority.MEDIUM -> if (darkTheme) Color(0xFFFFBD70) else Color(0xFFC9731A)
+      TaskPriority.LOW -> if (darkTheme) Color(0xFF76D6CA) else Color(0xFF1F877A)
     }
 
   val coursePalette: List<Color> =
@@ -93,6 +114,18 @@ object StudySemanticColors {
       Color(0xFF3D7A8A),
     )
 
-  fun courseColor(colorIndex: Int): Color =
-    coursePalette[colorIndex.coerceIn(0, coursePalette.lastIndex)]
+  val coursePaletteDark: List<Color> =
+    listOf(
+      Color(0xFF8ECAE6),
+      Color(0xFF76C7BD),
+      Color(0xFFF2A68D),
+      Color(0xFFBEC2FF),
+      Color(0xFFDAB1AB),
+      Color(0xFF93D1E0),
+    )
+
+  fun courseColor(colorIndex: Int, darkTheme: Boolean = false): Color {
+    val palette = if (darkTheme) coursePaletteDark else coursePalette
+    return palette[colorIndex.coerceIn(0, palette.lastIndex)]
+  }
 }

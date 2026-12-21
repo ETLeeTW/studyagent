@@ -40,6 +40,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -727,6 +730,13 @@ fun CalendarVisibilityFilterSheet(
               }
               Switch(
                 checked = isVisible,
+                thumbContent = {
+                  Icon(
+                    imageVector = if (isVisible) Icons.Default.Check else Icons.Default.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
                 onCheckedChange = { checked -> onToggleCalendar(cal.id, checked) },
                 modifier = Modifier.testTag("calendar_visibility_switch_${cal.id}"),
               )

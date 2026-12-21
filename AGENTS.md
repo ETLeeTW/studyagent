@@ -10,7 +10,7 @@
 
 - **Package / Namespace**: `com.example` (`applicationId = "com.aistudio.studyplanner.krmvtz"`)
 - **Stack**: Kotlin + Jetpack Compose + Material 3 (`composeBom = 2026.12.00`) + Navigation Compose + Room (`version = 5`, KSP) + DataStore Preferences + WorkManager + Coroutines/Flow.
-- **SDK**: `compileSdk = 36.1`, `targetSdk = 36`, `minSdk = 24`.
+- **SDK**: `compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 24`.
 - **Tests**: Robolectric 4.16.1 `@Config(sdk = [36])` in `app/src/test/java/com/example/StudyPlannerTest.kt`.
 
 ### Fast Build & Test Commands
@@ -25,7 +25,7 @@
 - **Keep Docs Updated**: Any code/behavior/schema/`testTag` change requires updating **both `AGENTS.md` and `README.md`**.
 - Never edit `signingConfigs` / `signingConfig` in `app/build.gradle.kts`, `debug.keystore`, or `debug.keystore.base64`.
 - Keep `metadata.json` `"name"` synced with `res/values/strings.xml` `app_name` (`學程規劃`), and preserve `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API` in `metadata.json`.
-- `composeBom` is `2026.12.00` — Expressive patterns (`ExpressiveMotion`, `ExpressiveSegmentedSwipeItem`, `ExpressiveSegmentedSurface`, etc.) are implemented on top of standard M3 in `ui/theme/Theme.kt` and `ui/components/`.
+- `composeBom` is `2026.12.00` — uses official Material 3 Expressive APIs (`MaterialExpressiveTheme`, `MotionScheme.expressive()`, `ShortNavigationBar`, `WideNavigationRail`, `MediumFlexibleTopAppBar`, `ToggleButton`/`ButtonGroupDefaults`, `LinearWavyProgressIndicator`, `LoadingIndicator`, `HorizontalFloatingToolbar`, `ButtonDefaults.shapes()`) with `LocalIsDarkTheme` for dark-mode semantic color contrast.
 
 ---
 
@@ -36,7 +36,7 @@
 |---|---|---|
 | Singletons & App init | `StudyPlannerApplication.kt` | Lazy `database`, `preferencesRepository`, `calendarSyncManager`, `repository`, `pomodoroController` (eagerly warmed in `onCreate`). |
 | Activity & Intent routing | `MainActivity.kt` | Edge-to-edge, orientation lock from DataStore, `EXTRA_INITIAL_TAB`, `EXTRA_POMODORO_TASK_ID`. |
-| Bottom Bar / Nav Rail | `ui/StudyPlannerApp.kt` | `NAV_TABS`, `ROUTE_SCHEDULE/POMODORO/TIMETABLE/ANALYTICS/SETTINGS`, shared VMs, adaptive `NavigationBar` vs `NavigationRail` (`>= 600.dp`). |
+| Bottom Bar / Nav Rail | `ui/StudyPlannerApp.kt` | `NAV_TABS`, `ROUTE_SCHEDULE/POMODORO/TIMETABLE/ANALYTICS/SETTINGS`, shared VMs, adaptive `ShortNavigationBar` vs expandable `WideNavigationRail` (`>= 600.dp`, `nav_rail_toggle`). |
 
 ### Schedule Tab (時程：清單 / 月曆 / 甘特圖 / 分類 / 篩選)
 | Feature | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
@@ -126,3 +126,27 @@
    - Do NOT use `runBlocking` directly on the main thread when waiting for `PomodoroTimerController` `Dispatchers.IO` persistence; use `awaitMainCondition` in `StudyPlannerTest.kt` to pump `Shadows.shadowOf(Looper.getMainLooper()).idle()`.
    - When UI-testing tall `LazyColumn` items (e.g., `FocusDeviationCard`) or items near `ExpressiveFloatingToolbar`, call `.performScrollTo()` after `performScrollToNode(...)` and avoid swiping in the bottom FAB overlap zone.
 5. **Notification Channel / Live Updates**: Android 16+ uses `Notification.ProgressStyle` + `setShortCriticalText`; keep notification channel changes compatible with pre-API 36 devices.
+---
+
+## 已完成強化紀錄
+- **預測式返回與快捷整合**：`PomodoroScreen` 全螢幕退出與 `ScheduleScreen` FAB 選單已升級為 `PredictiveBackHandler`；新增 `PomodoroTileService` 系統快捷圖塊、`res/xml/locales_config.xml` 與 `strings.xml` 核心字串；`SyncScreen` 新增調色盤即時預覽卡，並移除舊版未使用圖示資源。
+- **App 圖示已替換**：採用 IconKitchen 輸出之 Adaptive Icon（含 Android 13+ Monochrome 主題圖示與 `mdpi`–`xxxhdpi` 各解析度）及 Play Store 512×512 圖示。
+- **番茄鐘計時環與浮動控制列**：已替換為官方 `CircularWavyProgressIndicator` 與 `HorizontalFloatingToolbar`（`ExpressiveFloatingToolbar`）＋ `ButtonDefaults.shapes()`。
+- **寬螢幕導覽 FAB**：已於 `WideNavigationRail` header 加上可展開按鈕與快捷 FAB（`nav_rail_fab`）。
+
+## 待辦與後續改善紀錄（Backlog）
+
+1. **字體資源補齊（高優先）**
+   - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
+2. **套件名稱重構與未使用依賴清理（中優先）**
+   - 正式發布前將預設 `namespace = "com.example"` 重構為正式套件名（同步更新 Manifest 與測試）。
+   - 清理 `app/build.gradle.kts` 內註解掉且未使用的依賴（Firebase、CameraX、Retrofit、Moshi），但務必保留 `signingConfigs` / `signingConfig`。
+3. **番茄鐘計時環與浮動控制列（中優先）**
+   - 將 `PomodoroScreen.kt` 內手刻的 `Canvas` 倒數環評估替換為官方 `CircularWavyProgressIndicator`，並導入已備好的 `ExpressiveFloatingToolbar`（`HorizontalFloatingToolbar`）作為底部快捷控制列。
+4. **互動與版型進階優化（中低優先）**
+   - `SharedTransitionLayout` 串接「時程任務卡片 → 番茄鐘專注畫面」的連續形變轉場。
+   - 評估將成對主次動作（例如匯出／匯入、新增／批次匯入）升級為官方 `SplitButtonLayout`。
+   - 為 `WideNavigationRail` 頂部加上新增任務 FAB，提升平板單手操作效率。
+5. **驗證與測試補強（高優先）**
+   - 於本機 Android SDK 或 GitHub Actions 執行 `./gradlew :app:testDebugUnitTest`，確認升級後的官方 M3E API（`MaterialExpressiveTheme`、`ShortNavigationBar`、`WideNavigationRail`、`MediumFlexibleTopAppBar`）編譯與 Robolectric 測試全數通過。
+   - 補上深／淺色模式與 `MediumFlexibleTopAppBar` 捲動收折行為的 UI 測試。

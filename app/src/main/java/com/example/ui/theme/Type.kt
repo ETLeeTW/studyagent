@@ -39,15 +39,45 @@ val Typography =
       TextStyle(
         fontFamily = PlusJakartaSansFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 36.sp,
-        lineHeight = 44.sp,
+        fontSize = 48.sp,
+        lineHeight = 56.sp,
+        letterSpacing = (-0.5).sp,
+      ),
+    displayMedium =
+      TextStyle(
+        fontFamily = PlusJakartaSansFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 40.sp,
+        lineHeight = 48.sp,
+        letterSpacing = (-0.25).sp,
+      ),
+    displaySmall =
+      TextStyle(
+        fontFamily = PlusJakartaSansFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 34.sp,
+        lineHeight = 42.sp,
+      ),
+    headlineLarge =
+      TextStyle(
+        fontFamily = PlusJakartaSansFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 38.sp,
       ),
     headlineMedium =
       TextStyle(
         fontFamily = PlusJakartaSansFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 32.sp,
+        fontSize = 26.sp,
+        lineHeight = 34.sp,
+      ),
+    headlineSmall =
+      TextStyle(
+        fontFamily = PlusJakartaSansFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 30.sp,
       ),
     titleLarge =
       TextStyle(
@@ -62,6 +92,15 @@ val Typography =
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 24.sp,
+        letterSpacing = 0.15.sp,
+      ),
+    titleSmall =
+      TextStyle(
+        fontFamily = PlusJakartaSansFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
       ),
     bodyLarge =
       TextStyle(
@@ -69,6 +108,7 @@ val Typography =
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
+        letterSpacing = 0.2.sp,
       ),
     bodyMedium =
       TextStyle(
@@ -76,6 +116,15 @@ val Typography =
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
+        letterSpacing = 0.15.sp,
+      ),
+    bodySmall =
+      TextStyle(
+        fontFamily = PlusJakartaSansFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.25.sp,
       ),
     labelLarge =
       TextStyle(
@@ -83,6 +132,7 @@ val Typography =
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
       ),
     labelMedium =
       TextStyle(
@@ -90,6 +140,7 @@ val Typography =
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
+        letterSpacing = 0.35.sp,
       ),
     labelSmall =
       TextStyle(
@@ -97,5 +148,16 @@ val Typography =
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 16.sp,
+        letterSpacing = 0.4.sp,
       ),
   )
+
+/**
+ * Material 3 Expressive emphasized typography roles for headlines, primary actions, and KPI callouts.
+ */
+object ExpressiveTypography {
+  val headlineMediumEmphasized = Typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold)
+  val titleLargeEmphasized = Typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+  val titleMediumEmphasized = Typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+  val labelLargeEmphasized = Typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+}

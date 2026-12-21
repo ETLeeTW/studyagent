@@ -50,6 +50,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -89,6 +91,7 @@ import com.example.domain.ScheduleImportFormat
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.pomodoro.PomodoroNotificationHelper
 import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
@@ -490,6 +493,13 @@ fun TaskEditorBottomSheet(
           )
           Switch(
             checked = syncEnabled,
+                thumbContent = {
+                  Icon(
+                    imageVector = if (syncEnabled) Icons.Default.Check else Icons.Default.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
             onCheckedChange = { syncEnabled = it },
             modifier = Modifier.testTag("task_sync_switch"),
           )
@@ -765,6 +775,13 @@ private fun ScheduleBatchUploadSection(
       )
       Switch(
         checked = importState.syncEnabled,
+                thumbContent = {
+                  Icon(
+                    imageVector = if (importState.syncEnabled) Icons.Default.Check else Icons.Default.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
         onCheckedChange = onImportSyncChange,
         modifier = Modifier.testTag("import_sync_switch"),
       )
@@ -800,7 +817,7 @@ private fun PrioritySlider(
   val selectedIndex = orderedPriorities.indexOf(selectedPriority).coerceAtLeast(0)
   val activeColor by
     animateColorAsState(
-      targetValue = StudySemanticColors.priorityColor(selectedPriority),
+      targetValue = StudySemanticColors.priorityColor(selectedPriority, LocalIsDarkTheme.current),
       animationSpec = ExpressiveMotion.effectsSpring(),
       label = "priority_slider_color",
     )
@@ -846,7 +863,7 @@ private fun PrioritySlider(
         val labelColor by
           animateColorAsState(
             targetValue =
-              if (isSelected) StudySemanticColors.priorityColor(item)
+              if (isSelected) StudySemanticColors.priorityColor(item, LocalIsDarkTheme.current)
               else MaterialTheme.colorScheme.onSurfaceVariant,
             animationSpec = ExpressiveMotion.effectsSpring(),
             label = "priority_label_${item.name}",

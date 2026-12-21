@@ -6,7 +6,7 @@
 
 ## 專案簡介
 
-**學程規劃（StudyPlanner）** 是一款以 **Kotlin + Jetpack Compose + Material 3（Expressive 風格）** 打造的 Android 學習時間與課業管理 App，支援單手與平板雙欄自適應排版，並完整以 **Room + DataStore + WorkManager** 在本機運作。
+**學程規劃（StudyPlanner）** 是一款以 **Kotlin + Jetpack Compose + Material 3 Expressive（官方 API）** 打造的 Android 學習時間與課業管理 App，支援單手與平板雙欄自適應排版，並完整以 **Room + DataStore + WorkManager** 在本機運作。
 
 ### 核心功能一覽
 
@@ -61,7 +61,7 @@ app/src/main/java/com/example/
 
 ## 開發環境與測試指令
 
-- **建置規格**：`compileSdk 36.1`、`targetSdk 36`、`minSdk 24`、Compose BOM `2026.12.00`、Room `2.7.0`（KSP）。
+- **建置規格**：`compileSdk 37.1`、`targetSdk 37`、`minSdk 24`、Compose BOM `2026.12.00`（`MaterialExpressiveTheme` + `MotionScheme.expressive()`）、Room `2.7.0`（KSP）。
 - **離線執行全部 Robolectric 單元與介面測試**：
   ```bash
   JAVA_TOOL_OPTIONS="-Drobolectric.offline=true -Drobolectric.dependency.dir=/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7" ./gradlew :app:testDebugUnitTest --console=plain
@@ -70,3 +70,27 @@ app/src/main/java/com/example/
 - **專案注意事項**：
   - 請勿修改 `app/build.gradle.kts` 中的 `signingConfigs` / `signingConfig` 或簽章金鑰檔案。
   - 若變更 App 名稱，需同步更新 `app/src/main/res/values/strings.xml` 與根目錄 `metadata.json`。
+---
+
+## 已完成強化紀錄
+- **預測式返回與快捷整合**：`PomodoroScreen` 全螢幕退出與 `ScheduleScreen` FAB 選單已升級為 `PredictiveBackHandler`；新增 `PomodoroTileService` 系統快捷圖塊、`res/xml/locales_config.xml` 與 `strings.xml` 核心字串；`SyncScreen` 新增調色盤即時預覽卡，並移除舊版未使用圖示資源。
+- **App 圖示已替換**：採用 IconKitchen 輸出之 Adaptive Icon（含 Android 13+ Monochrome 主題圖示與 `mdpi`–`xxxhdpi` 各解析度）及 Play Store 512×512 圖示。
+- **番茄鐘計時環與浮動控制列**：已替換為官方 `CircularWavyProgressIndicator` 與 `HorizontalFloatingToolbar`（`ExpressiveFloatingToolbar`）＋ `ButtonDefaults.shapes()`。
+- **寬螢幕導覽 FAB**：已於 `WideNavigationRail` header 加上可展開按鈕與快捷 FAB（`nav_rail_fab`）。
+
+## 待辦與後續改善紀錄（Backlog）
+
+1. **字體資源補齊（高優先）**
+   - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
+2. **套件名稱重構與未使用依賴清理（中優先）**
+   - 正式發布前將預設 `namespace = "com.example"` 重構為正式套件名（同步更新 Manifest 與測試）。
+   - 清理 `app/build.gradle.kts` 內註解掉且未使用的依賴（Firebase、CameraX、Retrofit、Moshi），但務必保留 `signingConfigs` / `signingConfig`。
+3. **番茄鐘計時環與浮動控制列（中優先）**
+   - 將 `PomodoroScreen.kt` 內手刻的 `Canvas` 倒數環評估替換為官方 `CircularWavyProgressIndicator`，並導入已備好的 `ExpressiveFloatingToolbar`（`HorizontalFloatingToolbar`）作為底部快捷控制列。
+4. **互動與版型進階優化（中低優先）**
+   - `SharedTransitionLayout` 串接「時程任務卡片 → 番茄鐘專注畫面」的連續形變轉場。
+   - 評估將成對主次動作（例如匯出／匯入、新增／批次匯入）升級為官方 `SplitButtonLayout`。
+   - 為 `WideNavigationRail` 頂部加上新增任務 FAB，提升平板單手操作效率。
+5. **驗證與測試補強（高優先）**
+   - 於本機 Android SDK 或 GitHub Actions 執行 `./gradlew :app:testDebugUnitTest`，確認升級後的官方 M3E API（`MaterialExpressiveTheme`、`ShortNavigationBar`、`WideNavigationRail`、`MediumFlexibleTopAppBar`）編譯與 Robolectric 測試全數通過。
+   - 補上深／淺色模式與 `MediumFlexibleTopAppBar` 捲動收折行為的 UI 測試。

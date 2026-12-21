@@ -7,12 +7,16 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
@@ -41,8 +45,16 @@ private val OceanDarkColorScheme =
     onSurface = LightInk,
     surfaceVariant = SlateDarkSurfaceVariant,
     onSurfaceVariant = MutedInk,
+    surfaceContainerLowest = OceanSurfaceContainerLowestDark,
+    surfaceContainerLow = OceanSurfaceContainerLowDark,
+    surfaceContainer = OceanSurfaceContainerDark,
+    surfaceContainerHigh = OceanSurfaceContainerHighDark,
+    surfaceContainerHighest = OceanSurfaceContainerHighestDark,
     outline = DarkOutline,
+    outlineVariant = OutlineVariantDark,
     error = ErrorRedDark,
+    errorContainer = ErrorContainerDark,
+    onErrorContainer = OnErrorContainerDark,
   )
 
 private val OceanLightColorScheme =
@@ -65,8 +77,16 @@ private val OceanLightColorScheme =
     onSurface = InkPrimary,
     surfaceVariant = WarmSurfaceVariant,
     onSurfaceVariant = InkSecondary,
+    surfaceContainerLowest = OceanSurfaceContainerLowestLight,
+    surfaceContainerLow = OceanSurfaceContainerLowLight,
+    surfaceContainer = OceanSurfaceContainerLight,
+    surfaceContainerHigh = OceanSurfaceContainerHighLight,
+    surfaceContainerHighest = OceanSurfaceContainerHighestLight,
     outline = OutlineSubtle,
+    outlineVariant = OutlineVariantLight,
     error = ErrorRed,
+    errorContainer = ErrorContainerLight,
+    onErrorContainer = OnErrorContainerLight,
   )
 
 private val TerracottaLightColorScheme =
@@ -89,8 +109,16 @@ private val TerracottaLightColorScheme =
     onSurface = Color(0xFF221916),
     surfaceVariant = Color(0xFFF3E5E0),
     onSurfaceVariant = Color(0xFF5D4A44),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFAF1EE),
+    surfaceContainer = Color(0xFFF4EAE6),
+    surfaceContainerHigh = Color(0xFFEEE2DD),
+    surfaceContainerHighest = Color(0xFFE8DBD5),
     outline = Color(0xFFD8C2BA),
+    outlineVariant = Color(0xFFE6D5CE),
     error = ErrorRed,
+    errorContainer = ErrorContainerLight,
+    onErrorContainer = OnErrorContainerLight,
   )
 
 private val TerracottaDarkColorScheme =
@@ -113,8 +141,16 @@ private val TerracottaDarkColorScheme =
     onSurface = Color(0xFFF5E9E5),
     surfaceVariant = Color(0xFF362A26),
     onSurfaceVariant = Color(0xFFC9B5AE),
+    surfaceContainerLowest = Color(0xFF120C0A),
+    surfaceContainerLow = Color(0xFF201815),
+    surfaceContainer = Color(0xFF261D1A),
+    surfaceContainerHigh = Color(0xFF302622),
+    surfaceContainerHighest = Color(0xFF3B302C),
     outline = Color(0xFF57443D),
+    outlineVariant = Color(0xFF3E302B),
     error = ErrorRedDark,
+    errorContainer = ErrorContainerDark,
+    onErrorContainer = OnErrorContainerDark,
   )
 
 private val ForestLightColorScheme =
@@ -137,8 +173,16 @@ private val ForestLightColorScheme =
     onSurface = Color(0xFF12211E),
     surfaceVariant = Color(0xFFE0ECE8),
     onSurfaceVariant = Color(0xFF425954),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFEDF5F2),
+    surfaceContainer = Color(0xFFE6F0EC),
+    surfaceContainerHigh = Color(0xFFDFEAE6),
+    surfaceContainerHighest = Color(0xFFD8E4DF),
     outline = Color(0xFFB9CEC8),
+    outlineVariant = Color(0xFFCFDEDA),
     error = ErrorRed,
+    errorContainer = ErrorContainerLight,
+    onErrorContainer = OnErrorContainerLight,
   )
 
 private val ForestDarkColorScheme =
@@ -161,8 +205,16 @@ private val ForestDarkColorScheme =
     onSurface = Color(0xFFE3F2EE),
     surfaceVariant = Color(0xFF213530),
     onSurfaceVariant = Color(0xFFA0BBB4),
+    surfaceContainerLowest = Color(0xFF09110F),
+    surfaceContainerLow = Color(0xFF13201D),
+    surfaceContainer = Color(0xFF182724),
+    surfaceContainerHigh = Color(0xFF21332F),
+    surfaceContainerHighest = Color(0xFF2C403B),
     outline = Color(0xFF38544D),
+    outlineVariant = Color(0xFF273C37),
     error = ErrorRedDark,
+    errorContainer = ErrorContainerDark,
+    onErrorContainer = OnErrorContainerDark,
   )
 
 private val LavenderLightColorScheme =
@@ -185,8 +237,16 @@ private val LavenderLightColorScheme =
     onSurface = Color(0xFF1A1929),
     surfaceVariant = Color(0xFFE9E7F4),
     onSurfaceVariant = Color(0xFF4B4963),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF2F0F9),
+    surfaceContainer = Color(0xFFECEAF5),
+    surfaceContainerHigh = Color(0xFFE5E2F0),
+    surfaceContainerHighest = Color(0xFFDFDCEB),
     outline = Color(0xFFC8C4DC),
+    outlineVariant = Color(0xFFDBD8E9),
     error = ErrorRed,
+    errorContainer = ErrorContainerLight,
+    onErrorContainer = OnErrorContainerLight,
   )
 
 private val LavenderDarkColorScheme =
@@ -209,33 +269,46 @@ private val LavenderDarkColorScheme =
     onSurface = Color(0xFFECEAF8),
     surfaceVariant = Color(0xFF28263A),
     onSurfaceVariant = Color(0xFFB3B0CC),
+    surfaceContainerLowest = Color(0xFF0C0B15),
+    surfaceContainerLow = Color(0xFF181624),
+    surfaceContainer = Color(0xFF1E1C2C),
+    surfaceContainerHigh = Color(0xFF28253A),
+    surfaceContainerHighest = Color(0xFF333048),
     outline = Color(0xFF44415E),
+    outlineVariant = Color(0xFF302D45),
     error = ErrorRedDark,
+    errorContainer = ErrorContainerDark,
+    onErrorContainer = OnErrorContainerDark,
   )
 
 val StudyShapes =
   Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(28.dp),
     extraLarge = RoundedCornerShape(36.dp),
   )
 
+/**
+ * Motion helper aligned with Material 3 Expressive [MotionScheme.expressive].
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 object ExpressiveMotion {
-  fun <T> spatialSpring() =
-    spring<T>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+  private val scheme = MotionScheme.expressive()
 
-  fun <T> fastSpring() =
-    spring<T>(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
+  fun <T> spatialSpring() = scheme.defaultSpatialSpec<T>()
 
-  fun <T> effectsSpring() =
-    spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+  fun <T> fastSpring() = scheme.fastSpatialSpec<T>()
 
-  fun <T> chartSpring() =
-    spring<T>(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow)
+  fun <T> effectsSpring() = scheme.defaultEffectsSpec<T>()
+
+  fun <T> chartSpring() = scheme.slowSpatialSpec<T>()
 }
 
+val LocalIsDarkTheme = compositionLocalOf { false }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StudyPlannerTheme(
   themeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -268,12 +341,15 @@ fun StudyPlannerTheme(
 
   val animatedScheme = animateColorScheme(targetScheme)
 
-  MaterialTheme(
-    colorScheme = animatedScheme,
-    typography = Typography,
-    shapes = StudyShapes,
-    content = content,
-  )
+  CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
+    MaterialExpressiveTheme(
+      colorScheme = animatedScheme,
+      motionScheme = MotionScheme.expressive(),
+      typography = Typography,
+      shapes = StudyShapes,
+      content = content,
+    )
+  }
 }
 
 @Composable
@@ -297,7 +373,13 @@ private fun animateColorScheme(target: ColorScheme): ColorScheme {
   val onSurface by animateColorAsState(target.onSurface, spec, label = "theme_onSurface")
   val surfaceVariant by animateColorAsState(target.surfaceVariant, spec, label = "theme_surfaceVariant")
   val onSurfaceVariant by animateColorAsState(target.onSurfaceVariant, spec, label = "theme_onSurfaceVariant")
+  val surfaceContainerLowest by animateColorAsState(target.surfaceContainerLowest, spec, label = "theme_surfaceContainerLowest")
+  val surfaceContainerLow by animateColorAsState(target.surfaceContainerLow, spec, label = "theme_surfaceContainerLow")
+  val surfaceContainer by animateColorAsState(target.surfaceContainer, spec, label = "theme_surfaceContainer")
+  val surfaceContainerHigh by animateColorAsState(target.surfaceContainerHigh, spec, label = "theme_surfaceContainerHigh")
+  val surfaceContainerHighest by animateColorAsState(target.surfaceContainerHighest, spec, label = "theme_surfaceContainerHighest")
   val outline by animateColorAsState(target.outline, spec, label = "theme_outline")
+  val outlineVariant by animateColorAsState(target.outlineVariant, spec, label = "theme_outlineVariant")
 
   return target.copy(
     primary = primary,
@@ -318,6 +400,12 @@ private fun animateColorScheme(target: ColorScheme): ColorScheme {
     onSurface = onSurface,
     surfaceVariant = surfaceVariant,
     onSurfaceVariant = onSurfaceVariant,
+    surfaceContainerLowest = surfaceContainerLowest,
+    surfaceContainerLow = surfaceContainerLow,
+    surfaceContainer = surfaceContainer,
+    surfaceContainerHigh = surfaceContainerHigh,
+    surfaceContainerHighest = surfaceContainerHighest,
     outline = outline,
+    outlineVariant = outlineVariant,
   )
 }

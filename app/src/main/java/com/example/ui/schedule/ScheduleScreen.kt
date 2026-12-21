@@ -1,7 +1,8 @@
 package com.example.ui.schedule
 
 import android.Manifest
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import kotlinx.coroutines.CancellationException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -70,6 +71,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -113,11 +117,12 @@ import com.example.ui.components.ExpressiveSegmentedSwipeItem
 import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.theme.EditorialNumericStyle
 import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ScheduleScreen(
   viewModel: ScheduleViewModel,
@@ -143,8 +148,13 @@ fun ScheduleScreen(
   var toolbarExpanded by rememberSaveable { mutableStateOf(true) }
   var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
 
-  BackHandler(enabled = fabMenuExpanded) {
-    fabMenuExpanded = false
+  PredictiveBackHandler(enabled = fabMenuExpanded) { progressFlow ->
+    try {
+      progressFlow.collect { }
+      fabMenuExpanded = false
+    } catch (_: CancellationException) {
+      // Gesture cancelled; keep FAB menu expanded.
+    }
   }
 
   val scheduleFileLauncher =
@@ -184,25 +194,26 @@ fun ScheduleScreen(
     }
   }
 
+  val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
   Scaffold(
-    modifier = modifier.fillMaxSize(),
+    modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
     snackbarHost = { SnackbarHost(snackbarHostState) },
     topBar = {
-      TopAppBar(
+      MediumFlexibleTopAppBar(
         title = {
-          Column {
-            Text(
-              text = "學習時程",
-              style = MaterialTheme.typography.headlineMedium,
-              fontWeight = FontWeight.ExtraBold,
-            )
-            Text(
-              text = StudyFormatters.formatDateOnly(System.currentTimeMillis()),
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
+          Text(
+            text = "學習時程",
+            fontWeight = FontWeight.ExtraBold,
+          )
         },
+        subtitle = {
+          Text(
+            text = StudyFormatters.formatDateOnly(System.currentTimeMillis()),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        },
+        scrollBehavior = scrollBehavior,
         actions = {
           IconButton(
             onClick = onNavigateToAnalytics,
@@ -798,7 +809,7 @@ private fun StudyTaskRowContent(
 ) {
   val catColor = StudySemanticColors.categoryColor(task.categoryKey, categoriesByKey)
   val catLabel = TaskCategoryEntity.resolveName(task.categoryKey, categoriesByKey)
-  val prioColor = StudySemanticColors.priorityColor(task.priority)
+  val prioColor = StudySemanticColors.priorityColor(task.priority, LocalIsDarkTheme.current)
   val isOverdue = !task.isCompleted && task.dueTimeMillis < System.currentTimeMillis()
   val parsedNotes = remember(task.notes) { NotesChecklistCodec.parse(task.notes) }
 

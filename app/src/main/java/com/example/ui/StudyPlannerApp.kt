@@ -1,6 +1,5 @@
 package com.example.ui
 
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -26,14 +25,30 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.ViewWeek
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.automirrored.filled.MenuOpen
+import androidx.compose.material3.WideNavigationRailValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.WideNavigationRail
+import androidx.compose.material3.WideNavigationRailDefaults
+import androidx.compose.material3.WideNavigationRailItem
+import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,7 +71,6 @@ import com.example.ui.schedule.ScheduleScreen
 import com.example.ui.schedule.ScheduleViewModel
 import com.example.ui.sync.SyncScreen
 import com.example.ui.sync.SyncViewModel
-import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.timetable.TimetableScreen
 import com.example.ui.timetable.TimetableViewModel
 
@@ -113,6 +127,7 @@ private val NAV_TABS =
     ),
   )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StudyPlannerApp(
   requestedTab: String? = null,
@@ -156,15 +171,54 @@ fun StudyPlannerApp(
     val useRail = maxWidth >= 600.dp
 
     if (useRail) {
+      val railState = rememberWideNavigationRailState()
+      val railScope = rememberCoroutineScope()
+      val isRailExpanded = railState.targetValue == WideNavigationRailValue.Expanded
       Row(modifier = Modifier.fillMaxSize()) {
-        NavigationRail(
+        WideNavigationRail(
+          state = railState,
+          header = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              IconButton(
+                onClick = {
+                  railScope.launch {
+                    if (isRailExpanded) railState.collapse() else railState.expand()
+                  }
+                },
+                modifier = Modifier.testTag("nav_rail_toggle"),
+              ) {
+                Icon(
+                  imageVector =
+                    if (isRailExpanded) Icons.AutoMirrored.Filled.MenuOpen else Icons.Filled.Menu,
+                  contentDescription = if (isRailExpanded) "收合側邊導覽列" else "展開側邊導覽列",
+                )
+              }
+              Spacer(modifier = Modifier.height(8.dp))
+              FloatingActionButton(
+                onClick = { navigateToTab(ROUTE_SCHEDULE) },
+                elevation = FloatingActionButtonDefaults.bottomAppBarFabElevation(),
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.testTag("nav_rail_fab"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Add,
+                  contentDescription = "前往時程新增任務",
+                )
+              }
+            }
+          },
+          colors =
+            WideNavigationRailDefaults.colors(
+              containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            ),
           windowInsets =
             WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
-          containerColor = MaterialTheme.colorScheme.surface,
         ) {
           NAV_TABS.forEach { tab ->
             val selected = currentRoute == tab.route
-            NavigationRailItem(
+            WideNavigationRailItem(
+              railExpanded = isRailExpanded,
               selected = selected,
               onClick = { navigateToTab(tab.route) },
               icon = {
@@ -196,13 +250,13 @@ fun StudyPlannerApp(
       Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-          NavigationBar(
+          ShortNavigationBar(
             windowInsets = WindowInsets.navigationBars,
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
           ) {
             NAV_TABS.forEach { tab ->
               val selected = currentRoute == tab.route
-              NavigationBarItem(
+              ShortNavigationBarItem(
                 selected = selected,
                 onClick = { navigateToTab(tab.route) },
                 icon = {
@@ -233,6 +287,7 @@ fun StudyPlannerApp(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StudyNavHost(
   navController: androidx.navigation.NavHostController,
@@ -244,26 +299,27 @@ private fun StudyNavHost(
   onNavigateToTab: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val expressiveMotion = MotionScheme.expressive()
   NavHost(
     navController = navController,
     startDestination = ROUTE_SCHEDULE,
     modifier = modifier,
     enterTransition = {
-      fadeIn(animationSpec = tween(durationMillis = 240)) +
+      fadeIn(animationSpec = expressiveMotion.defaultEffectsSpec()) +
         scaleIn(
           initialScale = 0.96f,
-          animationSpec = ExpressiveMotion.spatialSpring(),
+          animationSpec = expressiveMotion.defaultSpatialSpec(),
         )
     },
-    exitTransition = { fadeOut(animationSpec = tween(durationMillis = 170)) },
+    exitTransition = { fadeOut(animationSpec = expressiveMotion.fastEffectsSpec()) },
     popEnterTransition = {
-      fadeIn(animationSpec = tween(durationMillis = 240)) +
+      fadeIn(animationSpec = expressiveMotion.defaultEffectsSpec()) +
         scaleIn(
           initialScale = 0.96f,
-          animationSpec = ExpressiveMotion.spatialSpring(),
+          animationSpec = expressiveMotion.defaultSpatialSpec(),
         )
     },
-    popExitTransition = { fadeOut(animationSpec = tween(durationMillis = 170)) },
+    popExitTransition = { fadeOut(animationSpec = expressiveMotion.fastEffectsSpec()) },
   ) {
     composable(ROUTE_SCHEDULE) {
       ScheduleScreen(

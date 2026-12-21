@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.TaskPriority
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.StudySemanticColors
 
 @Composable
@@ -354,7 +355,7 @@ fun TaskFilterBottomSheet(
                     modifier =
                       Modifier.size(8.dp)
                         .clip(CircleShape)
-                        .background(StudySemanticColors.priorityColor(priority))
+                        .background(StudySemanticColors.priorityColor(priority, LocalIsDarkTheme.current))
                   )
                 },
                 label = { Text(priority.label) },

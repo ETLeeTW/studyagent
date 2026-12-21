@@ -50,9 +50,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -76,10 +82,11 @@ import com.example.data.local.CourseScheduleEntity
 import com.example.domain.CsvTimetableParser
 import com.example.ui.components.ExpressiveDropdownField
 import com.example.ui.theme.MonoBadgeTextStyle
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TimetableScreen(
   viewModel: TimetableViewModel,
@@ -108,25 +115,26 @@ fun TimetableScreen(
     }
   }
 
+  val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
   Scaffold(
-    modifier = modifier.fillMaxSize(),
+    modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
     snackbarHost = { SnackbarHost(snackbarHostState) },
     topBar = {
-      TopAppBar(
+      MediumFlexibleTopAppBar(
         title = {
-          Column {
-            Text(
-              text = "課表",
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-            )
-            Text(
-              text = "${uiState.selectedSemester} · ${uiState.courses.size} 堂",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
+          Text(
+            text = "課表",
+            fontWeight = FontWeight.ExtraBold,
+          )
         },
+        subtitle = {
+          Text(
+            text = "${uiState.selectedSemester} · ${uiState.courses.size} 堂",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        },
+        scrollBehavior = scrollBehavior,
         actions = {
           IconButton(
             onClick = { showSemesterManagerSheet = true },
@@ -634,7 +642,7 @@ private fun CourseCard(
   onDelete: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val accentColor = StudySemanticColors.courseColor(course.colorIndex)
+  val accentColor = StudySemanticColors.courseColor(course.colorIndex, LocalIsDarkTheme.current)
   Card(
     modifier = modifier.fillMaxWidth().testTag("course_card_${course.id}"),
     shape = MaterialTheme.shapes.medium,
@@ -773,7 +781,7 @@ private fun WeeklyGridOverview(
           )
         } else {
           dayCourses.forEach { course ->
-            val accent = StudySemanticColors.courseColor(course.colorIndex)
+            val accent = StudySemanticColors.courseColor(course.colorIndex, LocalIsDarkTheme.current)
             Surface(
               shape = MaterialTheme.shapes.small,
               color = accent.copy(alpha = 0.12f),
@@ -968,6 +976,13 @@ private fun CsvImportBottomSheet(
         )
         Switch(
           checked = overwriteExisting,
+                thumbContent = {
+                  Icon(
+                    imageVector = if (overwriteExisting) Icons.Default.Check else Icons.Default.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
           onCheckedChange = onOverwriteChange,
           modifier = Modifier.testTag("overwrite_timetable_switch"),
         )
