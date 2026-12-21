@@ -91,7 +91,7 @@ fun <T> ExpressiveConnectedSegmentedRow(
       val selected = item == selectedItem
       val shapes =
         when {
-          items.size == 1 -> ToggleButtonDefaults.shapes()
+          items.size == 1 -> ToggleButtonDefaults.shapesFor(ToggleButtonDefaults.MinHeight)
           index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
           index == items.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
           else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
@@ -103,7 +103,7 @@ fun <T> ExpressiveConnectedSegmentedRow(
         enabled = enabled,
         shapes = shapes,
         colors =
-          ToggleButtonDefaults.toggleButtonColors(
+          ToggleButtonDefaults.colors(
             checkedContainerColor = MaterialTheme.colorScheme.primary,
             checkedContentColor = MaterialTheme.colorScheme.onPrimary,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
