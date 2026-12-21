@@ -133,6 +133,9 @@ import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskPriority
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
+import androidx.compose.material.icons.filled.Loop
+import androidx.compose.material.icons.filled.GraphicEq
+import com.example.ui.components.ExpressiveDropdownField
 import com.example.ui.components.ExpressiveLoadMoreFooter
 import com.example.ui.components.ExpressiveSegmentedSurface
 import com.example.ui.components.ExpressiveWavyProgressBar
@@ -236,15 +239,6 @@ fun PomodoroScreen(
         },
         scrollBehavior = scrollBehavior,
         actions = {
-          IconButton(
-            onClick = { showDurationSettingsDialog = true },
-            modifier = Modifier.testTag("pomodoro_durations_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Default.Tune,
-              contentDescription = "自訂專注與休息時長",
-            )
-          }
           FilledTonalButton(
             onClick = { isFullscreen = true },
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -300,6 +294,7 @@ fun PomodoroScreen(
                 tagOf = { _, modeItem -> "pomodoro_mode_${modeItem.name.lowercase()}" },
                 checkedContainerColor = modeAccentColor,
                 checkedContentColor = modeOnAccentColor,
+                minHeight = 56.dp,
               )
               if (uiState.hasRecordedProgress) {
                 Text(
@@ -344,7 +339,7 @@ fun PomodoroScreen(
               uiState = uiState,
               animatedProgressState = animatedProgressState,
               ringColor = ringColor,
-              ringSize = 196.dp,
+              ringSize = 288.dp,
             )
 
             PomodoroControlButtons(
@@ -367,98 +362,18 @@ fun PomodoroScreen(
             }
           }
 
-          LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-            contentPadding = PaddingValues(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+          Column(
+            modifier = Modifier.weight(0.9f).fillMaxHeight().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
           ) {
-            item(key = "pomodoro_bound_task") {
-              PomodoroBoundTaskCard(
-                uiState = uiState,
-                onOpenPicker = { showTaskPickerSheet = true },
-                onCompleteBoundTask = viewModel::completeBoundTask,
-              )
-            }
-            item(key = "pomodoro_summary") {
-              PomodoroSummaryCard(uiState = uiState)
-            }
-            if (uiState.todaySessions.isNotEmpty()) {
-              val visibleFocusSessions = uiState.todaySessions.take(focusSessionLimit)
-              item(key = "pomodoro_sessions_header") {
-                Text(
-                  text = "今日專注紀錄",
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.SemiBold,
-                )
-              }
-              item(key = "pomodoro_sessions_group") {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                  visibleFocusSessions.forEachIndexed { index, session ->
-                    PomodoroSessionRow(
-                      session = session,
-                      index = index,
-                      totalCount = visibleFocusSessions.size,
-                      onEditTask = { editingSession = session },
-                    )
-                  }
-                }
-              }
-              if (uiState.todaySessions.size > visibleFocusSessions.size ||
-                uiState.todaySessions.size > POMODORO_SESSION_PAGE_SIZE
-              ) {
-                item(key = "pomodoro_sessions_load_more") {
-                  ExpressiveLoadMoreFooter(
-                    shownCount = visibleFocusSessions.size,
-                    totalCount = uiState.todaySessions.size,
-                    initialPageSize = POMODORO_SESSION_PAGE_SIZE,
-                    onLoadMore = { focusSessionLimit += POMODORO_SESSION_PAGE_SIZE },
-                    onCollapse = { focusSessionLimit = POMODORO_SESSION_PAGE_SIZE },
-                    loadMoreTestTag = "pomodoro_load_more_focus_button",
-                    collapseTestTag = "pomodoro_collapse_focus_button",
-                    itemUnitLabel = "筆",
-                  )
-                }
-              }
-            }
-            if (uiState.todayBreakSessions.isNotEmpty()) {
-              val visibleBreakSessions = uiState.todayBreakSessions.take(breakSessionLimit)
-              item(key = "pomodoro_break_sessions_header") {
-                Text(
-                  text = "今日休息紀錄",
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.tertiary,
-                )
-              }
-              item(key = "pomodoro_break_sessions_group") {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                  visibleBreakSessions.forEachIndexed { index, session ->
-                    PomodoroSessionRow(
-                      session = session,
-                      index = index,
-                      totalCount = visibleBreakSessions.size,
-                      onEditTask = null,
-                    )
-                  }
-                }
-              }
-              if (uiState.todayBreakSessions.size > visibleBreakSessions.size ||
-                uiState.todayBreakSessions.size > POMODORO_SESSION_PAGE_SIZE
-              ) {
-                item(key = "pomodoro_break_sessions_load_more") {
-                  ExpressiveLoadMoreFooter(
-                    shownCount = visibleBreakSessions.size,
-                    totalCount = uiState.todayBreakSessions.size,
-                    initialPageSize = POMODORO_SESSION_PAGE_SIZE,
-                    onLoadMore = { breakSessionLimit += POMODORO_SESSION_PAGE_SIZE },
-                    onCollapse = { breakSessionLimit = POMODORO_SESSION_PAGE_SIZE },
-                    loadMoreTestTag = "pomodoro_load_more_break_button",
-                    collapseTestTag = "pomodoro_collapse_break_button",
-                    itemUnitLabel = "筆",
-                  )
-                }
-              }
-            }
+            PomodoroQuickControlsSection(
+              uiState = uiState,
+              onBindTask = viewModel::bindTask,
+              onSelectCycleCount = { count ->
+                viewModel.setCycleSettings(uiState.autoLongBreakCycle, count)
+              },
+              onSelectWhiteNoise = viewModel::setWhiteNoiseMode,
+            )
           }
         }
       } else {
@@ -498,6 +413,7 @@ fun PomodoroScreen(
                 tagOf = { _, modeItem -> "pomodoro_mode_${modeItem.name.lowercase()}" },
                 checkedContainerColor = modeAccentColor,
                 checkedContentColor = modeOnAccentColor,
+                minHeight = 56.dp,
               )
               if (uiState.hasRecordedProgress) {
                 Text(
@@ -546,7 +462,7 @@ fun PomodoroScreen(
               uiState = uiState,
               animatedProgressState = animatedProgressState,
               ringColor = ringColor,
-              ringSize = 216.dp,
+              ringSize = 284.dp,
             )
           }
 
@@ -573,117 +489,15 @@ fun PomodoroScreen(
             }
           }
 
-          item(key = "pomodoro_bound_task") {
-            PomodoroBoundTaskCard(
+          item(key = "pomodoro_quick_controls") {
+            PomodoroQuickControlsSection(
               uiState = uiState,
-              onOpenPicker = { showTaskPickerSheet = true },
-              onCompleteBoundTask = viewModel::completeBoundTask,
-            )
-          }
-
-          item(key = "pomodoro_summary") {
-            PomodoroSummaryCard(
-              uiState = uiState,
-              modeAccentColor = modeAccentColor,
-              modeContainerColor = modeContainerColor,
-              modeOnContainerColor = modeOnContainerColor,
-            )
-          }
-
-          item(key = "pomodoro_enhancements") {
-            PomodoroEnhancementsCard(
-              todayFocusCount = uiState.todayFocusCount,
-              autoLongBreakCycle = uiState.autoLongBreakCycle,
-              sessionsBeforeLongBreak = uiState.sessionsBeforeLongBreak,
-              whiteNoiseMode = uiState.whiteNoiseMode,
-              dndReminderEnabled = uiState.dndReminderEnabled,
+              onBindTask = viewModel::bindTask,
+              onSelectCycleCount = { count ->
+                viewModel.setCycleSettings(uiState.autoLongBreakCycle, count)
+              },
               onSelectWhiteNoise = viewModel::setWhiteNoiseMode,
-              onCycleSettingsChange = viewModel::setCycleSettings,
-              onDndReminderChange = viewModel::setDndReminderEnabled,
             )
-          }
-
-          if (uiState.todaySessions.isNotEmpty()) {
-            val visibleFocusSessions = uiState.todaySessions.take(focusSessionLimit)
-            item(key = "pomodoro_sessions_header") {
-              Row(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                  text = "今日專注紀錄",
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.SemiBold,
-                )
-              }
-            }
-            item(key = "pomodoro_sessions_group") {
-              Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                visibleFocusSessions.forEachIndexed { index, session ->
-                  PomodoroSessionRow(
-                    session = session,
-                    index = index,
-                    totalCount = visibleFocusSessions.size,
-                    onEditTask = { editingSession = session },
-                  )
-                }
-              }
-            }
-            if (uiState.todaySessions.size > visibleFocusSessions.size ||
-              uiState.todaySessions.size > POMODORO_SESSION_PAGE_SIZE
-            ) {
-              item(key = "pomodoro_sessions_load_more") {
-                ExpressiveLoadMoreFooter(
-                  shownCount = visibleFocusSessions.size,
-                  totalCount = uiState.todaySessions.size,
-                  initialPageSize = POMODORO_SESSION_PAGE_SIZE,
-                  onLoadMore = { focusSessionLimit += POMODORO_SESSION_PAGE_SIZE },
-                  onCollapse = { focusSessionLimit = POMODORO_SESSION_PAGE_SIZE },
-                  loadMoreTestTag = "pomodoro_load_more_focus_button",
-                  collapseTestTag = "pomodoro_collapse_focus_button",
-                  itemUnitLabel = "筆",
-                )
-              }
-            }
-          }
-
-          if (uiState.todayBreakSessions.isNotEmpty()) {
-            val visibleBreakSessions = uiState.todayBreakSessions.take(breakSessionLimit)
-            item(key = "pomodoro_break_sessions_header") {
-              Row(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                  text = "今日休息紀錄",
-                  style = MaterialTheme.typography.titleMedium,
-                  fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.tertiary,
-                )
-              }
-            }
-            item(key = "pomodoro_break_sessions_group") {
-              Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                visibleBreakSessions.forEachIndexed { index, session ->
-                  PomodoroSessionRow(
-                    session = session,
-                    index = index,
-                    totalCount = visibleBreakSessions.size,
-                    onEditTask = null,
-                  )
-                }
-              }
-            }
-            if (uiState.todayBreakSessions.size > visibleBreakSessions.size ||
-              uiState.todayBreakSessions.size > POMODORO_SESSION_PAGE_SIZE
-            ) {
-              item(key = "pomodoro_break_sessions_load_more") {
-                ExpressiveLoadMoreFooter(
-                  shownCount = visibleBreakSessions.size,
-                  totalCount = uiState.todayBreakSessions.size,
-                  initialPageSize = POMODORO_SESSION_PAGE_SIZE,
-                  onLoadMore = { breakSessionLimit += POMODORO_SESSION_PAGE_SIZE },
-                  onCollapse = { breakSessionLimit = POMODORO_SESSION_PAGE_SIZE },
-                  loadMoreTestTag = "pomodoro_load_more_break_button",
-                  collapseTestTag = "pomodoro_collapse_break_button",
-                  itemUnitLabel = "筆",
-                )
-              }
-            }
           }
         }
       }
@@ -1322,8 +1136,8 @@ private fun PomodoroTimerRing(
         style =
           MaterialTheme.typography.displayLarge.copy(
             fontWeight = FontWeight.ExtraBold,
-            fontSize = if (useFullscreenTimerTestTag) 56.sp else 46.sp,
-            lineHeight = if (useFullscreenTimerTestTag) 62.sp else 50.sp,
+            fontSize = if (useFullscreenTimerTestTag) 62.sp else 56.sp,
+            lineHeight = if (useFullscreenTimerTestTag) 68.sp else 62.sp,
             letterSpacing = (-1.5).sp,
             fontFeatureSettings = "tnum",
           ),
@@ -1380,33 +1194,33 @@ private fun PomodoroControlButtons(
           containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
           contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
-      modifier = Modifier.size(52.dp).testTag("pomodoro_reset_button"),
+      modifier = Modifier.size(60.dp).testTag("pomodoro_reset_button"),
     ) {
       Icon(
         imageVector = Icons.Default.Refresh,
         contentDescription = "重設計時器",
-        modifier = Modifier.size(22.dp),
+        modifier = Modifier.size(26.dp),
       )
     }
 
     Button(
       onClick = onStartOrPause,
-      shape = RoundedCornerShape(24.dp),
+      shape = RoundedCornerShape(28.dp),
       colors = ButtonDefaults.buttonColors(containerColor = ringColor),
-      contentPadding = PaddingValues(horizontal = 32.dp, vertical = 14.dp),
+      contentPadding = PaddingValues(horizontal = 36.dp, vertical = 16.dp),
       modifier =
-        Modifier.defaultMinSize(minWidth = 152.dp, minHeight = 60.dp)
+        Modifier.defaultMinSize(minWidth = 176.dp, minHeight = 68.dp)
           .testTag("pomodoro_start_pause_button"),
     ) {
       Icon(
         imageVector = if (uiState.isRunning) Icons.Default.Pause else Icons.Default.PlayArrow,
         contentDescription = null,
-        modifier = Modifier.size(24.dp),
+        modifier = Modifier.size(28.dp),
       )
       Spacer(modifier = Modifier.width(8.dp))
       Text(
         text = if (uiState.isRunning) "暫停" else if (uiState.elapsedSeconds > 0) "繼續" else "開始",
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         softWrap = false,
@@ -1428,12 +1242,12 @@ private fun PomodoroControlButtons(
             contentColor = MaterialTheme.colorScheme.onSurface,
           )
         },
-      modifier = Modifier.size(52.dp).testTag("pomodoro_complete_now_button"),
+      modifier = Modifier.size(60.dp).testTag("pomodoro_complete_now_button"),
     ) {
       Icon(
         imageVector = if (uiState.hasRecordedProgress) Icons.Default.Stop else Icons.Default.SkipNext,
         contentDescription = if (uiState.hasRecordedProgress) "停止並紀錄" else "完成本段",
-        modifier = Modifier.size(22.dp),
+        modifier = Modifier.size(26.dp),
       )
     }
   }
@@ -1881,6 +1695,80 @@ private fun PomodoroSessionRow(
           }
         }
       }
+    }
+  }
+}
+
+
+@Composable
+private fun PomodoroQuickControlsSection(
+  uiState: PomodoroUiState,
+  onBindTask: (StudyTaskEntity?) -> Unit,
+  onSelectCycleCount: (Int) -> Unit,
+  onSelectWhiteNoise: (WhiteNoiseMode) -> Unit,
+) {
+  val taskOptions: List<StudyTaskEntity?> = remember(uiState.unfinishedTasks) {
+    listOf(null) + uiState.unfinishedTasks
+  }
+  val cycleOptions = remember { listOf(2, 3, 4, 6) }
+  val selectedCycle =
+    uiState.sessionsBeforeLongBreak.let { if (it in cycleOptions) it else 4 }
+
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    // Simplified task binding: title-only DropdownMenu (or "自由專注")
+    ExpressiveDropdownField(
+      label = "關聯任務",
+      options = taskOptions,
+      selectedOption = uiState.boundTask,
+      onSelect = onBindTask,
+      labelOf = { it?.title ?: "自由專注" },
+      leadingIcon = Icons.Default.Link,
+      fieldTestTag = "bind_task_card",
+      itemTagOf = { _, task -> if (task == null) "bind_task_free" else "bind_task_${task.id}" },
+    )
+
+    // Cycle count DropdownMenu
+    ExpressiveDropdownField(
+      label = "循環次數",
+      options = cycleOptions,
+      selectedOption = selectedCycle,
+      onSelect = onSelectCycleCount,
+      labelOf = { "每 $it 次長休" },
+      leadingIcon = Icons.Default.Loop,
+      fieldTestTag = "pomodoro_cycle_dropdown",
+      itemTagOf = { _, count -> "pomodoro_cycle_option_$count" },
+    )
+
+    // White noise selector
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Default.GraphicEq,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(16.dp),
+        )
+        Text(
+          text = "背景音場",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      ExpressiveConnectedSegmentedRow(
+        items = WhiteNoiseMode.entries,
+        selectedItem = uiState.whiteNoiseMode,
+        onSelect = onSelectWhiteNoise,
+        labelOf = { it.label },
+        tagPrefix = "pomodoro_noise",
+        minHeight = 44.dp,
+      )
     }
   }
 }

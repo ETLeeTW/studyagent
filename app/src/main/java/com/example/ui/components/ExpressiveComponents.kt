@@ -88,6 +88,7 @@ fun <T> ExpressiveConnectedSegmentedRow(
   tagOf: ((Int, T) -> String)? = null,
   checkedContainerColor: Color = MaterialTheme.colorScheme.primary,
   checkedContentColor: Color = MaterialTheme.colorScheme.onPrimary,
+  minHeight: Dp = 48.dp,
 ) {
   Row(
     modifier = modifier.fillMaxWidth(),
@@ -119,7 +120,7 @@ fun <T> ExpressiveConnectedSegmentedRow(
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         modifier =
           Modifier.weight(1f)
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = minHeight)
             .semantics { role = Role.RadioButton }
             .testTag(tagOf?.invoke(index, item) ?: "${tagPrefix}_$index"),
       ) {

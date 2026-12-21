@@ -105,6 +105,11 @@ import com.example.util.StudyFormatters
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.app.NotificationManager
+import android.content.Context
+import android.provider.Settings
+import androidx.compose.material.icons.filled.DoNotDisturbOn
+import androidx.compose.material.icons.filled.Loop
 import android.content.Intent
 
 private val AUTO_SYNC_HOURS_OPTIONS = listOf(1, 6, 12, 24)
@@ -268,6 +273,10 @@ fun SyncScreen(
               onOpenDurationsDialog = { showDurationsDialog = true },
               onOpenGoalsDialog = { showGoalsDialog = true },
               onSelectDefaultReminder = handleDefaultReminderSelect,
+              onToggleAutoCycle = { enabled ->
+                viewModel.setPomodoroCycleSettings(enabled, uiState.preferences.pomodoroSessionsBeforeLongBreak)
+              },
+              onToggleDndReminder = viewModel::setPomodoroDndReminderEnabled,
             )
             BackupRestoreSettingsCard(
               isBusy = uiState.isBackupBusy,
@@ -366,6 +375,10 @@ fun SyncScreen(
               onOpenDurationsDialog = { showDurationsDialog = true },
               onOpenGoalsDialog = { showGoalsDialog = true },
               onSelectDefaultReminder = handleDefaultReminderSelect,
+              onToggleAutoCycle = { enabled ->
+                viewModel.setPomodoroCycleSettings(enabled, uiState.preferences.pomodoroSessionsBeforeLongBreak)
+              },
+              onToggleDndReminder = viewModel::setPomodoroDndReminderEnabled,
               modifier = Modifier.animateItem(),
             )
           }
@@ -1014,9 +1027,17 @@ private fun PomodoroAndGoalsSettingsCard(
   onOpenDurationsDialog: () -> Unit,
   onOpenGoalsDialog: () -> Unit,
   onSelectDefaultReminder: (Int?) -> Unit,
+  onToggleAutoCycle: (Boolean) -> Unit,
+  onToggleDndReminder: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val prefs = uiState.preferences
+  val context = LocalContext.current
+  val notificationManager =
+    context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+  val hasDndPolicyAccess =
+    runCatching { notificationManager?.isNotificationPolicyAccessGranted == true }
+      .getOrDefault(false)
   ExpressiveSectionCard(
     title = "番茄鐘、目標與提醒",
     icon = Icons.Default.Flag,
@@ -1087,6 +1108,130 @@ private fun PomodoroAndGoalsSettingsCard(
       fieldTestTag = "sync_default_reminder_dropdown",
       itemTagOf = { _, mins -> "sync_default_reminder_option_${mins ?: "none"}" },
     )
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.weight(1f).padding(end = 12.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Default.Loop,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+        )
+        Column {
+          Text(
+            text = "長休息自動循環",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Text(
+            text = "完成每 ${prefs.pomodoroSessionsBeforeLongBreak} 次專注後自動進入長休息",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      Switch(
+        checked = prefs.pomodoroAutoLongBreakCycle,
+        onCheckedChange = onToggleAutoCycle,
+        thumbContent = {
+          Icon(
+            imageVector = if (prefs.pomodoroAutoLongBreakCycle) Icons.Default.Check else Icons.Default.Close,
+            contentDescription = null,
+            modifier = Modifier.size(SwitchDefaults.IconSize),
+          )
+        },
+        colors =
+          SwitchDefaults.colors(
+            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+            checkedTrackColor = MaterialTheme.colorScheme.primary,
+            checkedIconColor = MaterialTheme.colorScheme.primary,
+            uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+            uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+          ),
+        modifier = Modifier.testTag("settings_pomodoro_auto_cycle_switch"),
+      )
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.weight(1f).padding(end = 12.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Default.DoNotDisturbOn,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.secondary,
+        )
+        Column {
+          Text(
+            text = "專注中免打擾提醒",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Text(
+            text =
+              if (hasDndPolicyAccess) "已授權系統勿擾設定存取"
+              else "開啟後可快速跳轉系統勿擾設定",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      Switch(
+        checked = prefs.pomodoroDndReminderEnabled,
+        onCheckedChange = onToggleDndReminder,
+        thumbContent = {
+          Icon(
+            imageVector = if (prefs.pomodoroDndReminderEnabled) Icons.Default.Check else Icons.Default.Close,
+            contentDescription = null,
+            modifier = Modifier.size(SwitchDefaults.IconSize),
+          )
+        },
+        colors =
+          SwitchDefaults.colors(
+            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+            checkedTrackColor = MaterialTheme.colorScheme.primary,
+            checkedIconColor = MaterialTheme.colorScheme.primary,
+            uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+            uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+          ),
+        modifier = Modifier.testTag("settings_pomodoro_dnd_switch"),
+      )
+    }
+
+    if (prefs.pomodoroDndReminderEnabled && !hasDndPolicyAccess) {
+      TextButton(
+        onClick = {
+          runCatching {
+            context.startActivity(
+              Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+            )
+          }
+        },
+      ) {
+        Text("前往系統勿擾設定")
+      }
+    }
   }
 }
 

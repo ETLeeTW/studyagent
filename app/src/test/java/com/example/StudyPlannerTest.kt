@@ -275,19 +275,14 @@ class StudyPlannerTest {
     composeTestRule.onNodeWithTag("nav_tab_analytics").performClick()
     waitForTagDisplayed("analytics_hero_card")
     composeTestRule.onNodeWithTag("analytics_all_time_focus_text").assertIsDisplayed()
-    composeTestRule
-      .onNodeWithTag("analytics_lazy_column")
-      .performScrollToNode(hasTestTag("analytics_range_1"))
     composeTestRule.onNodeWithTag("analytics_range_1").performClick()
     composeTestRule.waitForIdle()
-    composeTestRule
-      .onNodeWithTag("analytics_lazy_column")
-      .performScrollToNode(hasTestTag("focus_deviation_card"))
+    composeTestRule.onNodeWithTag("analytics_page_tab_2").performClick()
+    waitForTagDisplayed("focus_deviation_card")
     composeTestRule.onNodeWithTag("focus_deviation_card").assertIsDisplayed()
-    composeTestRule
-      .onNodeWithTag("analytics_lazy_column")
-      .performScrollToNode(hasTestTag("category_completion_chart_card"))
-    composeTestRule.onNodeWithTag("category_completion_chart_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("analytics_page_tab_3").performClick()
+    waitForTagDisplayed("category_completion_chart_card")
+    composeTestRule.onNodeWithTag("category_completion_chart_card").performScrollTo().assertIsDisplayed()
 
     // Navigate to Settings tab (formerly Sync) and test theme, orientation, and dropdown controls
     composeTestRule.onNodeWithTag("nav_tab_settings").performClick()
@@ -1654,7 +1649,13 @@ class StudyPlannerTest {
     )
 
     // Load more reveals remaining tasks and shows collapse button.
-    composeTestRule.onNodeWithTag("load_more_tasks_button").performClick()
+    composeTestRule
+      .onNodeWithTag("load_more_tasks_button")
+      .performScrollTo()
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("collapse_tasks_button").fetchSemanticsNodes().isNotEmpty()
+    }
     composeTestRule.waitForIdle()
     composeTestRule
       .onNodeWithTag("schedule_lazy_column")
@@ -1802,39 +1803,35 @@ class StudyPlannerTest {
 
     composeTestRule.onNodeWithTag("nav_tab_analytics").performClick()
     waitForTagDisplayed("analytics_hero_card")
-    composeTestRule
-      .onNodeWithTag("analytics_lazy_column")
-      .performScrollToNode(hasTestTag("focus_recent_toggle_button"))
+    composeTestRule.onNodeWithTag("analytics_page_tab_2").performClick()
+    waitForTagDisplayed("focus_recent_toggle_button")
     composeTestRule.onNodeWithTag("focus_recent_toggle_button").performScrollTo().assertIsDisplayed()
     assertTrue(
       composeTestRule.onAllNodesWithTag("analytics_session_row_$focusOldestId").fetchSemanticsNodes().isEmpty()
     )
 
-    // Expand focus list -> oldest focus row appears
+    // Open modal sheet for all focus records
     composeTestRule.onNodeWithTag("focus_recent_toggle_button").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("analytics_session_row_$focusOldestId").fetchSemanticsNodes().isNotEmpty()
+      composeTestRule.onAllNodesWithTag("focus_records_sheet").fetchSemanticsNodes().isNotEmpty()
     }
-    // Collapse focus list -> oldest focus row hides again
-    composeTestRule
-      .onNodeWithTag("analytics_lazy_column")
-      .performScrollToNode(hasTestTag("focus_recent_toggle_button"))
-    composeTestRule.onNodeWithTag("focus_recent_toggle_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithContentDescription("關閉視窗").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("analytics_session_row_$focusOldestId").fetchSemanticsNodes().isEmpty()
+      composeTestRule.onAllNodesWithTag("focus_records_sheet").fetchSemanticsNodes().isEmpty()
     }
 
-    // Verify break list is also folded to 3 items and expands/collapses cleanly
-    composeTestRule
-      .onNodeWithTag("analytics_lazy_column")
-      .performScrollToNode(hasTestTag("break_recent_toggle_button"))
+    // Open modal sheet for all break records
     composeTestRule.onNodeWithTag("break_recent_toggle_button").performScrollTo().assertIsDisplayed()
     assertTrue(
       composeTestRule.onAllNodesWithTag("analytics_session_row_$breakOldestId").fetchSemanticsNodes().isEmpty()
     )
     composeTestRule.onNodeWithTag("break_recent_toggle_button").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("analytics_session_row_$breakOldestId").fetchSemanticsNodes().isNotEmpty()
+      composeTestRule.onAllNodesWithTag("break_records_sheet").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithContentDescription("關閉視窗").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("break_records_sheet").fetchSemanticsNodes().isEmpty()
     }
   }
 

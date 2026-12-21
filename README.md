@@ -106,6 +106,24 @@ app/src/main/java/com/example/
   - 修復 `AnalyticsScreen.kt` 漏匯入 `androidx.compose.foundation.shape.RoundedCornerShape` 導致的 `:app:compileDebugKotlin` 編譯錯誤（其餘所有檔案均已編譯通過）。
   - 將 `android-ci.yml` 與 `android-release.yml` 升級為 Node 24 原生支援版本：`actions/checkout@v5`、`actions/setup-java@v5`、`gradle/actions/setup-gradle@v5`、`actions/upload-artifact@v6`。
 
+- **工作流程去重複與分頁測試修復（`.github/workflows/android-release.yml`、`StudyPlannerTest.kt`）**：
+  - 移除 `android-release.yml` 的 `push.branches: [ main, master ]` 觸發條件，改為僅在推送 `v*` 版本標籤或手動 `workflow_dispatch` 時執行，避免一般提交每次同時觸發兩個 GitHub Actions。
+  - 修復 `StudyPlannerTest` 的 `schedule list paginates tasks with load more and collapse buttons`：在窄螢幕 Robolectric 測試環境中改以 `performScrollTo().performSemanticsAction(SemanticsActions.OnClick)` 點擊 `load_more_tasks_button` 並等待 `collapse_tasks_button` 出現，避免點擊被浮動工具列遮擋。
+
+- **統計頁面全螢幕左右滑動子頁面重構（`AnalyticsScreen.kt`、`AnalyticsCharts.kt`、`AnalyticsViewModel.kt`）**：
+  - **移除 TopAppBar**：不再顯示「統計／分析」標題列，將整個畫面（除底部時間篩選列與導航列外）全部留給統計資料。
+  - **6 大左右滑動子頁面（`HorizontalPager`）**：頂部配置精簡膠囊頁籤指示列，依序為 ① 達成率卡片、② 專注分析、③ 計時偏差、④ 類型分佈＋完成率＋誤差率、⑤ 熱力圖、⑥ 每週課時。
+  - **計時偏差紀錄改為獨立 Modal Bottom Sheet**：點擊「查看全部專注／休息紀錄」後彈出可關閉的臨時視窗分別顯示所有紀錄（`focus_records_sheet` / `break_records_sheet`），取代原先卡片內就地展開。
+  - **底部時間篩選群組＋自訂時間跨距**：保留 `近 7 天 / 近 14 天 / 近 30 天` 相連按鈕群組，並於右側整合日期圖示按鈕開啟「自訂時間跨距」對話框（支援快速天數與 1–365 天輸入，套用後顯示可清除的自訂範圍膠囊）。
+  - 同步更新 `StudyPlannerTest.kt` 的統計分頁與 Modal 視窗測試斷言。
+
+- **統計頁「每週課時」動態學期篩選列（`AnalyticsScreen.kt`、`AnalyticsViewModel.kt`）**：滑動至第 6 頁「每週課時」時，底部相連 `ButtonGroup` 會透過 `AnimatedContent` 自動切換為 **學期篩選**（`全部學期` + 課表內既有學期清單，學期超過 4 個時支援水平滑動），其餘頁面維持時間篩選與自訂跨距按鈕。
+
+- **番茄鐘介面精簡與跨頁整併（`PomodoroScreen.kt`、`AnalyticsScreen.kt`、`AnalyticsViewModel.kt`、`SyncScreen.kt`、`SyncViewModel.kt`）**：
+  - **統計併入分析頁**：將今日番茄鐘次數、專注時長與超時／提前偏差摘要移至「統計」第 1 頁（達成）下方的 `TodayPomodoroStatsCard`。
+  - **設定併入設定頁**：將「長休息自動循環」與「專注中免打擾提醒（含系統勿擾跳轉）」併入設定頁 `PomodoroAndGoalsSettingsCard`，並移除番茄鐘 TopAppBar 的自訂時長按鈕。
+  - **番茄鐘極簡與放大操作**：保留 **循環次數（下拉選單）** 與 **背景音場**；放大模式切換列（`56.dp`）、計時圓環（緊湊 `284.dp` / 寬螢幕 `288.dp`、數字 `56.sp`）與主控按鈕群組（「開始／暫停／繼續」`176×68.dp`、兩側圓形鈕 `60.dp`）；將關聯任務簡化為僅顯示事件名稱（或「自由專注」）的下拉選單。
+
 1. **字體資源補齊（高優先）**
    - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
 2. **套件名稱重構與未使用依賴清理（中優先）**

@@ -163,6 +163,18 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun setPomodoroCycleSettings(autoCycle: Boolean, sessionsBeforeLongBreak: Int) {
+    viewModelScope.launch {
+      repository.setPomodoroCycleSettings(autoCycle, sessionsBeforeLongBreak.coerceIn(2, 8))
+    }
+  }
+
+  fun setPomodoroDndReminderEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      repository.setPomodoroDndReminderEnabled(enabled)
+    }
+  }
+
   fun setFocusGoals(dailyMinutes: Int, weeklyMinutes: Int) {
     viewModelScope.launch {
       repository.setFocusGoals(dailyMinutes, weeklyMinutes)

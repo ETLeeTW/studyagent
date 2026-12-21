@@ -40,6 +40,24 @@ enum class AnalyticsRange(val days: Int, val label: String) {
 }
 
 @Immutable
+data class CustomDateSpan(
+  val startMillis: Long,
+  val endMillis: Long,
+) {
+  val dayCount: Int
+    get() {
+      val diffDays = ((endMillis - startMillis) / 86_400_000L).toInt() + 1
+      return diffDays.coerceIn(1, 365)
+    }
+
+  val label: String
+    get() {
+      val fmt = SimpleDateFormat("MM/dd", Locale.US)
+      return "${fmt.format(startMillis)}–${fmt.format(endMillis)}"
+    }
+}
+
+@Immutable
 data class DailyFocusStat(
   val dateKey: String,
   val shortLabel: String,
@@ -90,6 +108,8 @@ data class WeekdayCourseStat(
 @Immutable
 data class AnalyticsUiState(
   val selectedRange: AnalyticsRange = AnalyticsRange.SEVEN_DAYS,
+  val customDateSpan: CustomDateSpan? = null,
+  val activeRangeLabel: String = AnalyticsRange.SEVEN_DAYS.label,
   val dailyFocusStats: List<DailyFocusStat> = emptyList(),
   val totalFocusSecondsInRange: Int = 0,
   val totalFocusMinutesInRange: Int = 0,
@@ -118,6 +138,12 @@ data class AnalyticsUiState(
   val categoryStats: List<CategoryStat> = emptyList(),
   val weeklyCourseStats: List<WeekdayCourseStat> = emptyList(),
   val totalWeeklyCourseMinutes: Int = 0,
+  val availableSemesters: List<String> = emptyList(),
+  val selectedSemester: String? = null,
+  val todayFocusCount: Int = 0,
+  val todayActualFocusSeconds: Int = 0,
+  val todayFocusDeviation: SessionDeviationSummary = SessionDeviationSummary(),
+  val todayBreakDeviation: SessionDeviationSummary = SessionDeviationSummary(),
   val focusGoalSummary: FocusGoalSummary = FocusGoalSummary(),
   val subjectInsights: List<SubjectEstimationInsight> = emptyList(),
   val focusHeatmap: List<FocusHourHeatmapCell> = emptyList(),
@@ -126,6 +152,8 @@ data class AnalyticsUiState(
 class AnalyticsViewModel(application: Application) : AndroidViewModel(application) {
   private val repository = (application as StudyPlannerApplication).repository
   private val selectedRange = MutableStateFlow(AnalyticsRange.SEVEN_DAYS)
+  private val customDateSpan = MutableStateFlow<CustomDateSpan?>(null)
+  private val selectedSemester = MutableStateFlow<String?>(null)
 
   val uiState: StateFlow<AnalyticsUiState> =
     combine(
@@ -135,6 +163,8 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         repository.allCourses,
         repository.syncPreferences,
         selectedRange,
+        customDateSpan,
+        selectedSemester,
       ) { values ->
         @Suppress("UNCHECKED_CAST")
         val tasks = values[0] as List<StudyTaskEntity>
@@ -146,7 +176,9 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         val courses = values[3] as List<CourseScheduleEntity>
         val prefs = values[4] as SyncPreferencesState
         val range = values[5] as AnalyticsRange
-        buildAnalyticsState(tasks, rawCategories, allSessions, courses, prefs, range)
+        val customSpan = values[6] as CustomDateSpan?
+        val semesterFilter = values[7] as String?
+        buildAnalyticsState(tasks, rawCategories, allSessions, courses, prefs, range, customSpan, semesterFilter)
       }
       .flowOn(Dispatchers.Default)
       .stateIn(
@@ -156,7 +188,29 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
       )
 
   fun selectRange(range: AnalyticsRange) {
+    customDateSpan.value = null
     selectedRange.value = range
+  }
+
+  fun selectCustomRange(startMillis: Long, endMillis: Long) {
+    val start = minOf(startMillis, endMillis)
+    val end = maxOf(startMillis, endMillis)
+    customDateSpan.value = CustomDateSpan(startMillis = start, endMillis = end)
+  }
+
+  fun selectCustomDays(days: Int) {
+    val clamped = days.coerceIn(1, 365)
+    val endCal = Calendar.getInstance()
+    val startCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -(clamped - 1)) }
+    customDateSpan.value = CustomDateSpan(startMillis = startCal.timeInMillis, endMillis = endCal.timeInMillis)
+  }
+
+  fun clearCustomRange() {
+    customDateSpan.value = null
+  }
+
+  fun selectSemester(semester: String?) {
+    selectedSemester.value = semester?.takeIf { it.isNotBlank() }
   }
 
   fun updateFocusGoals(dailyMinutes: Int, weeklyMinutes: Int) {
@@ -182,6 +236,8 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
     courses: List<CourseScheduleEntity>,
     prefs: SyncPreferencesState,
     range: AnalyticsRange,
+    customSpan: CustomDateSpan?,
+    semesterFilter: String?,
   ): AnalyticsUiState {
     val focusSessions = allSessions.focusOnly()
     val breakSessions = allSessions.breakOnly()
@@ -196,9 +252,16 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
     val focusSessionsInRange = mutableListOf<PomodoroSessionEntity>()
     val breakSessionsInRange = mutableListOf<PomodoroSessionEntity>()
     val cal = Calendar.getInstance()
-    cal.add(Calendar.DAY_OF_YEAR, -(range.days - 1))
+    val spanDays =
+      if (customSpan != null) {
+        cal.timeInMillis = customSpan.startMillis
+        customSpan.dayCount
+      } else {
+        cal.add(Calendar.DAY_OF_YEAR, -(range.days - 1))
+        range.days
+      }
 
-    repeat(range.days) {
+    repeat(spanDays) {
       val date = cal.time
       val key = keyFmt.format(date)
       val dayFocusSessions = focusByDate[key].orEmpty()
@@ -275,7 +338,13 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         )
       }
 
-    val coursesByDay = courses.groupBy { it.dayOfWeek }
+    val availableSemesters =
+      courses.map { it.semester.trim() }.filter { it.isNotEmpty() }.distinct().sortedDescending()
+    val effectiveSemester = semesterFilter?.takeIf { it in availableSemesters }
+    val filteredCourses =
+      if (effectiveSemester != null) courses.filter { it.semester.trim() == effectiveSemester }
+      else courses
+    val coursesByDay = filteredCourses.groupBy { it.dayOfWeek }
     val weeklyStats =
       (1..7).map { day ->
         val dayCourses = coursesByDay[day].orEmpty()
@@ -288,6 +357,12 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         )
       }
 
+    val todayKey = keyFmt.format(Calendar.getInstance().time)
+    val todayFocusList = focusByDate[todayKey].orEmpty()
+    val todayBreakList = breakByDate[todayKey].orEmpty()
+    val todayFocusDev = SessionDeviationSummary.fromSessions(todayFocusList)
+    val todayBreakDev = SessionDeviationSummary.fromSessions(todayBreakList)
+
     val focusGoalSummary =
       FocusGoalCalculator.compute(
         sessions = allSessions,
@@ -297,6 +372,8 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
 
     return AnalyticsUiState(
       selectedRange = range,
+      customDateSpan = customSpan,
+      activeRangeLabel = customSpan?.label ?: range.label,
       dailyFocusStats = dailyStats,
       totalFocusSecondsInRange = rangeSeconds,
       totalFocusMinutesInRange = rangeMinutes,
@@ -325,6 +402,12 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
       categoryStats = catStats,
       weeklyCourseStats = weeklyStats,
       totalWeeklyCourseMinutes = weeklyStats.sumOf { it.totalMinutes },
+      availableSemesters = availableSemesters,
+      selectedSemester = effectiveSemester,
+      todayFocusCount = todayFocusDev.sessionCount,
+      todayActualFocusSeconds = todayFocusDev.totalActualSeconds,
+      todayFocusDeviation = todayFocusDev,
+      todayBreakDeviation = todayBreakDev,
       focusGoalSummary = focusGoalSummary,
       subjectInsights =
         FocusInsightsCalculator.computeSubjectInsights(

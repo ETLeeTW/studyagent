@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +38,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -430,6 +437,7 @@ fun DailyFocusBarChartCard(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FocusDeviationCard(
   focusSummary: SessionDeviationSummary,
@@ -439,8 +447,8 @@ fun FocusDeviationCard(
   onEditSession: ((FocusSessionDeviationItem) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
-  var focusExpanded by rememberSaveable { mutableStateOf(false) }
-  var breakExpanded by rememberSaveable { mutableStateOf(false) }
+  var showFocusSheet by rememberSaveable { mutableStateOf(false) }
+  var showBreakSheet by rememberSaveable { mutableStateOf(false) }
 
   Card(
     modifier = modifier.fillMaxWidth().testTag("focus_deviation_card"),
@@ -491,26 +499,199 @@ fun FocusDeviationCard(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
 
         if (recentFocusItems.isNotEmpty()) {
-          CollapsibleDeviationSessionGroup(
+          DeviationRecordSheetTriggerRow(
             title = "近期專注",
             items = recentFocusItems,
-            accentColor = MaterialTheme.colorScheme.secondary,
-            expanded = focusExpanded,
-            onToggleExpanded = { focusExpanded = !focusExpanded },
+            accentColor = MaterialTheme.colorScheme.primary,
+            onOpenSheet = { showFocusSheet = true },
             toggleTestTag = "focus_recent_toggle_button",
             onEditSession = onEditSession,
           )
         }
         if (recentBreakItems.isNotEmpty()) {
-          CollapsibleDeviationSessionGroup(
+          DeviationRecordSheetTriggerRow(
             title = "近期休息",
             items = recentBreakItems,
             accentColor = MaterialTheme.colorScheme.tertiary,
-            expanded = breakExpanded,
-            onToggleExpanded = { breakExpanded = !breakExpanded },
+            onOpenSheet = { showBreakSheet = true },
             toggleTestTag = "break_recent_toggle_button",
             onEditSession = null,
           )
+        }
+      }
+    }
+  }
+
+  if (showFocusSheet) {
+    AllDeviationSessionsModalSheet(
+      title = "全部專注紀錄（${recentFocusItems.size} 筆）",
+      items = recentFocusItems,
+      accentColor = MaterialTheme.colorScheme.primary,
+      onEditSession = onEditSession,
+      onDismiss = { showFocusSheet = false },
+      sheetTestTag = "focus_records_sheet",
+    )
+  }
+
+  if (showBreakSheet) {
+    AllDeviationSessionsModalSheet(
+      title = "全部休息紀錄（${recentBreakItems.size} 筆）",
+      items = recentBreakItems,
+      accentColor = MaterialTheme.colorScheme.tertiary,
+      onEditSession = null,
+      onDismiss = { showBreakSheet = false },
+      sheetTestTag = "break_records_sheet",
+    )
+  }
+}
+
+@Composable
+private fun DeviationRecordSheetTriggerRow(
+  title: String,
+  items: List<FocusSessionDeviationItem>,
+  accentColor: Color,
+  onOpenSheet: () -> Unit,
+  toggleTestTag: String,
+  onEditSession: ((FocusSessionDeviationItem) -> Unit)?,
+) {
+  val previewItems = items.take(RECENT_DEVIATION_PREVIEW_COUNT)
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(accentColor))
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+      ) {
+        Text(
+          text = "${items.size} 筆",
+          style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+      }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      previewItems.forEachIndexed { index, item ->
+        ExpressiveSegmentedSurface(
+          index = index,
+          totalCount = previewItems.size,
+          containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+          tonalElevation = 0.dp,
+        ) { _ ->
+          DeviationSessionRow(
+            item = item,
+            onEditSession = onEditSession,
+          )
+        }
+      }
+    }
+
+    FilledTonalButton(
+      onClick = onOpenSheet,
+      shape = RoundedCornerShape(24.dp),
+      colors =
+        ButtonDefaults.filledTonalButtonColors(
+          containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f),
+          contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+      contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+      modifier =
+        Modifier.fillMaxWidth()
+          .defaultMinSize(minHeight = 48.dp)
+          .testTag(toggleTestTag),
+    ) {
+      Icon(
+        imageVector = Icons.Default.ExpandMore,
+        contentDescription = null,
+        modifier = Modifier.size(18.dp),
+      )
+      Spacer(modifier = Modifier.width(6.dp))
+      Text(
+        text = "查看全部${title.removePrefix("近期")}紀錄（${items.size} 筆）",
+        fontWeight = FontWeight.SemiBold,
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AllDeviationSessionsModalSheet(
+  title: String,
+  items: List<FocusSessionDeviationItem>,
+  accentColor: Color,
+  onEditSession: ((FocusSessionDeviationItem) -> Unit)?,
+  onDismiss: () -> Unit,
+  sheetTestTag: String,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    modifier = Modifier.testTag(sheetTestTag),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(accentColor))
+          Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+        IconButton(onClick = onDismiss) {
+          Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "關閉視窗",
+          )
+        }
+      }
+
+      LazyColumn(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        itemsIndexed(items = items, key = { _, item -> item.id }) { index, item ->
+          ExpressiveSegmentedSurface(
+            index = index,
+            totalCount = items.size,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            tonalElevation = 0.dp,
+          ) { _ ->
+            DeviationSessionRow(
+              item = item,
+              onEditSession = onEditSession,
+            )
+          }
         }
       }
     }
