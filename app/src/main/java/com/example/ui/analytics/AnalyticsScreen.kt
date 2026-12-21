@@ -110,7 +110,7 @@ fun AnalyticsScreen(
       labels = ANALYTICS_PAGE_LABELS,
       currentPage = pagerState.currentPage,
       onSelectPage = { target ->
-        coroutineScope.launch { pagerState.animateScrollToPage(target) }
+        coroutineScope.launch { pagerState.scrollToPage(target) }
       },
       modifier = Modifier.fillMaxWidth().widthIn(max = 1040.dp).padding(horizontal = 16.dp, vertical = 8.dp),
     )
@@ -326,27 +326,29 @@ private fun AnalyticsPagerIndicatorRow(
           else MaterialTheme.colorScheme.onSurfaceVariant,
         label = "pager_tab_fg_$index",
       )
-      val padH by animateDpAsState(
-        targetValue = if (selected) 12.dp else 8.dp,
-        label = "pager_tab_pad_$index",
-      )
       Surface(
         shape = CircleShape,
         color = bgColor,
         modifier =
-          Modifier.clip(CircleShape)
+          Modifier.weight(1f)
+            .clip(CircleShape)
             .clickable { onSelectPage(index) }
             .testTag("analytics_page_tab_$index"),
       ) {
-        Text(
-          text = label,
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-          color = fgColor,
-          maxLines = 1,
-          softWrap = false,
-          modifier = Modifier.padding(horizontal = padH, vertical = 6.dp),
-        )
+        Box(
+          modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = fgColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
     }
   }

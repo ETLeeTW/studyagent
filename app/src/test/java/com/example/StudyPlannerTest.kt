@@ -1655,7 +1655,7 @@ class StudyPlannerTest {
       .performScrollTo()
       .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("collapse_tasks_button").fetchSemanticsNodes().isNotEmpty()
+      composeTestRule.onAllNodesWithTag("load_more_tasks_button").fetchSemanticsNodes().isEmpty()
     }
     composeTestRule.waitForIdle()
     composeTestRule
