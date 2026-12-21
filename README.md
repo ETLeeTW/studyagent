@@ -129,7 +129,7 @@ app/src/main/java/com/example/
 
 - **番茄鐘下拉選單精簡並排（`PomodoroScreen.kt`）**：將「關聯任務」與「循環次數」兩個下拉選單縮小為 `48.dp` 緊湊造型並排在同一列，同時微調垂直間距，讓手機直式畫面無需上下捲動即可完整操作。
 
-- **Release 工作流程恢復自動觸發（`.github/workflows/android-release.yml`）**：恢復 `push.branches: [ main, master ]` 觸發條件，每次 push 至 `main`/`master` 且已設定簽章 Secrets 時會自動建立 Pre-release。
+- **Release 工作流程恢復自動觸發與缺少 Secrets 明確報錯（`.github/workflows/android-release.yml`）**：恢復 `push.branches: [ main, master ]` 觸發條件，若缺少簽章 Secrets 會直接失敗並列出缺少項目，避免誤顯示成功卻未建立 Release。
 
 1. **字體資源補齊（高優先）**
    - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
