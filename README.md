@@ -125,6 +125,8 @@ app/src/main/java/com/example/
   - **設定併入設定頁**：將「長休息自動循環」與「專注中免打擾提醒（含系統勿擾跳轉）」併入設定頁 `PomodoroAndGoalsSettingsCard`，並移除番茄鐘 TopAppBar 的自訂時長按鈕。
   - **番茄鐘極簡與放大操作**：保留 **循環次數（下拉選單）** 與 **背景音場**；放大模式切換列（`56.dp`）、計時圓環（緊湊 `284.dp` / 寬螢幕 `288.dp`、數字 `56.sp`）與主控按鈕群組（「開始／暫停／繼續」`176×68.dp`、兩側圓形鈕 `60.dp`）；將關聯任務簡化為僅顯示事件名稱（或「自由專注」）的下拉選單。
 
+- **統計分頁 Robolectric 測試修復（`StudyPlannerTest.kt`）**：新增 `waitForTagExists` 輔助函式，於統計子頁面捲動區域內的元件先等待存在再執行 `performScrollTo().assertIsDisplayed()`，修復 2 項 CI 單元測試失敗。
+
 1. **字體資源補齊（高優先）**
    - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
 2. **套件名稱重構與未使用依賴清理（中優先）**

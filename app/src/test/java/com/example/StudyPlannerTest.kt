@@ -284,7 +284,7 @@ class StudyPlannerTest {
     composeTestRule.onNodeWithTag("focus_deviation_card").assertIsDisplayed()
     composeTestRule.onNodeWithTag("analytics_page_tab_3").performClick()
     composeTestRule.waitForIdle()
-    waitForTagDisplayed("category_completion_chart_card")
+    waitForTagExists("category_completion_chart_card")
     composeTestRule.onNodeWithTag("category_completion_chart_card").performScrollTo().assertIsDisplayed()
 
     // Navigate to Settings tab (formerly Sync) and test theme, orientation, and dropdown controls
@@ -1808,7 +1808,7 @@ class StudyPlannerTest {
     waitForTagDisplayed("analytics_hero_card")
     composeTestRule.onNodeWithTag("analytics_page_tab_2").performClick()
     composeTestRule.waitForIdle()
-    waitForTagDisplayed("focus_recent_toggle_button")
+    waitForTagExists("focus_recent_toggle_button")
     composeTestRule.onNodeWithTag("focus_recent_toggle_button").performScrollTo().assertIsDisplayed()
     assertTrue(
       composeTestRule.onAllNodesWithTag("analytics_session_row_$focusOldestId").fetchSemanticsNodes().isEmpty()
@@ -1839,7 +1839,7 @@ class StudyPlannerTest {
     }
   }
 
-  private fun waitForTagDisplayed(tag: String, timeoutMillis: Long = 5_000L) {
+  private fun waitForTagExists(tag: String, timeoutMillis: Long = 5_000L) {
     try {
       composeTestRule.waitUntil(timeoutMillis = timeoutMillis) {
         composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
@@ -1848,6 +1848,10 @@ class StudyPlannerTest {
       throw AssertionError("Timed out after ${timeoutMillis}ms waiting for testTag='$tag'", e)
     }
     composeTestRule.waitForIdle()
+  }
+
+  private fun waitForTagDisplayed(tag: String, timeoutMillis: Long = 5_000L) {
+    waitForTagExists(tag, timeoutMillis)
     composeTestRule.onNodeWithTag(tag).assertIsDisplayed()
   }
 }
