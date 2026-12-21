@@ -2,6 +2,7 @@ name: Android Release APK
 
 on:
   push:
+    branches: [ main, master ]
     tags: [ 'v*' ]
   workflow_dispatch:
 

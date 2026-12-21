@@ -186,6 +186,8 @@
 
 - **番茄鐘下拉選單精簡並排（`PomodoroScreen.kt`）**：新增 `CompactPomodoroDropdownField`（`48.dp` 緊湊高度，`ExposedDropdownMenuBox` + `matchAnchorWidth = false`），將「關聯任務」與「循環次數」並排於同一列（寬度 `< 280.dp` 時自動改為上下排列），並收斂底部間距讓直式畫面免上下捲動。
 
+- **Release 工作流程恢復自動觸發（`.github/workflows/android-release.yml`）**：恢復 `push.branches: [ main, master ]` 觸發條件，每次 push 至 `main`/`master` 且已設定簽章 Secrets 時會自動建立 Pre-release（`build-<run>-<sha>`）。
+
 1. **字體資源補齊（高優先）**
    - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
 2. **套件名稱重構與未使用依賴清理（中優先）**
