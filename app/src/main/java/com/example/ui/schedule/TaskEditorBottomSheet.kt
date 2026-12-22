@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -88,6 +89,7 @@ import com.example.data.model.TaskPriority
 import com.example.domain.ChecklistItem
 import com.example.domain.NotesChecklistCodec
 import com.example.domain.ScheduleImportFormat
+import com.example.domain.TaskConflictDetector
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.pomodoro.PomodoroNotificationHelper
 import com.example.ui.theme.ExpressiveMotion
@@ -121,6 +123,7 @@ fun TaskEditorBottomSheet(
   categoriesByKey: Map<String, TaskCategoryEntity>,
   defaultReminderMinutesBefore: Int?,
   courseSuggestions: List<String>,
+  existingTasks: List<StudyTaskEntity> = emptyList(),
   initialBatchImport: Boolean = false,
   importState: ScheduleImportUiState = ScheduleImportUiState(),
   onImportInputChange: (String) -> Unit = {},
@@ -237,6 +240,7 @@ fun TaskEditorBottomSheet(
       if (existingTask == null && createMode == TaskCreateMode.BATCH_UPLOAD) {
         ScheduleBatchUploadSection(
           importState = importState,
+          existingTasks = existingTasks,
           categoriesByKey = categoriesByKey,
           onImportInputChange = onImportInputChange,
           onSelectImportFormat = onSelectImportFormat,
@@ -505,6 +509,128 @@ fun TaskEditorBottomSheet(
           )
         }
 
+        val currentEncodedNotes =
+          remember(checklistItems.toList(), plainNotes) {
+            NotesChecklistCodec.encode(checklistItems.toList(), plainNotes)
+          }
+        val draftEntity =
+          remember(
+            existingTask,
+            title,
+            courseName,
+            categoryKey,
+            priority,
+            currentEncodedNotes,
+            startMillis,
+            dueMillis,
+            syncEnabled,
+            reminderMinutesBefore,
+          ) {
+            (existingTask
+                ?: StudyTaskEntity(
+                  title = title.trim(),
+                  startTimeMillis = minOf(startMillis, dueMillis),
+                  dueTimeMillis = maxOf(startMillis, dueMillis),
+                ))
+              .copy(
+                title = title.trim(),
+                courseName = courseName.trim(),
+                categoryKey = categoryKey,
+                priority = priority,
+                notes = currentEncodedNotes.trim(),
+                startTimeMillis = minOf(startMillis, dueMillis),
+                dueTimeMillis = maxOf(startMillis, dueMillis),
+                syncEnabled = syncEnabled,
+                reminderMinutesBefore = reminderMinutesBefore,
+              )
+          }
+        val exactDuplicates =
+          remember(draftEntity, existingTasks) {
+            if (draftEntity.title.isBlank()) emptyList()
+            else
+              TaskConflictDetector.findExactDuplicatesForCandidate(
+                candidate = draftEntity,
+                excludeTaskId = existingTask?.id,
+                existingTasks = existingTasks,
+              )
+          }
+        val timeConflicts =
+          remember(startMillis, dueMillis, existingTask?.id, existingTasks) {
+            TaskConflictDetector.findTimeConflictsForCandidate(
+              startTimeMillis = startMillis,
+              dueTimeMillis = dueMillis,
+              excludeTaskId = existingTask?.id,
+              existingTasks = existingTasks,
+            )
+          }
+
+        if (exactDuplicates.isNotEmpty()) {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.errorContainer,
+            modifier = Modifier.fillMaxWidth().testTag("task_duplicate_warning_card"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Default.WarningAmber,
+                contentDescription = "重複排程警告",
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text =
+                  if (existingTask == null) "已存在完全相同的排程，儲存時會自動防止重複新增。"
+                  else "與現有排程內容完全相同，儲存後會自動合併保留一筆。",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+              )
+            }
+          }
+        } else if (timeConflicts.isNotEmpty()) {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            modifier = Modifier.fillMaxWidth().testTag("task_conflict_warning_card"),
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.WarningAmber,
+                  contentDescription = "時段衝突警告",
+                  tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = "與 ${timeConflicts.size} 項未完成排程時段重疊",
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+              }
+              timeConflicts.take(2).forEach { conflict ->
+                Text(
+                  text =
+                    "• ${conflict.title}（${StudyFormatters.formatTimeOnly(conflict.startTimeMillis)}-${StudyFormatters.formatTimeOnly(conflict.dueTimeMillis)}）",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        }
+
         Row(
           modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -636,6 +762,7 @@ fun TaskEditorBottomSheet(
 @Composable
 private fun ScheduleBatchUploadSection(
   importState: ScheduleImportUiState,
+  existingTasks: List<StudyTaskEntity>,
   categoriesByKey: Map<String, TaskCategoryEntity>,
   onImportInputChange: (String) -> Unit,
   onSelectImportFormat: (ScheduleImportFormat) -> Unit,
@@ -713,6 +840,13 @@ private fun ScheduleBatchUploadSection(
     )
 
     val preview = importState.preview
+    val importAnalysis =
+      remember(preview, importState.syncEnabled, existingTasks) {
+        preview?.let { p ->
+          val normalizedCandidates = p.tasks.map { it.copy(syncEnabled = importState.syncEnabled) }
+          TaskConflictDetector.analyzeBatchImport(normalizedCandidates, existingTasks)
+        }
+      }
     if (preview != null) {
       Surface(
         shape = MaterialTheme.shapes.medium,
@@ -723,11 +857,37 @@ private fun ScheduleBatchUploadSection(
           modifier = Modifier.padding(12.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+          val uniqueCount = importAnalysis?.uniqueTasks?.size ?: preview.tasks.size
           Text(
-            text = "預覽（${preview.detectedFormat.label}）· ${preview.tasks.size} 筆",
+            text = "預覽（${preview.detectedFormat.label}）· 可匯入 $uniqueCount / ${preview.tasks.size} 筆",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
           )
+          if ((importAnalysis?.duplicateCount ?: 0) > 0) {
+            Text(
+              text = "• 已偵測並自動略過 ${importAnalysis?.duplicateCount} 筆完全重複排程",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.error,
+              modifier = Modifier.testTag("import_duplicate_notice"),
+            )
+          }
+          if ((importAnalysis?.conflictCount ?: 0) > 0) {
+            Text(
+              text = "• 偵測到 ${importAnalysis?.conflictCount} 筆時段衝突（仍可匯入）",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.tertiary,
+              modifier = Modifier.testTag("import_conflict_notice"),
+            )
+            importAnalysis?.conflictSummaries?.take(2)?.forEach { line ->
+              Text(
+                text = "  - $line",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
           preview.errors.take(3).forEach { err ->
             Text(
               text = "• $err",
@@ -742,12 +902,26 @@ private fun ScheduleBatchUploadSection(
               color = MaterialTheme.colorScheme.error,
             )
           }
-          preview.tasks.take(5).forEach { task ->
+          preview.tasks.take(5).forEachIndexed { idx, task ->
             val catLabel = TaskCategoryEntity.resolveName(task.categoryKey, categoriesByKey)
+            val isDup = importAnalysis?.duplicateIndices?.contains(idx) == true
+            val isConflict = importAnalysis?.conflictIndices?.contains(idx) == true
+            val statusPrefix =
+              when {
+                isDup -> "[重複略過] "
+                isConflict -> "[時段衝突] "
+                else -> ""
+              }
             Text(
               text =
-                "[$catLabel] ${task.title} · ${StudyFormatters.formatDateTime(task.startTimeMillis)}",
+                "$statusPrefix[$catLabel] ${task.title} · ${StudyFormatters.formatDateTime(task.startTimeMillis)}",
               style = MaterialTheme.typography.bodyMedium,
+              color =
+                when {
+                  isDup -> MaterialTheme.colorScheme.error
+                  isConflict -> MaterialTheme.colorScheme.tertiary
+                  else -> MaterialTheme.colorScheme.onSurface
+                },
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
@@ -787,7 +961,7 @@ private fun ScheduleBatchUploadSection(
       )
     }
 
-    val validCount = preview?.tasks?.size ?: 0
+    val validCount = importAnalysis?.uniqueTasks?.size ?: preview?.tasks?.size ?: 0
     Row(
       modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
       horizontalArrangement = Arrangement.spacedBy(12.dp),

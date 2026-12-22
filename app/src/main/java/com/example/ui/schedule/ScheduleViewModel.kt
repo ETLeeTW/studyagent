@@ -17,6 +17,7 @@ import com.example.domain.NotesChecklistCodec
 import com.example.domain.ScheduleBatchParseResult
 import com.example.domain.ScheduleBatchParser
 import com.example.domain.ScheduleImportFormat
+import com.example.domain.TaskConflictDetector
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
@@ -81,6 +82,7 @@ data class ScheduleUiState(
   val isLoadingCalendarEvents: Boolean = false,
   val ganttWindowStartMillis: Long = defaultGanttStartMillis(),
   val ganttZoomRange: GanttZoomRange = GanttZoomRange.TWO_WEEKS,
+  val conflictingTaskIds: Map<Long, List<Long>> = emptyMap(),
 )
 
 @Immutable
@@ -181,6 +183,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         val remaining = (filtered.size - displayed.size).coerceAtLeast(0)
         val taskCourses =
           allTasks.map { it.courseName.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+        val conflictingIds = TaskConflictDetector.computeConflictingTaskIds(allTasks)
 
         ScheduleUiState(
           viewMode = calState.viewMode,
@@ -212,6 +215,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           isLoadingCalendarEvents = calState.isLoading,
           ganttWindowStartMillis = calState.ganttStartMillis,
           ganttZoomRange = calState.ganttZoomRange,
+          conflictingTaskIds = conflictingIds,
         )
       }
       .flowOn(Dispatchers.Default)
@@ -222,7 +226,13 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
       )
 
   init {
-    viewModelScope.launch { repository.ensureCategoriesSeeded() }
+    viewModelScope.launch {
+      repository.ensureCategoriesSeeded()
+      val removedDuplicates = repository.removeExactDuplicateTasks()
+      if (removedDuplicates > 0) {
+        _snackbarMessage.value = "已自動清理 $removedDuplicates 筆完全重複的排程"
+      }
+    }
     refreshCalendarViewData()
   }
 
@@ -486,17 +496,41 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
             syncEnabled = syncEnabled,
             reminderMinutesBefore = reminderMinutesBefore,
           )
-      repository.saveTask(entity)
+      val activeTasks = repository.getActiveTasksOnce()
+      if (existingTask == null) {
+        val exactDuplicates =
+          TaskConflictDetector.findExactDuplicatesForCandidate(
+            candidate = entity,
+            existingTasks = activeTasks,
+          )
+        if (exactDuplicates.isNotEmpty()) {
+          _snackbarMessage.value = "已存在完全相同的排程「$trimmedTitle」，已避免重複新增"
+          return@launch
+        }
+      }
+      val savedId = repository.saveTask(entity)
+      val removedDuplicates = repository.removeExactDuplicateTasks()
+      val timeConflictCount =
+        TaskConflictDetector.findTimeConflictsForCandidate(
+          startTimeMillis = safeStart,
+          dueTimeMillis = safeEnd,
+          excludeTaskId = existingTask?.id ?: savedId,
+          existingTasks = activeTasks,
+        ).size
       refreshCalendarViewData()
+      val conflictSuffix =
+        if (timeConflictCount > 0) "（與 $timeConflictCount 項排程時段衝突）" else ""
+      val dedupSuffix =
+        if (removedDuplicates > 0) "，並清理 $removedDuplicates 筆重複排程" else ""
       _snackbarMessage.value =
         if (existingTask == null) {
           if (syncEnabled && repository.hasCalendarPermissions()) {
-            "已新增排程「$trimmedTitle」並放入獨立「學程規劃」日曆"
+            "已新增排程「$trimmedTitle」並放入獨立「學程規劃」日曆$conflictSuffix"
           } else {
-            "已新增學習排程「$trimmedTitle」"
+            "已新增學習排程「$trimmedTitle」$conflictSuffix"
           }
         } else {
-          "已更新排程「$trimmedTitle」"
+          "已更新排程「$trimmedTitle」$dedupSuffix$conflictSuffix"
         }
     }
   }
@@ -691,24 +725,54 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
 
   fun confirmBatchImport(): Boolean {
     val current = _importState.value
-    val tasksToImport = current.preview?.tasks.orEmpty()
+    val tasksToImport =
+      current.preview?.tasks.orEmpty().map { it.copy(syncEnabled = current.syncEnabled) }
     if (tasksToImport.isEmpty()) {
       _importState.update { it.copy(fileMessage = "沒有可匯入的有效排程資料") }
       return false
     }
 
-    viewModelScope.launch {
-      tasksToImport.forEach { task ->
-        repository.saveTask(task.copy(syncEnabled = current.syncEnabled))
+    val precheckAnalysis =
+      TaskConflictDetector.analyzeBatchImport(
+        candidates = tasksToImport,
+        existingTasks = uiState.value.allActiveTasks,
+      )
+    if (precheckAnalysis.uniqueTasks.isEmpty()) {
+      _importState.update {
+        it.copy(
+          fileMessage = "這 ${precheckAnalysis.duplicateCount} 筆排程皆已完全重複，已略過匯入"
+        )
       }
+      return false
+    }
+
+    viewModelScope.launch {
+      val latestActive = repository.getActiveTasksOnce()
+      val analysis =
+        TaskConflictDetector.analyzeBatchImport(
+          candidates = tasksToImport,
+          existingTasks = latestActive,
+        )
+      analysis.uniqueTasks.forEach { task ->
+        repository.saveTask(task)
+      }
+      val extraRemoved = repository.removeExactDuplicateTasks()
       refreshCalendarViewData()
       _importState.value = ScheduleImportUiState(syncEnabled = current.syncEnabled)
-      _snackbarMessage.value =
+      val skippedTotal = analysis.duplicateCount + extraRemoved
+      val importedCount = analysis.uniqueTasks.size
+      val baseMessage =
         if (current.syncEnabled && repository.hasCalendarPermissions()) {
-          "已批次匯入 ${tasksToImport.size} 筆排程並同步至本機日曆"
+          "已批次匯入 $importedCount 筆排程並同步至本機日曆"
         } else {
-          "已批次匯入 ${tasksToImport.size} 筆學習排程"
+          "已批次匯入 $importedCount 筆學習排程"
         }
+      val details = buildList {
+        if (skippedTotal > 0) add("已略過 $skippedTotal 筆重複")
+        if (analysis.conflictCount > 0) add("${analysis.conflictCount} 筆時段衝突")
+      }
+      _snackbarMessage.value =
+        if (details.isEmpty()) baseMessage else "$baseMessage（${details.joinToString("、")}）"
     }
     return true
   }

@@ -188,6 +188,11 @@
 
 - **Release 工作流程恢復自動觸發與缺少 Secrets 明確報錯（`.github/workflows/android-release.yml`）**：恢復 `push.branches: [ main, master ]` 觸發條件，並將簽章 Secrets 檢查改為逐項列出缺少名稱且直接 `exit 1`（寫入 Job Summary），避免未設定時誤顯示成功卻未建立 Release（`build-<run>-<sha>`）。
 
+- **排程時段衝突檢測與完全重複自動清理（`domain/TaskConflictDetector.kt`、`StudyRepository.kt`、`ScheduleViewModel.kt`、`TaskEditorBottomSheet.kt`、`ScheduleScreen.kt`）**：
+  - 新增純 Kotlin `TaskConflictDetector`，提供全欄位簽章比對（`contentSignature`，忽略 `id`/`updatedAtMillis`/`calendarEventId`）、保留最佳單筆策略（優先保留已連結日曆事件者，其次最舊 `id`）、未完成排程時段重疊檢測與批次匯入預檢。
+  - `StudyRepository.removeExactDuplicateTasks()` 會將完全重複的排程刪到剩 1 筆；於 `ScheduleViewModel.init`、`saveTask`、`confirmBatchImport` 與 `importFullBackup`（覆蓋／合併）全面防止重複匯入與重複新增。
+  - UI 新增時程卡片衝突徽章（`task_conflict_badge_<id>`）、編輯器即時重複警告（`task_duplicate_warning_card`）／時段衝突警告（`task_conflict_warning_card`），以及批次匯入重複略過／衝突提示（`import_duplicate_notice`、`import_conflict_notice`）。
+
 1. **字體資源補齊（高優先）**
    - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
 2. **套件名稱重構與未使用依賴清理（中優先）**

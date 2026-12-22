@@ -131,6 +131,10 @@ app/src/main/java/com/example/
 
 - **Release 工作流程恢復自動觸發與缺少 Secrets 明確報錯（`.github/workflows/android-release.yml`）**：恢復 `push.branches: [ main, master ]` 觸發條件，若缺少簽章 Secrets 會直接失敗並列出缺少項目，避免誤顯示成功卻未建立 Release。
 
+- **排程時段衝突檢測與完全重複自動清理**：
+  - **自動去重**：新增／編輯／批次匯入／備份還原及進入時程頁時，系統會比對所有欄位完全相同的排程，自動將重複項目刪到剩一筆（優先保留已同步本機日曆或較早建立的項目），並防止重複匯入。
+  - **時段衝突提醒**：未完成排程卡片會顯示「衝突 N」徽章；新增／編輯與 CSV/JSON 批次匯入預覽中也會即時提示時段重疊與重複略過項目。
+
 1. **字體資源補齊（高優先）**
    - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
 2. **套件名稱重構與未使用依賴清理（中優先）**

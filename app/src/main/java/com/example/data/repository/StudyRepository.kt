@@ -30,6 +30,7 @@ import com.example.domain.BackupRestoreResult
 import com.example.domain.StudyBackupCodec
 import com.example.domain.StudyBackupData
 import com.example.domain.StudyBackupPreview
+import com.example.domain.TaskConflictDetector
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -204,6 +205,21 @@ class StudyRepository(
     }
   }
 
+  suspend fun getActiveTasksOnce(): List<StudyTaskEntity> = taskDao.getActiveTasksOnce()
+
+  /**
+   * Finds all active tasks whose user-facing fields are completely identical, keeps a single best
+   * row per group (preferring calendar-linked, then oldest id), and deletes the rest.
+   */
+  suspend fun removeExactDuplicateTasks(): Int {
+    val active = taskDao.getActiveTasksOnce()
+    val duplicatesToRemove = TaskConflictDetector.findExactDuplicatesToRemove(active)
+    duplicatesToRemove.forEach { dup ->
+      deleteTask(dup.id)
+    }
+    return duplicatesToRemove.size
+  }
+
   suspend fun restoreTask(task: StudyTaskEntity) {
     val restored = task.copy(isDeleted = false, updatedAtMillis = System.currentTimeMillis())
     val savedId = taskDao.insert(restored)
@@ -304,10 +320,12 @@ class StudyRepository(
 
     if (overwrite) {
       val sanitizedTasks =
-        data.tasks.map { task ->
-          if (task.categoryKey in validCategoryKeys) task
-          else task.copy(categoryKey = TaskCategory.KEY_OTHER)
-        }
+        TaskConflictDetector.deduplicateKeepBest(
+          data.tasks.map { task ->
+            if (task.categoryKey in validCategoryKeys) task
+            else task.copy(categoryKey = TaskCategory.KEY_OTHER)
+          }
+        )
       val needsFallbackOther =
         sanitizedTasks.any { it.categoryKey == TaskCategory.KEY_OTHER } &&
           importedCategories.none { it.categoryKey == TaskCategory.KEY_OTHER }
@@ -369,6 +387,8 @@ class StudyRepository(
         val existingTasks = taskDao.getActiveTasksOnce()
         val existingTaskKeys =
           existingTasks.map { Triple(it.title.trim(), it.startTimeMillis, it.dueTimeMillis) }.toMutableSet()
+        val existingExactSigs =
+          existingTasks.map(TaskConflictDetector::contentSignature).toMutableSet()
         val oldToNewTaskId = mutableMapOf<Long, Long>()
 
         data.tasks.forEach { task ->
@@ -382,15 +402,18 @@ class StudyRepository(
               }
               TaskCategory.KEY_OTHER
             }
-          if (sig !in existingTaskKeys) {
-            val insertedId =
-              taskDao.insert(task.copy(id = 0L, categoryKey = safeCatKey, isDeleted = false))
+          val normalizedCandidate = task.copy(id = 0L, categoryKey = safeCatKey, isDeleted = false)
+          val exactSig = TaskConflictDetector.contentSignature(normalizedCandidate)
+          if (exactSig !in existingExactSigs && sig !in existingTaskKeys) {
+            val insertedId = taskDao.insert(normalizedCandidate)
             if (task.id > 0L) oldToNewTaskId[task.id] = insertedId
             existingTaskKeys.add(sig)
+            existingExactSigs.add(exactSig)
             addedTasks++
           } else {
             val match = existingTasks.firstOrNull {
-              Triple(it.title.trim(), it.startTimeMillis, it.dueTimeMillis) == sig
+              TaskConflictDetector.contentSignature(it) == exactSig ||
+                Triple(it.title.trim(), it.startTimeMillis, it.dueTimeMillis) == sig
             }
             if (task.id > 0L && match != null) {
               oldToNewTaskId[task.id] = match.id

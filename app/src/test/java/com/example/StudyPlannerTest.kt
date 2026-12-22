@@ -48,6 +48,7 @@ import com.example.domain.ScheduleBatchParser
 import com.example.domain.ScheduleImportFormat
 import com.example.domain.SessionDeviationSummary
 import com.example.domain.StudyBackupCodec
+import com.example.domain.TaskConflictDetector
 import com.example.domain.breakOnly
 import com.example.domain.focusOnly
 import com.example.ui.pomodoro.PomodoroAlarmScheduler
@@ -707,46 +708,49 @@ class StudyPlannerTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val app = context.applicationContext as StudyPlannerApplication
     val controller = PomodoroTimerController(appContext = context, repository = app.repository)
+    try {
+      // Idle mode switch works normally
+      controller.selectMode(PomodoroMode.SHORT_BREAK)
+      assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
 
-    // Idle mode switch works normally
-    controller.selectMode(PomodoroMode.SHORT_BREAK)
-    assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
+      // Start active short break session
+      controller.startOrPause()
+      assertTrue(controller.state.value.isRunning)
 
-    // Start active short break session
-    controller.startOrPause()
-    assertTrue(controller.state.value.isRunning)
+      // Attempting to switch mode (different or same) must not truncate active session
+      controller.selectMode(PomodoroMode.FOCUS)
+      assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
+      assertTrue(controller.state.value.isRunning)
 
-    // Attempting to switch mode (different or same) must not truncate active session
-    controller.selectMode(PomodoroMode.FOCUS)
-    assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
-    assertTrue(controller.state.value.isRunning)
+      controller.selectMode(PomodoroMode.SHORT_BREAK)
+      assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
+      assertTrue(controller.state.value.isRunning)
 
-    controller.selectMode(PomodoroMode.SHORT_BREAK)
-    assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
-    assertTrue(controller.state.value.isRunning)
+      // Binding a task from another tab must not interrupt an active break session
+      controller.bindTaskById(taskId = 99L, taskTitle = "線代作業")
+      assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
+      assertTrue(controller.state.value.isRunning)
+      assertEquals(99L, controller.state.value.boundTaskId)
 
-    // Binding a task from another tab must not interrupt an active break session
-    controller.bindTaskById(taskId = 99L, taskTitle = "線代作業")
-    assertEquals(PomodoroMode.SHORT_BREAK, controller.state.value.mode)
-    assertTrue(controller.state.value.isRunning)
-    assertEquals(99L, controller.state.value.boundTaskId)
+      // Resetting stops the session and unlocks mode switching again
+      controller.resetTimer()
+      assertFalse(controller.state.value.isRunning)
+      assertEquals(0, controller.state.value.elapsedSeconds)
 
-    // Resetting stops the session and unlocks mode switching again
-    controller.resetTimer()
-    assertFalse(controller.state.value.isRunning)
-    assertEquals(0, controller.state.value.elapsedSeconds)
+      controller.selectMode(PomodoroMode.FOCUS)
+      assertEquals(PomodoroMode.FOCUS, controller.state.value.mode)
 
-    controller.selectMode(PomodoroMode.FOCUS)
-    assertEquals(PomodoroMode.FOCUS, controller.state.value.mode)
+      // Active focus session must not be truncated by selectFocusDuration
+      controller.startOrPause()
+      val runningTotal = controller.state.value.totalSeconds
+      controller.selectFocusDuration(45)
+      assertTrue(controller.state.value.isRunning)
+      assertEquals(runningTotal, controller.state.value.totalSeconds)
 
-    // Active focus session must not be truncated by selectFocusDuration
-    controller.startOrPause()
-    val runningTotal = controller.state.value.totalSeconds
-    controller.selectFocusDuration(45)
-    assertTrue(controller.state.value.isRunning)
-    assertEquals(runningTotal, controller.state.value.totalSeconds)
-
-    controller.resetTimer()
+      controller.resetTimer()
+    } finally {
+      controller.disposeForTest()
+    }
   }
 
   @Test
@@ -1230,27 +1234,30 @@ class StudyPlannerTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val app = context.applicationContext as StudyPlannerApplication
     val controller = PomodoroTimerController(appContext = context, repository = app.repository)
+    try {
+      controller.updateDurations(focusMinutes = 40, shortBreakMinutes = 8, longBreakMinutes = 20)
+      assertEquals(40, controller.state.value.focusDurationMinutes)
+      assertEquals(8, controller.state.value.shortBreakMinutes)
+      assertEquals(20, controller.state.value.longBreakMinutes)
+      assertEquals(40 * 60, controller.state.value.totalSeconds)
 
-    controller.updateDurations(focusMinutes = 40, shortBreakMinutes = 8, longBreakMinutes = 20)
-    assertEquals(40, controller.state.value.focusDurationMinutes)
-    assertEquals(8, controller.state.value.shortBreakMinutes)
-    assertEquals(20, controller.state.value.longBreakMinutes)
-    assertEquals(40 * 60, controller.state.value.totalSeconds)
+      controller.selectMode(PomodoroMode.SHORT_BREAK)
+      assertEquals(8 * 60, controller.state.value.totalSeconds)
+      assertEquals(8 * 60, controller.state.value.remainingSeconds)
 
-    controller.selectMode(PomodoroMode.SHORT_BREAK)
-    assertEquals(8 * 60, controller.state.value.totalSeconds)
-    assertEquals(8 * 60, controller.state.value.remainingSeconds)
+      controller.selectMode(PomodoroMode.LONG_BREAK)
+      assertEquals(20 * 60, controller.state.value.totalSeconds)
+      assertEquals(20 * 60, controller.state.value.remainingSeconds)
 
-    controller.selectMode(PomodoroMode.LONG_BREAK)
-    assertEquals(20 * 60, controller.state.value.totalSeconds)
-    assertEquals(20 * 60, controller.state.value.remainingSeconds)
-
-    // Active session durations must not truncate current running total
-    controller.startOrPause()
-    assertTrue(controller.state.value.isRunning)
-    controller.updateDurations(focusMinutes = 50, shortBreakMinutes = 10, longBreakMinutes = 25)
-    assertEquals(20 * 60, controller.state.value.totalSeconds)
-    controller.resetTimer()
+      // Active session durations must not truncate current running total
+      controller.startOrPause()
+      assertTrue(controller.state.value.isRunning)
+      controller.updateDurations(focusMinutes = 50, shortBreakMinutes = 10, longBreakMinutes = 25)
+      assertEquals(20 * 60, controller.state.value.totalSeconds)
+      controller.resetTimer()
+    } finally {
+      controller.disposeForTest()
+    }
   }
 
   @Test
@@ -1363,6 +1370,7 @@ class StudyPlannerTest {
   fun `pomodoro timer persists running countdown across process restart and app update`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val app = context.applicationContext as StudyPlannerApplication
+    runBlocking { app.repository.setPomodoroFocusMinutes(25) }
     val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val storeFile = File(context.cacheDir, "pomodoro_persist_running_${System.nanoTime()}.preferences_pb")
     val dataStore = PreferenceDataStoreFactory.create(scope = storeScope, produceFile = { storeFile })
@@ -1853,5 +1861,109 @@ class StudyPlannerTest {
   private fun waitForTagDisplayed(tag: String, timeoutMillis: Long = 5_000L) {
     waitForTagExists(tag, timeoutMillis)
     composeTestRule.onNodeWithTag(tag).assertIsDisplayed()
+  }
+
+  @Test
+  fun `task conflict detector identifies time overlaps and exact duplicates`() {
+    val baseStart = 1_700_000_000_000L
+    val taskA =
+      StudyTaskEntity(
+        id = 1L,
+        title = "線代作業",
+        courseName = "線性代數",
+        categoryKey = TaskCategory.KEY_HOMEWORK,
+        priority = TaskPriority.HIGH,
+        notes = "完成前三題",
+        startTimeMillis = baseStart,
+        dueTimeMillis = baseStart + 2 * 3600_000L,
+        syncEnabled = true,
+        reminderMinutesBefore = 30,
+      )
+    // Identical except metadata (id, updatedAtMillis, calendarEventId) -> exact duplicate; synced row should be kept
+    val taskADupSynced =
+      taskA.copy(
+        id = 2L,
+        calendarEventId = 99L,
+        updatedAtMillis = baseStart + 10_000L,
+      )
+    // Differs in reminder -> NOT an exact duplicate
+    val taskDiffReminder = taskA.copy(id = 3L, reminderMinutesBefore = 15)
+    // Overlaps in time with taskA, different title -> conflict, not duplicate
+    val taskOverlap =
+      taskA.copy(
+        id = 4L,
+        title = "演算法報告",
+        startTimeMillis = baseStart + 3600_000L,
+        dueTimeMillis = baseStart + 3 * 3600_000L,
+      )
+    // Touches end of taskA (not overlapping)
+    val taskTouching =
+      taskA.copy(
+        id = 5L,
+        title = "英文閱讀",
+        startTimeMillis = baseStart + 2 * 3600_000L,
+        dueTimeMillis = baseStart + 3 * 3600_000L,
+      )
+
+    val toRemove = TaskConflictDetector.findExactDuplicatesToRemove(listOf(taskA, taskADupSynced, taskDiffReminder))
+    assertEquals(1, toRemove.size)
+    assertEquals(1L, toRemove.first().id)
+
+    assertTrue(TaskConflictDetector.timesOverlap(baseStart, baseStart + 3600_000L, baseStart + 1800_000L, baseStart + 5400_000L))
+    assertTrue(!TaskConflictDetector.timesOverlap(baseStart, baseStart + 3600_000L, baseStart + 3600_000L, baseStart + 7200_000L))
+
+    val conflicts = TaskConflictDetector.computeConflictingTaskIds(listOf(taskA, taskOverlap, taskTouching))
+    assertEquals(listOf(4L), conflicts[1L])
+    assertEquals(listOf(1L, 5L), conflicts[4L])
+    assertEquals(listOf(4L), conflicts[5L])
+    assertTrue(TaskConflictDetector.computeConflictingTaskIds(listOf(taskA, taskTouching)).isEmpty())
+
+    val importCandidates =
+      listOf(
+        taskA.copy(id = 0L), // duplicate of existing
+        taskOverlap.copy(id = 0L), // new unique, conflicts with existing taskA
+        taskOverlap.copy(id = 0L), // duplicate inside batch itself
+      )
+    val analysis = TaskConflictDetector.analyzeBatchImport(importCandidates, listOf(taskA))
+    assertEquals(1, analysis.uniqueTasks.size)
+    assertEquals(2, analysis.duplicateCount)
+    assertEquals(setOf(0, 2), analysis.duplicateIndices)
+    assertEquals(1, analysis.conflictCount)
+    assertEquals(setOf(1), analysis.conflictIndices)
+  }
+
+  @Test
+  fun `repository removeExactDuplicateTasks keeps one row per identical task group`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val repo = app.repository
+    val appDao = app.database.studyTaskDao()
+    val now = System.currentTimeMillis()
+    val original =
+      StudyTaskEntity(
+        title = "重複清理測試",
+        courseName = "軟體工程",
+        categoryKey = TaskCategory.KEY_PROJECT,
+        priority = TaskPriority.MEDIUM,
+        notes = "檢查文件",
+        startTimeMillis = now,
+        dueTimeMillis = now + 3600_000L,
+        syncEnabled = false,
+        reminderMinutesBefore = 15,
+      )
+    // Insert 3 identical copies directly via DAO (simulating legacy duplicate imports)
+    appDao.insert(original)
+    appDao.insert(original.copy(calendarEventId = 777L))
+    appDao.insert(original)
+    // Insert 1 task that differs only in notes (must NOT be removed)
+    appDao.insert(original.copy(notes = "不同備註"))
+
+    val removedCount = repo.removeExactDuplicateTasks()
+    assertEquals(2, removedCount)
+
+    val remaining = repo.getActiveTasksOnce().filter { it.title == "重複清理測試" }
+    assertEquals(2, remaining.size)
+    assertEquals(1, remaining.count { it.notes == "檢查文件" && it.calendarEventId == 777L })
+    assertEquals(1, remaining.count { it.notes == "不同備註" })
   }
 }

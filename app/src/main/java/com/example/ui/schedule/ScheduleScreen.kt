@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -389,6 +390,7 @@ fun ScheduleScreen(
                     StudyTaskRowContent(
                       task = task,
                       categoriesByKey = uiState.categoriesByKey,
+                      conflictCount = uiState.conflictingTaskIds[task.id]?.size ?: 0,
                       onToggleComplete = { viewModel.toggleTaskCompleted(task) },
                       onToggleChecklistItem = { itemIdx -> viewModel.toggleChecklistItem(task, itemIdx) },
                       onClick = {
@@ -582,6 +584,7 @@ fun ScheduleScreen(
       categoriesByKey = uiState.categoriesByKey,
       defaultReminderMinutesBefore = uiState.syncPreferences.defaultReminderMinutesBefore,
       courseSuggestions = uiState.courseSuggestions,
+      existingTasks = uiState.allActiveTasks,
       initialBatchImport = openBatchImportOnSheet,
       importState = importState,
       onImportInputChange = viewModel::updateImportInput,
@@ -814,6 +817,7 @@ private fun OverviewMetricPill(
 private fun StudyTaskRowContent(
   task: StudyTaskEntity,
   categoriesByKey: Map<String, TaskCategoryEntity>,
+  conflictCount: Int = 0,
   onToggleComplete: () -> Unit,
   onToggleChecklistItem: (Int) -> Unit,
   onClick: () -> Unit,
@@ -987,6 +991,37 @@ private fun StudyTaskRowContent(
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
               )
+            }
+          }
+
+          if (conflictCount > 0 && !task.isCompleted) {
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = MaterialTheme.colorScheme.tertiaryContainer,
+              border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)),
+              modifier =
+                Modifier.semantics {
+                  contentDescription = "與 $conflictCount 個未完成排程時段衝突"
+                }.testTag("task_conflict_badge_${task.id}"),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.WarningAmber,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                  modifier = Modifier.size(12.dp),
+                )
+                Text(
+                  text = "衝突 $conflictCount",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+              }
             }
           }
 
