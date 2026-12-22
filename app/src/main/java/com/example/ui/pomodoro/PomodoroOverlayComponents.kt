@@ -1,0 +1,410 @@
+package com.example.ui.pomodoro
+
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.data.model.TaskPriority
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.MonoBadgeTextStyle
+import com.example.ui.theme.StudySemanticColors
+import com.example.util.StudyFormatters
+import kotlin.coroutines.cancellation.CancellationException
+
+@Composable
+internal fun PomodoroFullScreenOverlay(
+  uiState: PomodoroUiState,
+  animatedProgressState: State<Float>,
+  ringColor: Color,
+  onReset: () -> Unit,
+  onStartOrPause: () -> Unit,
+  onFinishNow: () -> Unit,
+  onExitFullscreen: () -> Unit,
+) {
+  val view = LocalView.current
+  DisposableEffect(view) {
+    val previousKeepScreenOn = view.keepScreenOn
+    view.keepScreenOn = true
+    onDispose {
+      view.keepScreenOn = previousKeepScreenOn
+    }
+  }
+
+  val overlayBackgroundColor =
+    if (uiState.isOvertime) {
+      MaterialTheme.colorScheme.errorContainer
+        .copy(alpha = 0.24f)
+        .compositeOver(MaterialTheme.colorScheme.background)
+    } else {
+      MaterialTheme.colorScheme.background
+    }
+
+  Dialog(
+    onDismissRequest = onExitFullscreen,
+    properties =
+      DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false,
+      ),
+  ) {
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler { progressFlow ->
+      try {
+        progressFlow.collect { event ->
+          backProgress = event.progress.coerceIn(0f, 1f)
+        }
+        backProgress = 0f
+        onExitFullscreen()
+      } catch (_: CancellationException) {
+        backProgress = 0f
+      }
+    }
+    Surface(
+      modifier =
+        Modifier.fillMaxSize()
+          .graphicsLayer {
+            val scale = 1f - 0.08f * backProgress
+            scaleX = scale
+            scaleY = scale
+            alpha = 1f - 0.25f * backProgress
+          }
+          .testTag("pomodoro_fullscreen_container"),
+      color = overlayBackgroundColor,
+    ) {
+      BoxWithConstraints(
+        modifier =
+          Modifier.fillMaxSize()
+            .safeDrawingPadding()
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+      ) {
+        val reservedForChrome = if (uiState.isOvertime) 260.dp else 170.dp
+        val maxRingByHeight = (maxHeight - reservedForChrome).coerceAtLeast(180.dp)
+        val maxRingByWidth = (maxWidth - 24.dp).coerceAtLeast(180.dp)
+        val ringSize = minOf(maxRingByHeight, maxRingByWidth, 300.dp)
+
+        Column(
+          modifier = Modifier.fillMaxSize().padding(bottom = 12.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Surface(
+              shape = MaterialTheme.shapes.large,
+              color =
+                if (uiState.isOvertime) MaterialTheme.colorScheme.errorContainer
+                else MaterialTheme.colorScheme.secondaryContainer,
+              modifier = Modifier.weight(1f, fill = false),
+            ) {
+              Text(
+                text =
+                  uiState.boundTask?.title?.let { "${uiState.mode.label} · $it" }
+                    ?: "${uiState.mode.label} · 自由專注",
+                style = MaterialTheme.typography.labelLarge,
+                color =
+                  if (uiState.isOvertime) MaterialTheme.colorScheme.onErrorContainer
+                  else MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+              )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            FilledTonalButton(
+              onClick = onExitFullscreen,
+              contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+              modifier = Modifier.testTag("exit_fullscreen_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.FullscreenExit,
+                contentDescription = "退出全螢幕",
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("退出全螢幕", maxLines = 1, softWrap = false)
+            }
+          }
+
+          Box(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentAlignment = Alignment.Center,
+          ) {
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+              PomodoroOvertimeWarningBanner(uiState = uiState)
+
+              PomodoroTimerRing(
+                uiState = uiState,
+                animatedProgressState = animatedProgressState,
+                ringColor = ringColor,
+                ringSize = ringSize,
+                useFullscreenTimerTestTag = true,
+              )
+            }
+          }
+
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            PomodoroControlButtons(
+              uiState = uiState,
+              ringColor = ringColor,
+              onReset = onReset,
+              onStartOrPause = onStartOrPause,
+              onFinishNow = onFinishNow,
+            )
+            Text(
+              text = "螢幕常亮 · ${uiState.totalSeconds / 60} 分鐘",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.testTag("fullscreen_keep_screen_on_hint"),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun PomodoroOvertimeWarningBanner(uiState: PomodoroUiState) {
+  AnimatedVisibility(visible = uiState.isOvertime) {
+    Card(
+      modifier = Modifier.fillMaxWidth().testTag("pomodoro_overtime_banner"),
+      shape = MaterialTheme.shapes.medium,
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Default.Warning,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.error,
+        )
+        Text(
+          text = "${uiState.mode.label}已超時 ${StudyFormatters.formatTimerRemaining(uiState.remainingSeconds)}",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onErrorContainer,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+internal fun PomodoroLiveNotificationPill(
+  liveState: PomodoroLiveState,
+  chipText: String,
+  isDismissed: Boolean,
+  canPostPromoted: Boolean,
+  onOpenPromotionSettings: () -> Unit,
+  onReshow: () -> Unit,
+) {
+  val isEnded = liveState == PomodoroLiveState.ENDED
+  val needsPromotionSetting =
+    !isEnded && PomodoroNotificationHelper.isLiveUpdateApiSupported() && !canPostPromoted
+  val onClickAction: (() -> Unit)? =
+    when {
+      isDismissed && !isEnded -> onReshow
+      needsPromotionSetting -> onOpenPromotionSettings
+      else -> null
+    }
+
+  val containerColor =
+    when {
+      isDismissed && !isEnded -> MaterialTheme.colorScheme.surfaceVariant
+      needsPromotionSetting -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+      liveState == PomodoroLiveState.OVERTIME -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.78f)
+      liveState == PomodoroLiveState.ENDING_SOON -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.78f)
+      liveState == PomodoroLiveState.ENDED -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+      liveState == PomodoroLiveState.PAUSED -> MaterialTheme.colorScheme.surfaceVariant
+      else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)
+    }
+  val contentColor =
+    when {
+      isDismissed && !isEnded -> MaterialTheme.colorScheme.onSurfaceVariant
+      needsPromotionSetting -> MaterialTheme.colorScheme.onTertiaryContainer
+      liveState == PomodoroLiveState.OVERTIME -> MaterialTheme.colorScheme.onErrorContainer
+      liveState == PomodoroLiveState.ENDING_SOON -> MaterialTheme.colorScheme.onTertiaryContainer
+      liveState == PomodoroLiveState.ENDED -> MaterialTheme.colorScheme.onPrimaryContainer
+      liveState == PomodoroLiveState.PAUSED -> MaterialTheme.colorScheme.onSurfaceVariant
+      else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+  val chipContainerColor =
+    when (liveState) {
+      PomodoroLiveState.NORMAL -> MaterialTheme.colorScheme.primary
+      PomodoroLiveState.ENDING_SOON -> StudySemanticColors.priorityColor(TaskPriority.MEDIUM, LocalIsDarkTheme.current)
+      PomodoroLiveState.ENDED -> StudySemanticColors.priorityColor(TaskPriority.LOW, LocalIsDarkTheme.current)
+      PomodoroLiveState.OVERTIME -> MaterialTheme.colorScheme.error
+      PomodoroLiveState.PAUSED -> MaterialTheme.colorScheme.outline
+    }
+  val chipContentColor = MaterialTheme.colorScheme.onPrimary
+  val statusLabel =
+    when {
+      isDismissed && !isEnded -> "已略過 · 重開"
+      needsPromotionSetting -> "開啟即時動態"
+      else -> liveState.label
+    }
+  val iconRes = PomodoroNotificationHelper.iconResForState(liveState)
+
+  Surface(
+    shape = MaterialTheme.shapes.large,
+    color = containerColor,
+    modifier =
+      Modifier.let { base ->
+          if (onClickAction != null) {
+            base
+              .heightIn(min = 48.dp)
+              .clip(MaterialTheme.shapes.large)
+              .clickable(onClick = onClickAction)
+          } else {
+            base.clip(MaterialTheme.shapes.large)
+          }
+        }
+        .testTag("pomodoro_live_notification_pill"),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = chipContainerColor,
+        modifier = Modifier.testTag("pomodoro_live_status_chip"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = liveState.label,
+            tint = chipContentColor,
+            modifier = Modifier.size(14.dp),
+          )
+          Text(
+            text = chipText,
+            style = MonoBadgeTextStyle,
+            color = chipContentColor,
+            maxLines = 1,
+          )
+        }
+      }
+      val displayStatusLabel =
+        if (statusLabel == chipText && liveState == PomodoroLiveState.PAUSED) {
+          "點擊繼續"
+        } else if (statusLabel == chipText) {
+          ""
+        } else {
+          statusLabel
+        }
+      if (displayStatusLabel.isNotBlank()) {
+        Text(
+          text = displayStatusLabel,
+          style = MaterialTheme.typography.labelMedium,
+          color = contentColor,
+          maxLines = 1,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+internal fun PomodoroCompletedBanner(message: String?, onDismiss: () -> Unit) {
+  AnimatedVisibility(visible = message != null) {
+    Card(
+      modifier = Modifier.fillMaxWidth(),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(
+          imageVector = Icons.Default.Check,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+          text = message.orEmpty(),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onTertiaryContainer,
+          modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onDismiss) {
+          Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "關閉完成提示",
+            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+          )
+        }
+      }
+    }
+  }
+}

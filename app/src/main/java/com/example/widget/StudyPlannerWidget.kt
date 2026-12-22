@@ -31,11 +31,25 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.example.MainActivity
 import com.example.data.local.StudyDatabase
-import com.example.data.model.PomodoroMode
 import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.repository.StudyRepository
+import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+object StudyPlannerWidgetUpdater {
+  private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  fun requestUpdate(context: Context) {
+    val appContext = context.applicationContext
+    updateScope.launch {
+      runCatching { StudyPlannerWidget().updateAll(appContext) }
+    }
+  }
+}
 
 data class WidgetTaskPreview(
   val title: String,
@@ -73,8 +87,7 @@ class StudyPlannerWidget : GlanceAppWidget() {
       val pending = allTasks.filter { !it.isCompleted }.sortedBy { it.dueTimeMillis }
       val todayFocusSec =
         db.pomodoroSessionDao()
-          .getAllSessions()
-          .filter { it.dateKey == todayKey && it.mode == PomodoroMode.FOCUS }
+          .getTodayFocusSessions(todayKey)
           .sumOf { it.effectiveActualSeconds() }
       StudyWidgetSnapshot(
         todayFocusMinutes = todayFocusSec / 60,

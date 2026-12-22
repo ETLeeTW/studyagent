@@ -2,6 +2,7 @@ package com.example.ui.timetable
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.ViewDay
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,13 +81,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.CourseScheduleEntity
+import com.example.domain.TaskConflictDetector
 import com.example.domain.CsvTimetableParser
 import com.example.ui.components.ExpressiveDropdownField
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.defaultMinSize
@@ -293,6 +295,7 @@ fun TimetableScreen(
                 ) { _ ->
                   CourseCard(
                     course = course,
+                    conflictCount = uiState.conflictingCourseIds[course.id]?.size ?: 0,
                     onRequestDelete = { pendingDeleteCourse = course },
                   )
                 }
@@ -389,6 +392,7 @@ fun TimetableScreen(
       csvInput = uiState.csvInput,
       parsePreview = uiState.parsePreview,
       overwriteExisting = uiState.overwriteExisting,
+      existingSemesterCourses = uiState.courses,
       onCsvInputChange = viewModel::updateCsvInput,
       onPickCsvFile = {
         csvPickerLauncher.launch(
@@ -410,6 +414,7 @@ fun TimetableScreen(
     AddCourseBottomSheet(
       selectedSemester = uiState.selectedSemester,
       initialDay = uiState.selectedDayOfWeek,
+      existingSemesterCourses = uiState.courses,
       onDismiss = { showAddCourseSheet = false },
       onSave = { name, day, startMin, endMin, room, teacher ->
         viewModel.addCourse(name, day, startMin, endMin, room, teacher)
@@ -751,6 +756,7 @@ private fun DaySelectorRow(
 @Composable
 private fun CourseCard(
   course: CourseScheduleEntity,
+  conflictCount: Int = 0,
   onRequestDelete: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -828,17 +834,46 @@ private fun CourseCard(
             modifier = Modifier.weight(1f),
           )
           Spacer(modifier = Modifier.width(8.dp))
-          Surface(
-            shape = CircleShape,
-            color = accentColor.copy(alpha = 0.16f),
-          ) {
-            Text(
-              text = durationBadge,
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.SemiBold,
-              color = accentColor,
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            )
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (conflictCount > 0) {
+              Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)),
+                modifier = Modifier.testTag("course_conflict_badge_${course.id}"),
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(3.dp),
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.WarningAmber,
+                    contentDescription = "衝堂 $conflictCount 堂",
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(12.dp),
+                  )
+                  Text(
+                    text = "衝堂 $conflictCount",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                  )
+                }
+              }
+            }
+            Surface(
+              shape = CircleShape,
+              color = accentColor.copy(alpha = 0.16f),
+            ) {
+              Text(
+                text = durationBadge,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = accentColor,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
           }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1006,262 +1041,3 @@ private fun EmptyTimetableCard(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CsvImportBottomSheet(
-  selectedSemester: String,
-  csvInput: String,
-  parsePreview: com.example.domain.CsvParseResult?,
-  overwriteExisting: Boolean,
-  onCsvInputChange: (String) -> Unit,
-  onPickCsvFile: () -> Unit,
-  onLoadSample: () -> Unit,
-  onOverwriteChange: (Boolean) -> Unit,
-  onConfirmImport: () -> Unit,
-  onDismiss: () -> Unit,
-) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-    Column(
-      modifier =
-        Modifier.fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 20.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Text(
-        text = "匯入 $selectedSemester 課表",
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-      )
-      Text(
-        text = "課程,星期,開始,結束,教室,教師",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(
-          onClick = onPickCsvFile,
-          modifier = Modifier.weight(1f).testTag("pick_csv_file_button"),
-        ) {
-          Icon(imageVector = Icons.Default.FileOpen, contentDescription = null)
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("選擇檔案")
-        }
-        TextButton(
-          onClick = onLoadSample,
-          modifier = Modifier.testTag("sheet_load_sample_button"),
-        ) {
-          Text("範例")
-        }
-      }
-
-      OutlinedTextField(
-        value = csvInput,
-        onValueChange = onCsvInputChange,
-        label = { Text("CSV 內容") },
-        minLines = 4,
-        maxLines = 7,
-        modifier = Modifier.fillMaxWidth().testTag("csv_text_input"),
-      )
-
-      if (parsePreview != null) {
-        Surface(
-          shape = MaterialTheme.shapes.medium,
-          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Text(
-              text = "即時預覽：共解析 ${parsePreview.courses.size} 堂課",
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.SemiBold,
-            )
-            parsePreview.errors.take(3).forEach { err ->
-              Text(
-                text = "• $err",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.error,
-              )
-            }
-            parsePreview.courses.take(5).forEach { course ->
-              Text(
-                text =
-                  "${StudyFormatters.dayOfWeekLabel(course.dayOfWeek)} ${StudyFormatters.formatMinuteOfDay(course.startMinuteOfDay)}-${StudyFormatters.formatMinuteOfDay(course.endMinuteOfDay)}  ${course.courseName} ${if (course.classroom.isNotBlank()) "(${course.classroom})" else ""}",
-                style = MaterialTheme.typography.bodyMedium,
-              )
-            }
-            if (parsePreview.courses.size > 5) {
-              Text(
-                text = "…還有 ${parsePreview.courses.size - 5} 堂課程",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-        }
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = "覆蓋現有課表",
-          style = MaterialTheme.typography.titleMedium,
-          modifier = Modifier.weight(1f),
-        )
-        Switch(
-          checked = overwriteExisting,
-                thumbContent = {
-                  Icon(
-                    imageVector = if (overwriteExisting) Icons.Default.Check else Icons.Default.Close,
-                    contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize),
-                  )
-                },
-          onCheckedChange = onOverwriteChange,
-          modifier = Modifier.testTag("overwrite_timetable_switch"),
-        )
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-          Text("取消")
-        }
-        Button(
-          onClick = onConfirmImport,
-          enabled = (parsePreview?.courses?.isNotEmpty() == true),
-          modifier = Modifier.weight(1f).testTag("confirm_csv_import_button"),
-        ) {
-          Text("確認匯入")
-        }
-      }
-    }
-  }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AddCourseBottomSheet(
-  selectedSemester: String,
-  initialDay: Int,
-  onDismiss: () -> Unit,
-  onSave: (
-    courseName: String,
-    dayOfWeek: Int,
-    startMinute: Int,
-    endMinute: Int,
-    classroom: String,
-    instructor: String,
-  ) -> Unit,
-) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  var courseName by remember { mutableStateOf("") }
-  var dayOfWeek by remember { mutableIntStateOf(initialDay) }
-  var startTimeText by remember { mutableStateOf("09:10") }
-  var endTimeText by remember { mutableStateOf("11:00") }
-  var classroom by remember { mutableStateOf("") }
-  var instructor by remember { mutableStateOf("") }
-
-  val startMin = CsvTimetableParser.parseTimeToMinutes(startTimeText)
-  val endMin = CsvTimetableParser.parseTimeToMinutes(endTimeText)
-  val isValid = courseName.isNotBlank() && startMin != null && endMin != null && endMin > startMin
-
-  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-    Column(
-      modifier =
-        Modifier.fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 20.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Text(
-        text = "新增課程 ($selectedSemester)",
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-      )
-      OutlinedTextField(
-        value = courseName,
-        onValueChange = { courseName = it },
-        label = { Text("課程名稱") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-      )
-      Text("星期", style = MaterialTheme.typography.labelLarge)
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        (1..7).forEach { day ->
-          FilterChip(
-            selected = dayOfWeek == day,
-            onClick = { dayOfWeek = day },
-            label = { Text(StudyFormatters.dayOfWeekLabel(day)) },
-          )
-        }
-      }
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
-          value = startTimeText,
-          onValueChange = { startTimeText = it },
-          label = { Text("開始 (HH:mm)") },
-          singleLine = true,
-          isError = startMin == null,
-          modifier = Modifier.weight(1f),
-        )
-        OutlinedTextField(
-          value = endTimeText,
-          onValueChange = { endTimeText = it },
-          label = { Text("結束 (HH:mm)") },
-          singleLine = true,
-          isError = endMin == null || (startMin != null && endMin <= startMin),
-          modifier = Modifier.weight(1f),
-        )
-      }
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
-          value = classroom,
-          onValueChange = { classroom = it },
-          label = { Text("教室") },
-          singleLine = true,
-          modifier = Modifier.weight(1f),
-        )
-        OutlinedTextField(
-          value = instructor,
-          onValueChange = { instructor = it },
-          label = { Text("教師") },
-          singleLine = true,
-          modifier = Modifier.weight(1f),
-        )
-      }
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-          Text("取消")
-        }
-        Button(
-          onClick = {
-            if (isValid && startMin != null && endMin != null) {
-              onSave(courseName, dayOfWeek, startMin, endMin, classroom, instructor)
-            }
-          },
-          enabled = isValid,
-          modifier = Modifier.weight(1f),
-        ) {
-          Text("儲存課程")
-        }
-      }
-    }
-  }
-}

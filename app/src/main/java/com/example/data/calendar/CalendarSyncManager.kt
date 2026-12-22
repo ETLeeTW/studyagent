@@ -254,7 +254,18 @@ class CalendarSyncManager(
         }
       }
 
-      for (event in events) {
+      val removedDedicatedDupIds =
+        calendarDataSource.deduplicateDedicatedCalendarEvents(linkedEventIds = linkedEventIds).toSet()
+      var dedupedCalendarCount = removedDedicatedDupIds.size
+      val remainingEvents = events.filter { it.id !in removedDedicatedDupIds }
+
+      val activeTaskSigs =
+        taskDao
+          .getActiveTasksOnce()
+          .map(com.example.domain.TaskConflictDetector::contentSignature)
+          .toMutableSet()
+
+      for (event in remainingEvents) {
         if (event.id !in linkedEventIds) {
           val (categoryKey, cleanTitle) = resolveCategoryAndTitle(event.title, categories)
           val importedTask =
@@ -273,7 +284,17 @@ class CalendarSyncManager(
               lastSyncedAtMillis = now,
               lastSyncedHash = event.contentHash(),
             )
+          val sig = com.example.domain.TaskConflictDetector.contentSignature(importedTask)
+          if (sig in activeTaskSigs) {
+            if (dedicatedCalendar != null && event.calendarId == dedicatedCalendar.id) {
+              if (calendarDataSource.deleteEvent(event.id)) {
+                dedupedCalendarCount++
+              }
+            }
+            continue
+          }
           taskDao.insert(importedTask)
+          activeTaskSigs.add(sig)
           imported++
         }
       }
@@ -286,6 +307,7 @@ class CalendarSyncManager(
           if (pulled > 0) parts.add("更新 $pulled 筆")
           if (imported > 0) parts.add("匯入 $imported 筆")
           if (deleted > 0) parts.add("移除 $deleted 筆")
+          if (dedupedCalendarCount > 0) parts.add("清理日曆重複 $dedupedCalendarCount 筆")
           if (conflicts > 0) parts.add("解決衝突 $conflicts 筆")
           if (parts.isEmpty()) {
             append("資料皆為最新狀態")
@@ -300,7 +322,7 @@ class CalendarSyncManager(
         pushedCount = pushed,
         pulledCount = pulled,
         importedCount = imported,
-        deletedCount = deleted,
+        deletedCount = deleted + dedupedCalendarCount,
         conflictsResolved = conflicts,
         timestampMillis = now,
         message = summary,

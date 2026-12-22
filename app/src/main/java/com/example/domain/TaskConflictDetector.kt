@@ -1,9 +1,22 @@
 package com.example.domain
 
 import androidx.compose.runtime.Immutable
+import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.StudyTaskEntity
+import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.TaskPriority
 import com.example.util.StudyFormatters
+import java.util.Calendar
+
+@Immutable
+data class CalendarEventSignature(
+  val title: String,
+  val description: String,
+  val location: String,
+  val startTimeMillis: Long,
+  val endTimeMillis: Long,
+  val allDay: Boolean,
+)
 
 @Immutable
 data class TaskContentSignature(
@@ -248,5 +261,173 @@ object TaskConflictDetector {
       conflictIndices = conflictIndices,
       conflictSummaries = conflictSummaries,
     )
+  }
+
+  private const val MAX_TASK_DURATION_FOR_COURSE_CONFLICT_MS = 24L * 60L * 60L * 1000L
+
+  /**
+   * True when two minute-of-day intervals strictly overlap. Touching endpoints do NOT conflict.
+   */
+  fun minutesOverlap(startA: Int, endA: Int, startB: Int, endB: Int): Boolean {
+    val aStart = minOf(startA, endA)
+    val aEnd = maxOf(startA, endA)
+    val bStart = minOf(startB, endB)
+    val bEnd = maxOf(startB, endB)
+    return aStart < bEnd && bStart < aEnd
+  }
+
+  /**
+   * Maps courseId -> list of conflicting courseIds on the same weekday within the same semester.
+   */
+  fun computeCourseConflicts(courses: List<CourseScheduleEntity>): Map<Long, List<Long>> {
+    val valid = courses.filter { it.id > 0L }
+    if (valid.size <= 1) return emptyMap()
+
+    val conflicts = mutableMapOf<Long, MutableList<Long>>()
+    valid
+      .groupBy { it.semester.trim() to it.dayOfWeek }
+      .values
+      .forEach { group ->
+        val sorted = group.sortedBy { it.startMinuteOfDay }
+        for (i in sorted.indices) {
+          val a = sorted[i]
+          for (j in i + 1 until sorted.size) {
+            val b = sorted[j]
+            if (minutesOverlap(a.startMinuteOfDay, a.endMinuteOfDay, b.startMinuteOfDay, b.endMinuteOfDay)) {
+              conflicts.getOrPut(a.id) { mutableListOf() }.add(b.id)
+              conflicts.getOrPut(b.id) { mutableListOf() }.add(a.id)
+            }
+          }
+        }
+      }
+    return conflicts
+  }
+
+  fun findCourseConflictsForCandidate(
+    semester: String,
+    dayOfWeek: Int,
+    startMinuteOfDay: Int,
+    endMinuteOfDay: Int,
+    excludeCourseId: Long? = null,
+    existingCourses: List<CourseScheduleEntity>,
+  ): List<CourseScheduleEntity> {
+    val cleanSem = semester.trim()
+    return existingCourses
+      .filter { other ->
+        other.semester.trim() == cleanSem &&
+          other.dayOfWeek == dayOfWeek &&
+          (excludeCourseId == null || other.id != excludeCourseId) &&
+          minutesOverlap(startMinuteOfDay, endMinuteOfDay, other.startMinuteOfDay, other.endMinuteOfDay)
+      }
+      .sortedBy { it.startMinuteOfDay }
+  }
+
+  /**
+   * Detects uncompleted active tasks (<= 24h window so long multi-day projects don't false-alarm)
+   * whose scheduled time overlaps any class slot on the matching weekday (1=Mon .. 7=Sun).
+   * Returns taskId -> distinct conflicting course names.
+   */
+  fun computeTaskCourseConflicts(
+    tasks: List<StudyTaskEntity>,
+    courses: List<CourseScheduleEntity>,
+  ): Map<Long, List<String>> {
+    if (tasks.isEmpty() || courses.isEmpty()) return emptyMap()
+    val coursesByDay = courses.groupBy { it.dayOfWeek }
+    val result = mutableMapOf<Long, List<String>>()
+    val cal = Calendar.getInstance()
+
+    tasks.forEach { task ->
+      if (task.isDeleted || task.isCompleted || task.id <= 0L) return@forEach
+      val start = minOf(task.startTimeMillis, task.dueTimeMillis)
+      val end = maxOf(task.startTimeMillis, task.dueTimeMillis)
+      if (end - start > MAX_TASK_DURATION_FOR_COURSE_CONFLICT_MS) return@forEach
+
+      val hits = linkedSetOf<String>()
+      // Check start day and end day (if crossing midnight)
+      cal.timeInMillis = start
+      val startDayIso = calendarDayToIso(cal.get(Calendar.DAY_OF_WEEK))
+      val startMinute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+      cal.timeInMillis = end
+      val endDayIso = calendarDayToIso(cal.get(Calendar.DAY_OF_WEEK))
+      val endMinute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+
+      if (startDayIso == endDayIso) {
+        val taskEndMin = if (endMinute <= startMinute) startMinute + 1 else endMinute
+        coursesByDay[startDayIso]?.forEach { course ->
+          if (minutesOverlap(startMinute, taskEndMin, course.startMinuteOfDay, course.endMinuteOfDay)) {
+            hits.add(course.courseName)
+          }
+        }
+      } else {
+        coursesByDay[startDayIso]?.forEach { course ->
+          if (minutesOverlap(startMinute, 24 * 60, course.startMinuteOfDay, course.endMinuteOfDay)) {
+            hits.add(course.courseName)
+          }
+        }
+        coursesByDay[endDayIso]?.forEach { course ->
+          if (minutesOverlap(0, endMinute.coerceAtLeast(0), course.startMinuteOfDay, course.endMinuteOfDay)) {
+            hits.add(course.courseName)
+          }
+        }
+      }
+      if (hits.isNotEmpty()) {
+        result[task.id] = hits.toList()
+      }
+    }
+    return result
+  }
+
+  private fun calendarDayToIso(calendarDayOfWeek: Int): Int {
+    return when (calendarDayOfWeek) {
+      Calendar.MONDAY -> 1
+      Calendar.TUESDAY -> 2
+      Calendar.WEDNESDAY -> 3
+      Calendar.THURSDAY -> 4
+      Calendar.FRIDAY -> 5
+      Calendar.SATURDAY -> 6
+      Calendar.SUNDAY -> 7
+      else -> 1
+    }
+  }
+
+  fun eventSignature(event: LocalCalendarEvent): CalendarEventSignature =
+    CalendarEventSignature(
+      title = event.title.trim(),
+      description = event.description.replace("\r\n", "\n").trim(),
+      location = event.location.trim(),
+      startTimeMillis = event.startTimeMillis,
+      endTimeMillis = event.endTimeMillis,
+      allDay = event.allDay,
+    )
+
+  /**
+   * Finds exact duplicate calendar events so only 1 keeper remains per identical group.
+   * Prefers keeping an event already linked to a Room task ([linkedEventIds]), then smallest id.
+   */
+  fun findExactDuplicateCalendarEvents(
+    events: List<LocalCalendarEvent>,
+    linkedEventIds: Set<Long> = emptySet(),
+  ): List<LocalCalendarEvent> {
+    if (events.size <= 1) return emptyList()
+    val toRemove = mutableListOf<LocalCalendarEvent>()
+    events
+      .groupBy(::eventSignature)
+      .values
+      .filter { it.size > 1 }
+      .forEach { group ->
+        val keeper =
+          group.minWith(
+            compareBy<LocalCalendarEvent>(
+              { if (it.id in linkedEventIds) 0 else 1 },
+              { it.id },
+            )
+          )
+        group.forEach { candidate ->
+          if (candidate.id != keeper.id) {
+            toRemove.add(candidate)
+          }
+        }
+      }
+    return toRemove
   }
 }

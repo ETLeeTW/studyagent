@@ -1,5 +1,6 @@
 package com.example.ui.schedule
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -236,6 +238,8 @@ fun LazyListScope.calendarViewItems(
         CalendarTaskAgendaCard(
           task = task,
           categoriesByKey = uiState.categoriesByKey,
+          conflictCount = uiState.conflictingTaskIds[task.id]?.size ?: 0,
+          courseConflictCount = uiState.courseConflictingTaskNames[task.id]?.size ?: 0,
           onClick = { onTaskClick(task) },
         )
       }
@@ -542,6 +546,8 @@ private fun LocalCalendarEventCard(
 private fun CalendarTaskAgendaCard(
   task: StudyTaskEntity,
   categoriesByKey: Map<String, TaskCategoryEntity>,
+  conflictCount: Int = 0,
+  courseConflictCount: Int = 0,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -589,6 +595,39 @@ private fun CalendarTaskAgendaCard(
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
               )
+            }
+          }
+          if (!task.isCompleted && (conflictCount > 0 || courseConflictCount > 0)) {
+            val label =
+              buildString {
+                if (conflictCount > 0) append("衝突 $conflictCount")
+                if (conflictCount > 0 && courseConflictCount > 0) append("・")
+                if (courseConflictCount > 0) append("撞課 $courseConflictCount")
+              }
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = MaterialTheme.colorScheme.tertiaryContainer,
+              border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)),
+              modifier = Modifier.testTag("cal_task_conflict_badge_${task.id}"),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.WarningAmber,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                  modifier = Modifier.size(12.dp),
+                )
+                Text(
+                  text = label,
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+              }
             }
           }
           Text(

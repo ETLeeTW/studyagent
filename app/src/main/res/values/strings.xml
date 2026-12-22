@@ -15,4 +15,10 @@
     <string name="pomodoro_tile_subtitle_idle">點擊開啟專注</string>
     <string name="pomodoro_tile_subtitle_running">專注計時中</string>
     <string name="study_widget_description">顯示今日待辦與專注進度，並支援一鍵開啟番茄鐘</string>
+    <string name="action_scan_duplicates">掃描清理重複</string>
+    <string name="msg_no_duplicate_tasks">目前沒有完全重複的排程</string>
+    <string name="msg_removed_duplicate_tasks">已清理 %1$d 筆完全重複的排程</string>
+    <string name="label_course_conflict">衝堂 %1$d</string>
+    <string name="label_task_conflict">衝突 %1$d</string>
+    <string name="label_task_course_conflict">撞課 %1$d</string>
 </resources>

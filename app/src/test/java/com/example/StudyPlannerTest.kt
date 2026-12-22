@@ -34,6 +34,9 @@ import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyDatabase
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
+import com.example.data.backup.AutoBackupRetention
+import com.example.data.backup.BackupDocumentEntry
+import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
@@ -1965,5 +1968,172 @@ class StudyPlannerTest {
     assertEquals(2, remaining.size)
     assertEquals(1, remaining.count { it.notes == "檢查文件" && it.calendarEventId == 777L })
     assertEquals(1, remaining.count { it.notes == "不同備註" })
+  }
+
+  @Test
+  fun `conflict detector handles course overlaps task-course clashes and calendar event duplicates`() {
+    val monMorning =
+      CourseScheduleEntity(
+        id = 1L,
+        semester = "114-2",
+        courseName = "線性代數",
+        dayOfWeek = 1,
+        startMinuteOfDay = 9 * 60,
+        endMinuteOfDay = 11 * 60,
+      )
+    val monOverlap =
+      monMorning.copy(
+        id = 2L,
+        courseName = "演算法",
+        startMinuteOfDay = 10 * 60,
+        endMinuteOfDay = 12 * 60,
+      )
+    val monTouching =
+      monMorning.copy(
+        id = 3L,
+        courseName = "微積分",
+        startMinuteOfDay = 11 * 60,
+        endMinuteOfDay = 13 * 60,
+      )
+    val otherSemester =
+      monMorning.copy(
+        id = 4L,
+        semester = "115-1",
+        courseName = "作業系統",
+      )
+
+    val courseConflicts = TaskConflictDetector.computeCourseConflicts(listOf(monMorning, monOverlap, monTouching, otherSemester))
+    assertEquals(listOf(2L), courseConflicts[1L])
+    assertEquals(listOf(1L, 3L), courseConflicts[2L])
+    assertEquals(listOf(2L), courseConflicts[3L])
+    assertNull(courseConflicts[4L])
+
+    val candidateHits =
+      TaskConflictDetector.findCourseConflictsForCandidate(
+        semester = "114-2",
+        dayOfWeek = 1,
+        startMinuteOfDay = 9 * 60 + 30,
+        endMinuteOfDay = 10 * 60 + 30,
+        excludeCourseId = 1L,
+        existingCourses = listOf(monMorning, monOverlap, monTouching, otherSemester),
+      )
+    assertEquals(listOf(2L), candidateHits.map { it.id })
+
+    // Task vs course clash check (Monday 2026-12-21)
+    val monCal = java.util.Calendar.getInstance().apply {
+      set(2026, java.util.Calendar.DECEMBER, 21, 9, 30, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }
+    val clashTask =
+      StudyTaskEntity(
+        id = 10L,
+        title = "早八複習",
+        categoryKey = TaskCategory.KEY_HOMEWORK,
+        startTimeMillis = monCal.timeInMillis,
+        dueTimeMillis = monCal.timeInMillis + 60 * 60_000L,
+      )
+    val multiDayTask =
+      clashTask.copy(
+        id = 11L,
+        title = "期末大專題",
+        dueTimeMillis = monCal.timeInMillis + 3 * 24 * 3600_000L,
+      )
+    val completedTask = clashTask.copy(id = 12L, isCompleted = true)
+    val taskCourseConflicts =
+      TaskConflictDetector.computeTaskCourseConflicts(
+        tasks = listOf(clashTask, multiDayTask, completedTask),
+        courses = listOf(monMorning, monOverlap),
+      )
+    assertEquals(listOf("線性代數", "演算法"), taskCourseConflicts[10L])
+    assertNull(taskCourseConflicts[11L])
+    assertNull(taskCourseConflicts[12L])
+
+    // Dedicated local calendar exact duplicate detection
+    val baseEvent =
+      LocalCalendarEvent(
+        id = 1L,
+        calendarId = 5L,
+        calendarDisplayName = "學程規劃",
+        calendarColor = 0,
+        title = "線代作業",
+        description = "完成前三題",
+        location = "E101",
+        startTimeMillis = monCal.timeInMillis,
+        endTimeMillis = monCal.timeInMillis + 3600_000L,
+        allDay = false,
+        dirty = false,
+      )
+    val events =
+      listOf(
+        baseEvent,
+        baseEvent.copy(id = 8L), // linked to Room task -> must be kept even with larger id
+        baseEvent.copy(id = 3L),
+        baseEvent.copy(id = 20L, title = "不同事件"),
+        baseEvent.copy(id = 21L, title = "不同事件"),
+      )
+    val duplicatesToDelete = TaskConflictDetector.findExactDuplicateCalendarEvents(events, linkedEventIds = setOf(8L))
+    assertEquals(setOf(1L, 3L, 21L), duplicatesToDelete.map { it.id }.toSet())
+  }
+
+  @Test
+  fun `auto backup retention overwrites same day file and prunes oldest keeping max count`() {
+    val entries =
+      listOf(
+        BackupDocumentEntry("doc_old_1", "study_planner_auto_backup_2026-12-01.json", 100L),
+        BackupDocumentEntry("doc_old_2", "study_planner_auto_backup_2026-12-02.json", 200L),
+        BackupDocumentEntry("doc_same_a", "study_planner_auto_backup_2026-12-05.json", 300L),
+        BackupDocumentEntry("doc_same_b", "study_planner_auto_backup_2026-12-05.json", 500L),
+        BackupDocumentEntry("doc_keep", "study_planner_auto_backup_2026-12-06.json", 600L),
+        BackupDocumentEntry("doc_other", "notes.json", 50L),
+      )
+
+    val sameDay =
+      AutoBackupRetention.findExistingSameDayFile(
+        entries,
+        AutoBackupRetention.fileNameForDate("2026-12-05"),
+      )
+    assertEquals("doc_same_b", sameDay?.documentId)
+
+    val pruned = AutoBackupRetention.findFilesToPrune(entries, keepDocumentId = "doc_keep", maxKeep = 3)
+    // Managed files sorted by keep -> name desc -> modified desc:
+    // doc_keep, doc_same_b, doc_same_a, doc_old_2, doc_old_1 -> drop doc_old_2, doc_old_1
+    assertEquals(setOf("doc_old_1", "doc_old_2"), pruned.map { it.documentId }.toSet())
+  }
+
+  @Test
+  fun `pomodoro dao getTodayFocusSessions returns only today focus records`() = runBlocking {
+    val todayKey = StudyRepository.todayDateKey()
+    db.pomodoroSessionDao().insert(
+      PomodoroSessionEntity(mode = PomodoroMode.FOCUS, durationMinutes = 25, dateKey = todayKey)
+    )
+    db.pomodoroSessionDao().insert(
+      PomodoroSessionEntity(mode = PomodoroMode.SHORT_BREAK, durationMinutes = 5, dateKey = todayKey)
+    )
+    db.pomodoroSessionDao().insert(
+      PomodoroSessionEntity(mode = PomodoroMode.FOCUS, durationMinutes = 30, dateKey = "2020-01-01")
+    )
+
+    val todayFocus = db.pomodoroSessionDao().getTodayFocusSessions(todayKey)
+    assertEquals(1, todayFocus.size)
+    assertEquals(25, todayFocus.first().durationMinutes)
+    assertEquals(PomodoroMode.FOCUS, todayFocus.first().mode)
+  }
+
+  @Test
+  fun `schedule filter sheet exposes scan duplicate tasks button`() {
+    composeTestRule.waitForIdle()
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("open_schedule_filter_button"))
+    composeTestRule
+      .onNodeWithTag("open_schedule_filter_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    waitForTagDisplayed("schedule_filter_sheet")
+    waitForTagExists("scan_duplicate_tasks_button")
+    composeTestRule
+      .onNodeWithTag("scan_duplicate_tasks_button")
+      .assertIsDisplayed()
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule.waitForIdle()
   }
 }

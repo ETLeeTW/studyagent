@@ -83,6 +83,7 @@ data class ScheduleUiState(
   val ganttWindowStartMillis: Long = defaultGanttStartMillis(),
   val ganttZoomRange: GanttZoomRange = GanttZoomRange.TWO_WEEKS,
   val conflictingTaskIds: Map<Long, List<Long>> = emptyMap(),
+  val courseConflictingTaskNames: Map<Long, List<String>> = emptyMap(),
 )
 
 @Immutable
@@ -184,6 +185,10 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         val taskCourses =
           allTasks.map { it.courseName.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
         val conflictingIds = TaskConflictDetector.computeConflictingTaskIds(allTasks)
+        val latestSemester = courses.map { it.semester }.maxOrNull()
+        val activeSemesterCourses =
+          if (latestSemester != null) courses.filter { it.semester == latestSemester } else courses
+        val courseConflicts = TaskConflictDetector.computeTaskCourseConflicts(allTasks, activeSemesterCourses)
 
         ScheduleUiState(
           viewMode = calState.viewMode,
@@ -216,6 +221,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           ganttWindowStartMillis = calState.ganttStartMillis,
           ganttZoomRange = calState.ganttZoomRange,
           conflictingTaskIds = conflictingIds,
+          courseConflictingTaskNames = courseConflicts,
         )
       }
       .flowOn(Dispatchers.Default)
@@ -229,11 +235,36 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       repository.ensureCategoriesSeeded()
       val removedDuplicates = repository.removeExactDuplicateTasks()
-      if (removedDuplicates > 0) {
-        _snackbarMessage.value = "已自動清理 $removedDuplicates 筆完全重複的排程"
+      val removedCalendarDuplicates = repository.deduplicateDedicatedCalendarEvents()
+      if (removedDuplicates > 0 || removedCalendarDuplicates > 0) {
+        _snackbarMessage.value =
+          buildDuplicateCleanupMessage(removedDuplicates, removedCalendarDuplicates)
       }
     }
     refreshCalendarViewData()
+  }
+
+  fun scanAndCleanDuplicateTasks() {
+    viewModelScope.launch {
+      val removedTasks = repository.removeExactDuplicateTasks()
+      val removedCalEvents = repository.deduplicateDedicatedCalendarEvents()
+      _snackbarMessage.value =
+        if (removedTasks > 0 || removedCalEvents > 0) {
+          buildDuplicateCleanupMessage(removedTasks, removedCalEvents)
+        } else {
+          "目前沒有完全重複的排程或專屬日曆事件"
+        }
+      if (removedCalEvents > 0) {
+        refreshCalendarViewData()
+      }
+    }
+  }
+
+  private fun buildDuplicateCleanupMessage(removedTasks: Int, removedCalendarEvents: Int): String {
+    val parts = mutableListOf<String>()
+    if (removedTasks > 0) parts.add("$removedTasks 筆排程")
+    if (removedCalendarEvents > 0) parts.add("$removedCalendarEvents 筆專屬日曆重複事件")
+    return "已清理 ${parts.joinToString("、")}"
   }
 
   fun setViewMode(mode: ScheduleViewMode) {

@@ -400,6 +400,100 @@ class CalendarProviderDataSource(private val context: Context) {
         .getOrDefault(false)
     }
 
+  suspend fun getAllEventsForCalendar(calendarId: Long): List<LocalCalendarEvent> =
+    withContext(Dispatchers.IO) {
+      if (!hasReadCalendarPermission()) return@withContext emptyList()
+      runCatching {
+        val projection =
+          arrayOf(
+            CalendarContract.Events._ID,
+            CalendarContract.Events.CALENDAR_ID,
+            CalendarContract.Events.TITLE,
+            CalendarContract.Events.DESCRIPTION,
+            CalendarContract.Events.EVENT_LOCATION,
+            CalendarContract.Events.DTSTART,
+            CalendarContract.Events.DTEND,
+            CalendarContract.Events.ALL_DAY,
+            CalendarContract.Events.DIRTY,
+          )
+        val selection =
+          "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.DELETED} = 0"
+        val selectionArgs = arrayOf(calendarId.toString())
+        val events = mutableListOf<LocalCalendarEvent>()
+        context.contentResolver
+          .query(
+            CalendarContract.Events.CONTENT_URI,
+            projection,
+            selection,
+            selectionArgs,
+            "${CalendarContract.Events.DTSTART} ASC",
+          )
+          ?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(CalendarContract.Events._ID)
+            val calIdIdx = cursor.getColumnIndex(CalendarContract.Events.CALENDAR_ID)
+            val titleIdx = cursor.getColumnIndex(CalendarContract.Events.TITLE)
+            val descIdx = cursor.getColumnIndex(CalendarContract.Events.DESCRIPTION)
+            val locIdx = cursor.getColumnIndex(CalendarContract.Events.EVENT_LOCATION)
+            val startIdx = cursor.getColumnIndex(CalendarContract.Events.DTSTART)
+            val endIdx = cursor.getColumnIndex(CalendarContract.Events.DTEND)
+            val allDayIdx = cursor.getColumnIndex(CalendarContract.Events.ALL_DAY)
+            val dirtyIdx = cursor.getColumnIndex(CalendarContract.Events.DIRTY)
+            if (idIdx < 0 || startIdx < 0) return@use
+            while (cursor.moveToNext()) {
+              val start = cursor.getLong(startIdx)
+              val rawEnd =
+                if (endIdx >= 0 && !cursor.isNull(endIdx)) cursor.getLong(endIdx)
+                else start + 60 * 60 * 1000L
+              val safeEnd = if (rawEnd > start) rawEnd else start + 60 * 60 * 1000L
+              events.add(
+                LocalCalendarEvent(
+                  id = cursor.getLong(idIdx),
+                  calendarId =
+                    if (calIdIdx >= 0 && !cursor.isNull(calIdIdx)) cursor.getLong(calIdIdx)
+                    else calendarId,
+                  title = cursor.safeString(titleIdx).ifBlank { "未命名事件" },
+                  description = cursor.safeString(descIdx),
+                  location = cursor.safeString(locIdx),
+                  startTimeMillis = start,
+                  endTimeMillis = safeEnd,
+                  dirty = dirtyIdx >= 0 && !cursor.isNull(dirtyIdx) && cursor.getInt(dirtyIdx) == 1,
+                  allDay =
+                    allDayIdx >= 0 && !cursor.isNull(allDayIdx) && cursor.getInt(allDayIdx) == 1,
+                )
+              )
+            }
+          }
+        events
+      }.getOrDefault(emptyList())
+    }
+
+  /**
+   * Deletes exact duplicate events strictly inside the app's own dedicated local calendar
+   * ([DEDICATED_ACCOUNT_NAME]), leaving one keeper per identical group.
+   * Never modifies any personal or external calendars.
+   */
+  suspend fun deduplicateDedicatedCalendarEvents(
+    linkedEventIds: Set<Long> = emptySet(),
+  ): List<Long> =
+    withContext(Dispatchers.IO) {
+      if (!hasCalendarPermissions()) return@withContext emptyList()
+      val dedicated = getAllCalendars().firstOrNull { it.isDedicatedAppCalendar }
+        ?: return@withContext emptyList()
+      val events = getAllEventsForCalendar(dedicated.id)
+      val duplicates =
+        com.example.domain.TaskConflictDetector.findExactDuplicateCalendarEvents(
+          events = events,
+          linkedEventIds = linkedEventIds,
+        )
+      val deletedIds = mutableListOf<Long>()
+      duplicates.forEach { dup ->
+        if (deleteEvent(dup.id)) {
+          deletedIds.add(dup.id)
+        }
+      }
+      deletedIds
+    }
+
   suspend fun deleteEvent(eventId: Long): Boolean =
     withContext(Dispatchers.IO) {
       if (!hasCalendarPermissions()) return@withContext false

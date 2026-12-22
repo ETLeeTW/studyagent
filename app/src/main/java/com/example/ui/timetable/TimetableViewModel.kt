@@ -11,6 +11,7 @@ import com.example.data.local.CourseScheduleEntity
 import com.example.data.model.SyncPreferencesState
 import com.example.domain.CsvParseResult
 import com.example.domain.CsvTimetableParser
+import com.example.domain.TaskConflictDetector
 import com.example.util.StudyFormatters
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -44,6 +45,7 @@ data class TimetableUiState(
   val parsePreview: CsvParseResult? = null,
   val overwriteExisting: Boolean = true,
   val statusMessage: String? = null,
+  val conflictingCourseIds: Map<Long, List<Long>> = emptyMap(),
 )
 
 class TimetableViewModel(application: Application) : AndroidViewModel(application) {
@@ -100,6 +102,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             .ifEmpty { listOf("114-2") }
 
         val activeSemester = if (semester in semesters) semester else semesters.first()
+        val courseConflicts = TaskConflictDetector.computeCourseConflicts(courses)
 
         TimetableUiState(
           allCourses = allCourses,
@@ -112,6 +115,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
           parsePreview = preview,
           overwriteExisting = overwrite,
           statusMessage = msg,
+          conflictingCourseIds = courseConflicts,
         )
       }
       .stateIn(
@@ -201,11 +205,17 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
       }
       csvInput.value = ""
       parsePreview.value = null
+      val allAfter =
+        if (overwrite) coursesToImport
+        else repository.getAllCourses().filter { it.semester == currentSemester }
+      val conflictCount =
+        TaskConflictDetector.computeCourseConflicts(allAfter.mapIndexed { idx, c -> if (c.id > 0L) c else c.copy(id = (idx + 1).toLong()) }).size
+      val conflictSuffix = if (conflictCount > 0) "（偵測到 $conflictCount 堂衝堂）" else ""
       statusMessage.value =
         if (overwrite) {
-          "已覆蓋 [$currentSemester] 並匯入 ${coursesToImport.size} 堂課程"
+          "已覆蓋 [$currentSemester] 並匯入 ${coursesToImport.size} 堂課程$conflictSuffix"
         } else {
-          "已附加至 [$currentSemester] 匯入 ${coursesToImport.size} 堂課程"
+          "已附加至 [$currentSemester] 匯入 ${coursesToImport.size} 堂課程$conflictSuffix"
         }
     }
     return true
@@ -223,6 +233,15 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     if (trimmed.isEmpty() || endMinuteOfDay <= startMinuteOfDay) return
     val currentSemester = uiState.value.selectedSemester
     viewModelScope.launch {
+      val existing = repository.getAllCourses()
+      val overlaps =
+        TaskConflictDetector.findCourseConflictsForCandidate(
+          semester = currentSemester,
+          dayOfWeek = dayOfWeek,
+          startMinuteOfDay = startMinuteOfDay,
+          endMinuteOfDay = endMinuteOfDay,
+          existingCourses = existing,
+        )
       repository.addSavedSemester(currentSemester)
       repository.addCourse(
         CourseScheduleEntity(
@@ -237,7 +256,12 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         )
       )
       selectedDay.value = dayOfWeek
-      statusMessage.value = "已新增 [$currentSemester] 課程「$trimmed」"
+      statusMessage.value =
+        if (overlaps.isNotEmpty()) {
+          "已新增「$trimmed」（與「${overlaps.first().courseName}」等 ${overlaps.size} 堂衝堂）"
+        } else {
+          "已新增 [$currentSemester] 課程「$trimmed」"
+        }
     }
   }
 

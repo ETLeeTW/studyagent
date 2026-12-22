@@ -227,6 +227,11 @@ interface PomodoroSessionDao {
   @Query("SELECT * FROM pomodoro_sessions ORDER BY completedAtMillis DESC")
   suspend fun getAllSessions(): List<PomodoroSessionEntity>
 
+  @Query(
+    "SELECT * FROM pomodoro_sessions WHERE dateKey = :dateKey AND mode = 'FOCUS' ORDER BY completedAtMillis DESC"
+  )
+  suspend fun getTodayFocusSessions(dateKey: String): List<PomodoroSessionEntity>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(session: PomodoroSessionEntity): Long
 

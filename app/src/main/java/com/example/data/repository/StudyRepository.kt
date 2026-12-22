@@ -37,6 +37,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import com.example.data.backup.AutoBackupScheduler
+import com.example.widget.StudyPlannerWidgetUpdater
 
 class StudyRepository(
   private val appContext: Context,
@@ -172,6 +173,7 @@ class StudyRepository(
         updatedTask.id
       }
     TaskReminderScheduler.scheduleOrCancel(appContext, updatedTask.copy(id = savedId))
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
     return savedId
   }
 
@@ -193,6 +195,7 @@ class StudyRepository(
     } else if (completed) {
       TaskReminderScheduler.cancel(appContext, taskId)
     }
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
   suspend fun deleteTask(taskId: Long) {
@@ -203,6 +206,7 @@ class StudyRepository(
     } else {
       taskDao.hardDelete(taskId)
     }
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
   suspend fun getActiveTasksOnce(): List<StudyTaskEntity> = taskDao.getActiveTasksOnce()
@@ -217,13 +221,24 @@ class StudyRepository(
     duplicatesToRemove.forEach { dup ->
       deleteTask(dup.id)
     }
+    if (duplicatesToRemove.isNotEmpty()) {
+      StudyPlannerWidgetUpdater.requestUpdate(appContext)
+    }
     return duplicatesToRemove.size
+  }
+
+  suspend fun deduplicateDedicatedCalendarEvents(): Int {
+    if (!calendarDataSource.hasCalendarPermissions()) return 0
+    val linkedEventIds =
+      taskDao.getActiveTasksOnce().mapNotNull { it.calendarEventId }.toSet()
+    return calendarDataSource.deduplicateDedicatedCalendarEvents(linkedEventIds).size
   }
 
   suspend fun restoreTask(task: StudyTaskEntity) {
     val restored = task.copy(isDeleted = false, updatedAtMillis = System.currentTimeMillis())
     val savedId = taskDao.insert(restored)
     TaskReminderScheduler.scheduleOrCancel(appContext, restored.copy(id = savedId))
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
   suspend fun getAllCourses(): List<CourseScheduleEntity> = courseDao.getAllCourses()
@@ -284,6 +299,7 @@ class StudyRepository(
         dateKey = todayDateKey(),
       )
     )
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
   suspend fun reassignPomodoroSessionTask(
@@ -360,6 +376,7 @@ class StudyRepository(
       )
 
       TaskReminderScheduler.rescheduleAll(appContext, taskDao.getActiveTasksOnce())
+      StudyPlannerWidgetUpdater.requestUpdate(appContext)
       return BackupRestoreResult(
         categoryCount = finalCategories.size,
         taskCount = sanitizedTasks.size,
@@ -465,6 +482,7 @@ class StudyRepository(
         (preferencesRepository.getSnapshot().savedSemesters + data.preferences.savedSemesters).toSet()
       preferencesRepository.setSavedSemesters(mergedSemesters)
       TaskReminderScheduler.rescheduleAll(appContext, taskDao.getActiveTasksOnce())
+      StudyPlannerWidgetUpdater.requestUpdate(appContext)
 
       return BackupRestoreResult(
         categoryCount = addedCategories,
@@ -541,6 +559,7 @@ class StudyRepository(
 
   suspend fun setFocusGoals(dailyMinutes: Int, weeklyMinutes: Int) {
     preferencesRepository.setFocusGoals(dailyMinutes, weeklyMinutes)
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
   suspend fun setDefaultReminderMinutesBefore(minutesBefore: Int?) {

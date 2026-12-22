@@ -391,6 +391,7 @@ fun ScheduleScreen(
                       task = task,
                       categoriesByKey = uiState.categoriesByKey,
                       conflictCount = uiState.conflictingTaskIds[task.id]?.size ?: 0,
+                      courseConflictNames = uiState.courseConflictingTaskNames[task.id].orEmpty(),
                       onToggleComplete = { viewModel.toggleTaskCompleted(task) },
                       onToggleChecklistItem = { itemIdx -> viewModel.toggleChecklistItem(task, itemIdx) },
                       onClick = {
@@ -573,6 +574,10 @@ fun ScheduleScreen(
       onSelectSync = viewModel::setSyncFilter,
       onSelectSort = viewModel::setSortOption,
       onResetFilters = { viewModel.resetFilters(keepSearch = true) },
+      onScanDuplicates = {
+        viewModel.scanAndCleanDuplicateTasks()
+        showFilterSheet = false
+      },
       onDismiss = { showFilterSheet = false },
     )
   }
@@ -818,6 +823,7 @@ private fun StudyTaskRowContent(
   task: StudyTaskEntity,
   categoriesByKey: Map<String, TaskCategoryEntity>,
   conflictCount: Int = 0,
+  courseConflictNames: List<String> = emptyList(),
   onToggleComplete: () -> Unit,
   onToggleChecklistItem: (Int) -> Unit,
   onClick: () -> Unit,
@@ -1020,6 +1026,38 @@ private fun StudyTaskRowContent(
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.SemiBold,
                   color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+              }
+            }
+          }
+
+          if (courseConflictNames.isNotEmpty() && !task.isCompleted) {
+            val previewNames = courseConflictNames.take(2).joinToString("、")
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = MaterialTheme.colorScheme.secondaryContainer,
+              border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
+              modifier =
+                Modifier.semantics {
+                  contentDescription = "與課表「$previewNames」時段衝突"
+                }.testTag("task_course_conflict_badge_${task.id}"),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.WarningAmber,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                  modifier = Modifier.size(12.dp),
+                )
+                Text(
+                  text = "撞課 ${courseConflictNames.size}",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
               }
             }

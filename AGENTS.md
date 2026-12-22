@@ -53,7 +53,7 @@
 ### Pomodoro Tab (番茄鐘：記憶體＋持久化倒數 / Live Updates 通知)
 | Feature | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
-| Pomodoro UI | `ui/pomodoro/PomodoroScreen.kt` | `POMODORO_SESSION_PAGE_SIZE = 5`, wide 2-pane vs compact layout, `PomodoroLiveNotificationPill`, fullscreen overlay, today focus/break segmented lists + load more/collapse. |
+| Pomodoro UI | `ui/pomodoro/PomodoroScreen.kt`, `ui/pomodoro/PomodoroOverlayComponents.kt` | `POMODORO_SESSION_PAGE_SIZE = 5`, wide 2-pane vs compact layout, extracted fullscreen/banner/pill overlays (`PomodoroFullScreenOverlay`, `PomodoroLiveNotificationPill`, `PomodoroOvertimeWarningBanner`, `PomodoroCompletedBanner`). |
 | ViewModel | `ui/pomodoro/PomodoroViewModel.kt` | Delegates countdown to `app.pomodoroController`, binds tasks, combines `todaySessions` / `todayBreakSessions` / `PomodoroUiState`. |
 | Core Timer Engine | `ui/pomodoro/PomodoroTimerController.kt` | Process-scoped singleton. Target timestamp math (`SystemClock.elapsedRealtime()`), modes (`FOCUS/SHORT_BREAK/LONG_BREAK`), overtime tracking, test hooks (`disposeForTest`, `hasPendingPersistence`). |
 | Disk Persistence | `ui/pomodoro/PomodoroTimerStateStore.kt` | DataStore (`pomodoro_timer_state.preferences_pb`). Persists `PersistedPomodoroState` (`RUNNING/PAUSED/IDLE`, target elapsed & epoch timestamps) and `resolveForRestore(...)` (survives APK update + reboot wall-clock rebase). |
@@ -65,8 +65,8 @@
 ### Timetable Tab (課表)
 | Feature | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
-| Timetable UI & CSV Sheet | `ui/timetable/TimetableScreen.kt` | Weekly grid & day-list view, semester chips, `SemesterManagerDialog`, delete-entire-semester confirmation, CSV import sheet. |
-| Timetable State | `ui/timetable/TimetableViewModel.kt` | `selectedSemester`, course add/edit/delete, `deleteAllCoursesInSemester`, CSV import (merge/overwrite). |
+| Timetable UI & Sheets | `ui/timetable/TimetableScreen.kt`, `ui/timetable/TimetableSheets.kt` | Weekly grid & day-list view, semester chips, `SemesterManagerDialog`, delete-entire-semester confirmation, conflict badges, extracted `CsvImportBottomSheet` & `AddCourseBottomSheet`. |
+| Timetable State | `ui/timetable/TimetableViewModel.kt` | `selectedSemester`, `conflictingCourseIds`, course add/edit/delete, `deleteAllCoursesInSemester`, CSV import (merge/overwrite) with conflict summaries. |
 
 ### Analytics Tab (統計)
 | Feature | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
@@ -78,7 +78,7 @@
 ### Settings / Sync / Backup Tab (設定)
 | Feature | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
-| Settings & Backup UI | `ui/sync/SyncScreen.kt` | Theme mode/palette/dynamic color, orientation, Pomodoro default durations, focus goals, device calendar picker & sync toggle, JSON backup export/import (merge or overwrite). |
+| Settings & Backup UI | `ui/sync/SyncScreen.kt`, `ui/sync/SyncDialogs.kt` | Theme mode/palette/dynamic color, orientation, device calendar picker & sync toggle, auto-backup SAF folder, JSON backup export/import, extracted `SyncPomodoroDurationsDialog`, `SyncFocusGoalsDialog`, `BackupRestorePreviewDialog`. |
 | Settings VM | `ui/sync/SyncViewModel.kt` | Handles backup JSON encoding/decoding, calendar selection, sync triggers, preference writes. |
 
 ### Shared UI Components & Theme
@@ -87,20 +87,22 @@
 | `ui/components/ExpressiveListComponents.kt` | `rememberExpressiveSegmentedShape` (`20.dp` outer / `4.dp` inner), `ExpressiveSegmentedSwipeItem` (`EndToStart` left-swipe remove + error lerp + haptic + TalkBack action), `ExpressiveSegmentedSurface`, `ExpressiveLoadMoreFooter`. |
 | `ui/components/ExpressiveComponents.kt` | `ExpressiveConnectedSegmentedRow`, `ExpressiveDropdownField`, `ExpressiveSectionCard`, `ExpressivePillButton`, `ExpressiveWavyProgressBar`, `ExpressiveMorphingLoader`, `ExpressiveFloatingToolbar`. |
 | `ui/components/ReassignSessionTaskSheet.kt` | `ReassignSessionTaskSheet` (used by both Pomodoro & Analytics session rows). |
-| `ui/theme/Theme.kt`, `Color.kt`, `Type.kt` | `StudyPlannerTheme`, `ExpressiveMotion` springs, `StudySemanticColors`, `MonoTimerTextStyle`, `MonoBadgeTextStyle`. |
+| `ui/theme/Theme.kt`, `Color.kt`, `Type.kt` | `StudyPlannerTheme`, `ExpressiveMotion` springs, `StudySemanticColors`, `GoogleSansFlexFamily` (`R.font.google_sans_flex`) + `LocaleList("zh-Hant-TW")` system Noto Sans CJK TC fallback, `MonoTimerTextStyle`, `MonoBadgeTextStyle`. |
 
 ### Data, Persistence, Calendar, Reminders & Domain
 | Layer | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
-| Repository (SSOT) | `data/repository/StudyRepository.kt` | Coordinates DAOs, Calendar sync, reminders, category CRUD (`deleteCategoryWithReassignment`), `restoreTask` (undo), `deleteSemester`, `exportFullBackupJson`/`importFullBackup`. |
+| Repository (SSOT) | `data/repository/StudyRepository.kt` | Coordinates DAOs, Calendar sync, `deduplicateDedicatedCalendarEvents`, `removeExactDuplicateTasks`, reminders, category CRUD, `restoreTask`, `deleteSemester`, backup export/import, and `StudyPlannerWidgetUpdater.requestUpdate`. |
 | Room Schema (v5) | `data/local/StudyDatabase.kt` | Entities: `StudyTaskEntity`, `CourseScheduleEntity`, `PomodoroSessionEntity`, `TaskCategoryEntity`. Migrations `1_2`, `2_3`, `3_4`, `4_5`. |
 | Room Entities | `data/local/StudyEntities.kt` | Table definitions, `TaskCategoryEntity.resolveName(...)`, `PomodoroSessionEntity.inferredPlannedSeconds()`. |
-| Room DAOs | `data/local/StudyDaos.kt` | `StudyTaskDao` (soft-delete when `calendarEventId != null`), `CourseScheduleDao`, `PomodoroSessionDao`, `TaskCategoryDao.deleteCategoryWithReassignment`. |
+| Room DAOs | `data/local/StudyDaos.kt` | `StudyTaskDao` (soft-delete when `calendarEventId != null`), `CourseScheduleDao`, `PomodoroSessionDao` (incl. `getTodayFocusSessions`), `TaskCategoryDao.deleteCategoryWithReassignment`. |
 | Models / Enums | `data/model/StudyModels.kt` | `TaskCategory` (default keys + `KEY_OTHER`), `TaskPriority`, `PomodoroMode`, `ThemeMode`, `ThemePalette`, `ScreenOrientationMode`, `SyncPreferencesState`. |
 | App Preferences | `data/preferences/SyncPreferencesRepository.kt` | DataStore (`sync_preferences`): theme, orientation, selected/hidden calendars, pomodoro durations, focus goals, saved semesters. |
-| Calendar Sync | `data/calendar/CalendarSyncManager.kt`, `CalendarProviderDataSource.kt`, `CalendarSyncWorker.kt` | Two-way local `CalendarContract` sync + WorkManager background sync. |
+| Calendar Sync | `data/calendar/CalendarSyncManager.kt`, `CalendarProviderDataSource.kt`, `CalendarSyncWorker.kt` | Two-way local `CalendarContract` sync + `deduplicateDedicatedCalendarEvents` (scoped strictly to app's dedicated local calendar `"StudyPlanner"`). |
+| Auto Backup | `data/backup/AutoBackupWorker.kt` | `AutoBackupRetention` (same-day overwrite + keep newest 7 managed JSON files), `AutoBackupScheduler` (WorkManager). |
+| Glance Widget | `widget/StudyPlannerWidget.kt` | `StudyPlannerWidgetUpdater.requestUpdate(context)` + `getTodayFocusSessions(dateKey)` optimized snapshot query. |
 | Task Reminders | `data/reminder/TaskReminderScheduler.kt`, `TaskReminderWorker.kt`, `TaskReminderActionReceiver.kt` | WorkManager due-time notifications + mark-complete notification action. |
-| Domain Logic | `domain/CsvTimetableParser.kt`, `ScheduleBatchParser.kt`, `NotesChecklistCodec.kt`, `FocusGoalCalculator.kt`, `SessionDeviationStats.kt`, `StudyBackupCodec.kt` | Pure Kotlin parsers/codecs/calculators (easy to unit test without Android UI). |
+| Domain Logic | `domain/CsvTimetableParser.kt`, `ScheduleBatchParser.kt`, `NotesChecklistCodec.kt`, `FocusGoalCalculator.kt`, `SessionDeviationStats.kt`, `StudyBackupCodec.kt`, `TaskConflictDetector.kt` | Pure Kotlin parsers/codecs/calculators + task/course/task-course overlap & exact task/calendar-event duplicate detection. |
 | Formatters | `util/StudyFormatters.kt` | Date/time/duration/deviation/weekday formatting. |
 
 ---
@@ -108,10 +110,11 @@
 ## 3. High-Frequency `testTag` Reference
 
 - **Bottom Nav / Rail**: `nav_tab_schedule`, `nav_tab_pomodoro`, `nav_tab_timetable`, `nav_tab_analytics`, `nav_tab_settings`
-- **Schedule**: `schedule_lazy_column`, `schedule_view_list`, `schedule_view_calendar`, `schedule_view_gantt`, `schedule_search_input`, `clear_schedule_search_button`, `open_schedule_filter_button`, `add_task_fab`, `empty_add_task_button`, `task_swipe_<id>`, `task_card_<id>`, `task_check_<id>`, `load_more_tasks_button`, `collapse_tasks_button`, `editor_delete_task_button`
-- **Calendar View**: `monthly_calendar_card`, `open_calendar_filter_button`, `cal_load_more_button`, `cal_collapse_button`, `cal_task_swipe_<id>`
+- **Schedule**: `schedule_lazy_column`, `schedule_view_list`, `schedule_view_calendar`, `schedule_view_gantt`, `schedule_search_input`, `clear_schedule_search_button`, `open_schedule_filter_button`, `scan_duplicate_tasks_button`, `add_task_fab`, `empty_add_task_button`, `task_swipe_<id>`, `task_card_<id>`, `task_check_<id>`, `task_conflict_badge_<id>`, `task_course_conflict_badge_<id>`, `load_more_tasks_button`, `collapse_tasks_button`, `editor_delete_task_button`
+- **Calendar View**: `monthly_calendar_card`, `open_calendar_filter_button`, `cal_load_more_button`, `cal_collapse_button`, `cal_task_swipe_<id>`, `cal_task_conflict_badge_<id>`
+- **Gantt View**: `gantt_controls_card`, `gantt_chart_board`, `gantt_conflict_icon_<id>`
 - **Pomodoro**: `pomodoro_lazy_column`, `pomodoro_timer_text`, `pomodoro_fullscreen_button`, `pomodoro_load_more_focus_button`, `pomodoro_collapse_focus_button`, `pomodoro_load_more_break_button`, `pomodoro_collapse_break_button`
-- **Timetable**: `open_csv_import_button`, `add_course_button`, `open_semester_manager_button`, `delete_current_semester_button`, `semester_chip_<sem>`
+- **Timetable**: `open_csv_import_button`, `add_course_button`, `open_semester_manager_button`, `delete_current_semester_button`, `semester_chip_<sem>`, `course_conflict_badge_<id>`, `course_import_conflict_notice`, `course_conflict_warning_card`
 - **Analytics**: `analytics_lazy_column`, `analytics_hero_card`, `analytics_range_0/1/2`, `daily_focus_chart_card`, `focus_deviation_card`, `focus_recent_toggle_button`, `break_recent_toggle_button`, `analytics_session_row_<id>`, `category_donut_chart_card`, `category_completion_chart_card`, `weekly_course_chart_card`
 - **Settings**: `settings_screen_title`, `export_backup_button`, `import_backup_button`, `auto_backup_switch`, `select_auto_backup_folder_button`
 - **Analytics (Insights)**: `analytics_subject_error_card`, `analytics_focus_heatmap_card`
@@ -193,8 +196,15 @@
   - `StudyRepository.removeExactDuplicateTasks()` 會將完全重複的排程刪到剩 1 筆；於 `ScheduleViewModel.init`、`saveTask`、`confirmBatchImport` 與 `importFullBackup`（覆蓋／合併）全面防止重複匯入與重複新增。
   - UI 新增時程卡片衝突徽章（`task_conflict_badge_<id>`）、編輯器即時重複警告（`task_duplicate_warning_card`）／時段衝突警告（`task_conflict_warning_card`），以及批次匯入重複略過／衝突提示（`import_duplicate_notice`、`import_conflict_notice`）。
 
-1. **字體資源補齊（高優先）**
-   - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
+- **全面體驗優化、專屬本機日曆去重、字體與架構模組化（2026-12）**：
+  - **字體與語系對齊**：改採 bundled `Google Sans Flex`（`res/font/google_sans_flex.ttf`）負責英文與數字，全站 `TextStyle` 加上 `LocaleList("zh-Hant-TW")` 交由系統繁體中文 **Noto Sans CJK TC** 呈現中文（`font-util` 提供的 `noto_sans_tc.ttf` 僅含拉丁子集且缺 CJK 字形，已移除未使用的舊字型）；`res/xml/locales_config.xml` 收斂為 `zh-Hant-TW`，並於 `res/values/strings.xml` 補上衝突／去重文案資源。
+  - **小工具即時更新與查詢最佳化**：`PomodoroSessionDao` 新增 `getTodayFocusSessions(dateKey)`；`StudyPlannerWidgetUpdater.requestUpdate(context)` 於任務、番茄鐘、備份與專注目標變更後自動觸發 `updateAll`。
+  - **自動備份保留策略**：`AutoBackupWorker` 新增 `AutoBackupRetention`，同日重複執行改為直接覆寫同檔（`"wt"`），並自動清理最舊檔案最多保留 7 份。
+  - **衝堂／撞課檢測與專屬本機日曆完全重複清理**：`TaskConflictDetector` 擴充課表衝堂、單日任務撞課（排除 >24 小時長週期專案）及日曆事件簽章去重；課表（`course_conflict_badge_<id>`、表單與匯入警示）、時程清單（`task_course_conflict_badge_<id>`）、月曆（`cal_task_conflict_badge_<id>`）、甘特圖（`gantt_conflict_icon_<id>`）皆已標示衝突。`CalendarProviderDataSource.deduplicateDedicatedCalendarEvents` 僅清理 App 專屬本機日曆（`StudyPlanner`）內的完全重複事件（絕不動到個人／外部日曆），同步與啟動／手動掃描（篩選器 `scan_duplicate_tasks_button`）皆會觸發。
+  - **大型畫面模組化**：抽出 `ui/sync/SyncDialogs.kt`、`ui/timetable/TimetableSheets.kt`、`ui/pomodoro/PomodoroOverlayComponents.kt`。
+  - **單元測試補強**：新增課表衝堂、任務撞課、專屬日曆重複清理、自動備份保留、`getTodayFocusSessions` 及手動掃描重複按鈕測試（依使用者指示保留原 `namespace = "com.example"` 與註解依賴）。
+
+1. **字體資源補齊（已完成 Google Sans Flex + 系統 Noto Sans CJK TC 配對；後續若需完整內嵌繁中字重可改用自備子集化 TTF）**
 2. **套件名稱重構與未使用依賴清理（中優先）**
    - 正式發布前將預設 `namespace = "com.example"` 重構為正式套件名（同步更新 Manifest 與測試）。
    - 清理 `app/build.gradle.kts` 內註解掉且未使用的依賴（Firebase、CameraX、Retrofit、Moshi），但務必保留 `signingConfigs` / `signingConfig`。

@@ -233,6 +233,7 @@ fun TaskFilterBottomSheet(
   onSelectSync: (TaskSyncFilter) -> Unit,
   onSelectSort: (TaskSortOption) -> Unit,
   onResetFilters: () -> Unit,
+  onScanDuplicates: (() -> Unit)? = null,
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -280,7 +281,7 @@ fun TaskFilterBottomSheet(
       Column(
         modifier =
           Modifier.fillMaxWidth()
-            .heightIn(max = 420.dp)
+            .weight(1f, fill = false)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
@@ -432,6 +433,15 @@ fun TaskFilterBottomSheet(
         }
 
         Spacer(modifier = Modifier.height(4.dp))
+      }
+
+      if (onScanDuplicates != null) {
+        androidx.compose.material3.OutlinedButton(
+          onClick = onScanDuplicates,
+          modifier = Modifier.fillMaxWidth().testTag("scan_duplicate_tasks_button"),
+        ) {
+          Text("掃描並清理重複排程")
+        }
       }
 
       Button(

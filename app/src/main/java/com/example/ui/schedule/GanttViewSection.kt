@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -157,6 +158,8 @@ fun LazyListScope.ganttViewItems(
       GanttChartBoard(
         tasks = uiState.tasks,
         categoriesByKey = uiState.categoriesByKey,
+        conflictingTaskIds = uiState.conflictingTaskIds,
+        courseConflictingTaskNames = uiState.courseConflictingTaskNames,
         windowStartMillis = uiState.ganttWindowStartMillis,
         zoomRange = uiState.ganttZoomRange,
         onTaskClick = onTaskClick,
@@ -251,6 +254,8 @@ private fun GanttControlsCard(
 private fun GanttChartBoard(
   tasks: List<StudyTaskEntity>,
   categoriesByKey: Map<String, TaskCategoryEntity>,
+  conflictingTaskIds: Map<Long, List<Long>> = emptyMap(),
+  courseConflictingTaskNames: Map<Long, List<String>> = emptyMap(),
   windowStartMillis: Long,
   zoomRange: GanttZoomRange,
   onTaskClick: (StudyTaskEntity) -> Unit,
@@ -348,6 +353,10 @@ private fun GanttChartBoard(
         val catColor = StudySemanticColors.categoryColor(task.categoryKey, categoriesByKey)
         val catLabel = TaskCategoryEntity.resolveName(task.categoryKey, categoriesByKey)
         val parsedNotes = remember(task.notes) { NotesChecklistCodec.parse(task.notes) }
+        val hasConflict =
+          !task.isCompleted &&
+            ((conflictingTaskIds[task.id]?.isNotEmpty() == true) ||
+              (courseConflictingTaskNames[task.id]?.isNotEmpty() == true))
         val safeDue = maxOf(task.dueTimeMillis, task.startTimeMillis + 60 * 60 * 1000L)
         val overlapsWindow = safeDue >= windowStartMillis && task.startTimeMillis <= windowEndMillis
 
@@ -386,7 +395,16 @@ private fun GanttChartBoard(
                   else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
               )
+              if (hasConflict) {
+                Icon(
+                  imageVector = Icons.Default.WarningAmber,
+                  contentDescription = "時段衝突",
+                  tint = MaterialTheme.colorScheme.tertiary,
+                  modifier = Modifier.size(14.dp).testTag("gantt_conflict_icon_${task.id}"),
+                )
+              }
             }
             Spacer(modifier = Modifier.height(2.dp))
             Row(
@@ -481,8 +499,12 @@ private fun GanttChartBoard(
                       .clip(RoundedCornerShape(14.dp))
                       .background(barBaseColor.copy(alpha = if (task.isCompleted) 0.22f else 0.24f))
                       .border(
-                        width = 1.dp,
-                        color = barBaseColor.copy(alpha = if (task.isCompleted) 0.45f else 0.85f),
+                        width = if (hasConflict) 1.8.dp else 1.dp,
+                        color =
+                          when {
+                            hasConflict -> MaterialTheme.colorScheme.tertiary
+                            else -> barBaseColor.copy(alpha = if (task.isCompleted) 0.45f else 0.85f)
+                          },
                         shape = RoundedCornerShape(14.dp),
                       )
                       .clickable { onTaskClick(task) }

@@ -43,18 +43,20 @@ app/src/main/java/com/example/
 │   ├── model/                       # 列舉與狀態模型（分類、優先度、番茄鐘模式、主題、偏好設定）
 │   ├── preferences/                 # DataStore 使用者偏好儲存庫
 │   ├── repository/                  # StudyRepository 單一資料來源（CRUD、復原、日曆同步、備份還原）
-│   ├── calendar/                    # CalendarContract 讀寫與 WorkManager 背景日曆同步
+│   ├── calendar/                    # CalendarContract 讀寫、專屬本機日曆去重與 WorkManager 背景日曆同步
+│   ├── backup/                      # WorkManager 定期本機 JSON 自動備份（同日覆寫＋保留最新 7 份）
 │   └── reminder/                    # WorkManager 任務到期提醒與通知快速完成接收器
-├── domain/                          # 純 Kotlin 商業邏輯（CSV/JSON 解析、待辦編解碼、目標與偏差計算、備份編解碼）
+├── domain/                          # 純 Kotlin 商業邏輯（解析、待辦編解碼、目標與偏差計算、備份、衝突與去重檢測）
+├── widget/                          # Jetpack Glance 桌面小工具與即時更新工具（StudyPlannerWidgetUpdater）
 ├── ui/
 │   ├── StudyPlannerApp.kt           # 導覽列（手機 Bottom Bar / 寬螢幕 Navigation Rail）與 5 大分頁路由
 │   ├── components/                  # Expressive 分段清單元件、左滑刪除容器、載入更多列、通用按鈕與進度條
-│   ├── schedule/                    # 時程畫面、篩選器、編輯彈窗、類型管理、月曆與甘特圖區塊
-│   ├── pomodoro/                    # 番茄鐘畫面、前景服務、Live Updates 通知、鬧鐘排程與更新復原接收器
-│   ├── timetable/                   # 課表網格、學期管理與 CSV 匯入介面
+│   ├── schedule/                    # 時程畫面、篩選器（含手動掃描清理重複）、編輯彈窗、類型管理、月曆與甘特圖
+│   ├── pomodoro/                    # 番茄鐘畫面、抽離覆蓋／通知橫幅元件、前景服務、Live Updates、鬧鐘與復原接收器
+│   ├── timetable/                   # 課表網格、學期管理與抽離之 CSV 匯入／新增課程 Bottom Sheet
 │   ├── analytics/                   # 統計主畫面、Canvas 圖表與可收折近期紀錄清單
-│   ├── sync/                        # 設定、主題、日曆同步與 JSON 備份還原介面
-│   └── theme/                       # Material 3 色彩、字體排版與 Expressive 彈簧動畫參數
+│   ├── sync/                        # 設定、主題、日曆同步、JSON 備份與抽離之設定對話框
+│   └── theme/                       # Material 3 色彩、Google Sans Flex＋繁中字體排版與 Expressive 動畫參數
 └── util/                            # 日期、時間與偏差格式工具
 ```
 
@@ -135,8 +137,13 @@ app/src/main/java/com/example/
   - **自動去重**：新增／編輯／批次匯入／備份還原及進入時程頁時，系統會比對所有欄位完全相同的排程，自動將重複項目刪到剩一筆（優先保留已同步本機日曆或較早建立的項目），並防止重複匯入。
   - **時段衝突提醒**：未完成排程卡片會顯示「衝突 N」徽章；新增／編輯與 CSV/JSON 批次匯入預覽中也會即時提示時段重疊與重複略過項目。
 
-1. **字體資源補齊（高優先）**
-   - `res/font/` 目前僅有單一 `FontWeight.Normal` 的 `plus_jakarta_sans.ttf` 與 `jetbrains_mono.ttf`；需於本機補入 **Variable Font**（或 `Medium`/`SemiBold`/`Bold` 靜態字重）與繁體中文 **`Noto Sans TC`** 配對，並同步更新 `ui/theme/Type.kt`。
+- **全面體驗優化、專屬本機日曆去重、字體與架構模組化（2026-12）**：
+  - **字體與語系**：英數改用內嵌 **Google Sans Flex**，繁體中文透過 `zh-Hant-TW` 語系指定交由系統 **Noto Sans CJK TC** 呈現（避免下載僅含拉丁子集的字型或暴增 APK 容量）；語系設定檔對齊為 `zh-Hant-TW` 並補上衝突／去重字串資源。
+  - **小工具與自動備份升級**：桌面小工具改用僅查詢當日專注紀錄的高效 DAO 查詢，並於任務、番茄鐘、目標與備份變更後即時更新；定期自動備份改為同日覆寫並自動保留最新 7 份檔案。
+  - **衝堂／撞課提示與專屬日曆重複清理**：新增課表衝堂、單日任務撞課（略過超過 24 小時的長週期專案）檢測，於課表、時程清單、月曆與甘特圖同步顯示標記，並於篩選器提供「掃描並清理重複排程」按鈕；同步與掃描時也會自動清理 **App 專屬本機日曆（`StudyPlanner`）** 內的完全重複事件（絕不修改個人或外部日曆）。
+  - **模組化與測試補強**：拆出設定對話框、課表表單與番茄鐘覆蓋元件，並補齊課表衝堂、任務撞課、日曆重複清理、自動備份保留策略、今日專注查詢與手動掃描按鈕測試。
+
+1. **字體資源補齊（已完成 Google Sans Flex + 系統 Noto Sans CJK TC 配對；若未來需完整內嵌繁中字重可改用自備子集化 TTF）**
 2. **套件名稱重構與未使用依賴清理（中優先）**
    - 正式發布前將預設 `namespace = "com.example"` 重構為正式套件名（同步更新 Manifest 與測試）。
    - 清理 `app/build.gradle.kts` 內註解掉且未使用的依賴（Firebase、CameraX、Retrofit、Moshi），但務必保留 `signingConfigs` / `signingConfig`。
