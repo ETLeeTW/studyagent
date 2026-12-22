@@ -159,7 +159,6 @@ fun LazyListScope.ganttViewItems(
         tasks = uiState.tasks,
         categoriesByKey = uiState.categoriesByKey,
         conflictingTaskIds = uiState.conflictingTaskIds,
-        courseConflictingTaskNames = uiState.courseConflictingTaskNames,
         windowStartMillis = uiState.ganttWindowStartMillis,
         zoomRange = uiState.ganttZoomRange,
         onTaskClick = onTaskClick,
@@ -255,7 +254,6 @@ private fun GanttChartBoard(
   tasks: List<StudyTaskEntity>,
   categoriesByKey: Map<String, TaskCategoryEntity>,
   conflictingTaskIds: Map<Long, List<Long>> = emptyMap(),
-  courseConflictingTaskNames: Map<Long, List<String>> = emptyMap(),
   windowStartMillis: Long,
   zoomRange: GanttZoomRange,
   onTaskClick: (StudyTaskEntity) -> Unit,
@@ -354,9 +352,7 @@ private fun GanttChartBoard(
         val catLabel = TaskCategoryEntity.resolveName(task.categoryKey, categoriesByKey)
         val parsedNotes = remember(task.notes) { NotesChecklistCodec.parse(task.notes) }
         val hasConflict =
-          !task.isCompleted &&
-            ((conflictingTaskIds[task.id]?.isNotEmpty() == true) ||
-              (courseConflictingTaskNames[task.id]?.isNotEmpty() == true))
+          !task.isCompleted && (conflictingTaskIds[task.id]?.isNotEmpty() == true)
         val safeDue = maxOf(task.dueTimeMillis, task.startTimeMillis + 60 * 60 * 1000L)
         val overlapsWindow = safeDue >= windowStartMillis && task.startTimeMillis <= windowEndMillis
 

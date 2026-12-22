@@ -24,6 +24,7 @@ import com.example.data.model.ScreenOrientationMode
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.SyncResult
 import com.example.data.model.TaskCategory
+import com.example.data.model.TaskPriority
 import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.reminder.TaskReminderScheduler
 import com.example.domain.BackupRestoreResult
@@ -234,11 +235,100 @@ class StudyRepository(
     return calendarDataSource.deduplicateDedicatedCalendarEvents(linkedEventIds).size
   }
 
+  /**
+   * Attempts to delete exact duplicate events inside the dedicated local calendar, selected
+   * calendar, and all visible device calendars (including ones flagged read-only by the provider).
+   * OS-refused deletions are safely caught and returned in [CalendarProviderDataSource.CalendarDedupResult.blockedCount].
+   */
+  suspend fun deduplicateSyncedCalendarEventsDetailed(): CalendarProviderDataSource.CalendarDedupResult {
+    if (!calendarDataSource.hasCalendarPermissions()) {
+      return CalendarProviderDataSource.CalendarDedupResult(emptyList(), 0)
+    }
+    val prefs = preferencesRepository.getSnapshot()
+    val linkedEventIds =
+      taskDao.getActiveTasksOnce().mapNotNull { it.calendarEventId }.toSet()
+    val allCalendars = calendarDataSource.getAllCalendars()
+    val targetIds =
+      buildSet {
+        prefs.dedicatedCalendarId?.let(::add)
+        prefs.selectedCalendarId?.let(::add)
+        allCalendars
+          .filter { it.isDedicatedAppCalendar || it.id.toString() !in prefs.hiddenCalendarIds }
+          .forEach { add(it.id) }
+      }
+    return calendarDataSource.deduplicateCalendarEventsDetailed(targetIds, linkedEventIds)
+  }
+
+  suspend fun deduplicateSyncedCalendarEvents(): Int =
+    deduplicateSyncedCalendarEventsDetailed().deletedIds.size
+
   suspend fun restoreTask(task: StudyTaskEntity) {
     val restored = task.copy(isDeleted = false, updatedAtMillis = System.currentTimeMillis())
     val savedId = taskDao.insert(restored)
     TaskReminderScheduler.scheduleOrCancel(appContext, restored.copy(id = savedId))
     StudyPlannerWidgetUpdater.requestUpdate(appContext)
+  }
+
+  suspend fun restoreTasks(tasks: List<StudyTaskEntity>) {
+    if (tasks.isEmpty()) return
+    val now = System.currentTimeMillis()
+    tasks.forEach { task ->
+      val restored = task.copy(isDeleted = false, updatedAtMillis = now)
+      val savedId = taskDao.insert(restored)
+      TaskReminderScheduler.scheduleOrCancel(appContext, restored.copy(id = savedId))
+    }
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
+  }
+
+  data class BatchUpdateResult(
+    val updatedCount: Int,
+    val removedDuplicatesCount: Int,
+  )
+
+  /**
+   * Batch-updates selected active tasks. Passing null for a field leaves it unchanged.
+   * Only updates [courseName] when [updateCourseName] is true (so callers can distinguish
+   * "leave unchanged" from "clear course name").
+   */
+  suspend fun batchUpdateTasks(
+    taskIds: Set<Long>,
+    categoryKey: String? = null,
+    priority: TaskPriority? = null,
+    updateCourseName: Boolean = false,
+    courseName: String = "",
+    isCompleted: Boolean? = null,
+    syncEnabled: Boolean? = null,
+  ): BatchUpdateResult {
+    if (taskIds.isEmpty()) return BatchUpdateResult(0, 0)
+    val now = System.currentTimeMillis()
+    val cleanCourse = courseName.trim()
+    val targets = taskDao.getActiveTasksOnce().filter { it.id in taskIds }
+    targets.forEach { task ->
+      val updated =
+        task.copy(
+          categoryKey = categoryKey ?: task.categoryKey,
+          priority = priority ?: task.priority,
+          courseName = if (updateCourseName) cleanCourse else task.courseName,
+          isCompleted = isCompleted ?: task.isCompleted,
+          syncEnabled = syncEnabled ?: task.syncEnabled,
+          updatedAtMillis = now,
+        )
+      taskDao.update(updated)
+      TaskReminderScheduler.scheduleOrCancel(appContext, updated)
+    }
+    val removedDups = removeExactDuplicateTasks()
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
+    return BatchUpdateResult(updatedCount = targets.size, removedDuplicatesCount = removedDups)
+  }
+
+  suspend fun batchDeleteTasks(taskIds: Set<Long>): List<StudyTaskEntity> {
+    if (taskIds.isEmpty()) return emptyList()
+    val deleted = taskDao.getActiveTasksOnce().filter { it.id in taskIds }
+    deleted.forEach { task ->
+      deleteTask(task.id)
+    }
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
+    return deleted
   }
 
   suspend fun getAllCourses(): List<CourseScheduleEntity> = courseDao.getAllCourses()

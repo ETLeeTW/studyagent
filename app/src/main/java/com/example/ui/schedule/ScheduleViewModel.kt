@@ -83,8 +83,11 @@ data class ScheduleUiState(
   val ganttWindowStartMillis: Long = defaultGanttStartMillis(),
   val ganttZoomRange: GanttZoomRange = GanttZoomRange.TWO_WEEKS,
   val conflictingTaskIds: Map<Long, List<Long>> = emptyMap(),
-  val courseConflictingTaskNames: Map<Long, List<String>> = emptyMap(),
-)
+  val selectedTaskIds: Set<Long> = emptySet(),
+) {
+  val isSelectionMode: Boolean
+    get() = selectedTaskIds.isNotEmpty()
+}
 
 @Immutable
 data class ScheduleImportUiState(
@@ -121,6 +124,8 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   private val _snackbarMessage = MutableStateFlow<String?>(null)
   val snackbarMessage: StateFlow<String?> = _snackbarMessage
 
+  private val _selectedTaskIds = MutableStateFlow<Set<Long>>(emptySet())
+  private val _lastDeletedTasks = MutableStateFlow<List<StudyTaskEntity>>(emptyList())
   private val _lastDeletedTask = MutableStateFlow<StudyTaskEntity?>(null)
   val lastDeletedTask: StateFlow<StudyTaskEntity?> = _lastDeletedTask.asStateFlow()
 
@@ -160,6 +165,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         permissionRefreshTrigger,
         calendarDisplayStateFlow,
         visibleTaskLimit,
+        _selectedTaskIds,
       ) { values ->
         @Suppress("UNCHECKED_CAST")
         val allTasks = values[0] as List<StudyTaskEntity>
@@ -172,6 +178,10 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         val syncing = values[5] as Boolean
         val calState = values[7] as CalendarDisplayState
         val limit = (values[8] as Int).coerceAtLeast(SCHEDULE_PAGE_SIZE)
+        @Suppress("UNCHECKED_CAST")
+        val rawSelectedIds = values[9] as Set<Long>
+        val validActiveIds = allTasks.map { it.id }.toSet()
+        val selectedIds = rawSelectedIds.intersect(validActiveIds)
 
         val categories = rawCategories.ifEmpty { TaskCategoryEntity.defaults() }
         val categoriesByKey = categories.associateBy { it.categoryKey }
@@ -185,10 +195,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         val taskCourses =
           allTasks.map { it.courseName.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
         val conflictingIds = TaskConflictDetector.computeConflictingTaskIds(allTasks)
-        val latestSemester = courses.map { it.semester }.maxOrNull()
-        val activeSemesterCourses =
-          if (latestSemester != null) courses.filter { it.semester == latestSemester } else courses
-        val courseConflicts = TaskConflictDetector.computeTaskCourseConflicts(allTasks, activeSemesterCourses)
+        val taskEventIds = allTasks.mapNotNull { it.calendarEventId }.toSet()
+        val dedupedCalendarEvents =
+          TaskConflictDetector.deduplicateEventsForDisplay(
+            events = calState.events,
+            linkedEventIds = taskEventIds,
+          )
 
         ScheduleUiState(
           viewMode = calState.viewMode,
@@ -216,12 +228,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           displayedMonth = calState.month,
           selectedDateKey = calState.selectedDateKey,
           allDeviceCalendars = calState.calendars,
-          calendarEvents = calState.events,
+          calendarEvents = dedupedCalendarEvents,
           isLoadingCalendarEvents = calState.isLoading,
           ganttWindowStartMillis = calState.ganttStartMillis,
           ganttZoomRange = calState.ganttZoomRange,
           conflictingTaskIds = conflictingIds,
-          courseConflictingTaskNames = courseConflicts,
+          selectedTaskIds = selectedIds,
         )
       }
       .flowOn(Dispatchers.Default)
@@ -235,10 +247,10 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       repository.ensureCategoriesSeeded()
       val removedDuplicates = repository.removeExactDuplicateTasks()
-      val removedCalendarDuplicates = repository.deduplicateDedicatedCalendarEvents()
-      if (removedDuplicates > 0 || removedCalendarDuplicates > 0) {
+      val calResult = repository.deduplicateSyncedCalendarEventsDetailed()
+      if (removedDuplicates > 0 || calResult.deletedIds.isNotEmpty() || calResult.blockedCount > 0) {
         _snackbarMessage.value =
-          buildDuplicateCleanupMessage(removedDuplicates, removedCalendarDuplicates)
+          buildDuplicateCleanupMessage(removedDuplicates, calResult.deletedIds.size, calResult.blockedCount)
       }
     }
     refreshCalendarViewData()
@@ -247,24 +259,117 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   fun scanAndCleanDuplicateTasks() {
     viewModelScope.launch {
       val removedTasks = repository.removeExactDuplicateTasks()
-      val removedCalEvents = repository.deduplicateDedicatedCalendarEvents()
+      val calResult = repository.deduplicateSyncedCalendarEventsDetailed()
       _snackbarMessage.value =
-        if (removedTasks > 0 || removedCalEvents > 0) {
-          buildDuplicateCleanupMessage(removedTasks, removedCalEvents)
+        if (removedTasks > 0 || calResult.deletedIds.isNotEmpty() || calResult.blockedCount > 0) {
+          buildDuplicateCleanupMessage(removedTasks, calResult.deletedIds.size, calResult.blockedCount)
         } else {
-          "目前沒有完全重複的排程或專屬日曆事件"
+          "目前沒有完全重複的排程或日曆事件"
         }
-      if (removedCalEvents > 0) {
+      if (calResult.deletedIds.isNotEmpty()) {
         refreshCalendarViewData()
       }
     }
   }
 
-  private fun buildDuplicateCleanupMessage(removedTasks: Int, removedCalendarEvents: Int): String {
+  private fun buildDuplicateCleanupMessage(
+    removedTasks: Int,
+    removedCalendarEvents: Int,
+    blockedCalendarEvents: Int = 0,
+  ): String {
     val parts = mutableListOf<String>()
     if (removedTasks > 0) parts.add("$removedTasks 筆排程")
-    if (removedCalendarEvents > 0) parts.add("$removedCalendarEvents 筆專屬日曆重複事件")
-    return "已清理 ${parts.joinToString("、")}"
+    if (removedCalendarEvents > 0) parts.add("$removedCalendarEvents 筆日曆重複事件")
+    val base = if (parts.isNotEmpty()) "已清理 ${parts.joinToString("、")}" else "未清理可刪除項目"
+    return if (blockedCalendarEvents > 0) {
+      "$base（系統限制未刪 $blockedCalendarEvents 筆）"
+    } else {
+      base
+    }
+  }
+
+  fun enterSelectionMode(taskId: Long) {
+    _selectedTaskIds.update { it + taskId }
+  }
+
+  fun toggleTaskSelection(taskId: Long) {
+    _selectedTaskIds.update { current ->
+      if (taskId in current) current - taskId else current + taskId
+    }
+  }
+
+  fun toggleSelectAllVisible() {
+    val visibleIds = uiState.value.tasks.map { it.id }.toSet()
+    if (visibleIds.isEmpty()) return
+    _selectedTaskIds.update { current ->
+      if (visibleIds.all { it in current }) emptySet() else visibleIds
+    }
+  }
+
+  fun clearSelection() {
+    _selectedTaskIds.value = emptySet()
+  }
+
+  fun applyBatchEdit(
+    categoryKey: String?,
+    priority: TaskPriority?,
+    updateCourseName: Boolean,
+    courseName: String,
+    isCompleted: Boolean?,
+    syncEnabled: Boolean?,
+  ) {
+    val targets = _selectedTaskIds.value
+    if (targets.isEmpty()) return
+    viewModelScope.launch {
+      val result =
+        repository.batchUpdateTasks(
+          taskIds = targets,
+          categoryKey = categoryKey,
+          priority = priority,
+          updateCourseName = updateCourseName,
+          courseName = courseName,
+          isCompleted = isCompleted,
+          syncEnabled = syncEnabled,
+        )
+      clearSelection()
+      refreshCalendarViewData()
+      val dupSuffix =
+        if (result.removedDuplicatesCount > 0) "，並清理 ${result.removedDuplicatesCount} 筆重複"
+        else ""
+      _lastDeletedTasks.value = emptyList()
+      _lastDeletedTask.value = null
+      _snackbarMessage.value = "已批量更新 ${result.updatedCount} 項排程$dupSuffix"
+    }
+  }
+
+  fun toggleBatchComplete() {
+    val targets = _selectedTaskIds.value
+    if (targets.isEmpty()) return
+    val selectedTasks = uiState.value.allActiveTasks.filter { it.id in targets }
+    val targetCompleted = selectedTasks.any { !it.isCompleted }
+    applyBatchEdit(
+      categoryKey = null,
+      priority = null,
+      updateCourseName = false,
+      courseName = "",
+      isCompleted = targetCompleted,
+      syncEnabled = null,
+    )
+  }
+
+  fun deleteSelectedTasks() {
+    val targets = _selectedTaskIds.value
+    if (targets.isEmpty()) return
+    viewModelScope.launch {
+      val deleted = repository.batchDeleteTasks(targets)
+      clearSelection()
+      refreshCalendarViewData()
+      if (deleted.isNotEmpty()) {
+        _lastDeletedTasks.value = deleted
+        _lastDeletedTask.value = deleted.first()
+        _snackbarMessage.value = "已移除 ${deleted.size} 項排程"
+      }
+    }
   }
 
   fun setViewMode(mode: ScheduleViewMode) {
@@ -618,18 +723,23 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       repository.deleteTask(task.id)
       refreshCalendarViewData()
+      _lastDeletedTasks.value = listOf(task)
       _lastDeletedTask.value = task
       _snackbarMessage.value = "已移除「${task.title}」"
     }
   }
 
   fun undoLastDelete() {
-    val task = _lastDeletedTask.value ?: return
+    val tasks = _lastDeletedTasks.value.ifEmpty { listOfNotNull(_lastDeletedTask.value) }
+    if (tasks.isEmpty()) return
+    _lastDeletedTasks.value = emptyList()
     _lastDeletedTask.value = null
     viewModelScope.launch {
-      repository.restoreTask(task)
+      repository.restoreTasks(tasks)
       refreshCalendarViewData()
-      _snackbarMessage.value = "已復原「${task.title}」"
+      _snackbarMessage.value =
+        if (tasks.size == 1) "已復原「${tasks.first().title}」"
+        else "已復原 ${tasks.size} 項排程"
     }
   }
 
@@ -640,6 +750,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
       val result = repository.syncWithLocalCalendar()
       isSyncing.value = false
       refreshCalendarViewData()
+      _lastDeletedTasks.value = emptyList()
       _lastDeletedTask.value = null
       _snackbarMessage.value = result.message
     }
@@ -647,6 +758,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
 
   fun clearSnackbar() {
     _snackbarMessage.value = null
+    _lastDeletedTasks.value = emptyList()
     _lastDeletedTask.value = null
   }
 

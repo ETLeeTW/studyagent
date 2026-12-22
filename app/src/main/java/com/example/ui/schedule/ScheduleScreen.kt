@@ -14,9 +14,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,17 +47,23 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -93,11 +101,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
@@ -155,11 +166,22 @@ fun ScheduleScreen(
   var showCalendarFilterSheet by remember { mutableStateOf(false) }
   var showFilterSheet by remember { mutableStateOf(false) }
   var showCategoryManagerSheet by remember { mutableStateOf(false) }
+  var showBatchEditSheet by remember { mutableStateOf(false) }
+  var showBatchDeleteConfirm by remember { mutableStateOf(false) }
   var calendarDayLimit by remember(uiState.selectedDateKey) { mutableIntStateOf(CALENDAR_DAY_PAGE_SIZE) }
   var toolbarExpanded by rememberSaveable { mutableStateOf(true) }
   var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
 
-  PredictiveBackHandler(enabled = fabMenuExpanded) { progressFlow ->
+  PredictiveBackHandler(enabled = uiState.isSelectionMode) { progressFlow ->
+    try {
+      progressFlow.collect { }
+      viewModel.clearSelection()
+    } catch (_: CancellationException) {
+      // Gesture cancelled; keep selection mode active.
+    }
+  }
+
+  PredictiveBackHandler(enabled = !uiState.isSelectionMode && fabMenuExpanded) { progressFlow ->
     try {
       progressFlow.collect { }
       fabMenuExpanded = false
@@ -212,21 +234,66 @@ fun ScheduleScreen(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
     snackbarHost = { SnackbarHost(snackbarHostState) },
     topBar = {
-      MediumFlexibleTopAppBar(
-        title = {
-          Text(
-            text = "學習時程",
-            fontWeight = FontWeight.ExtraBold,
-          )
-        },
-        subtitle = {
-          Text(
-            text = StudyFormatters.formatDateOnly(System.currentTimeMillis()),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        },
-        scrollBehavior = scrollBehavior,
-        actions = {
+      if (uiState.isSelectionMode) {
+        val allVisibleSelected =
+          uiState.tasks.isNotEmpty() && uiState.tasks.all { it.id in uiState.selectedTaskIds }
+        TopAppBar(
+          title = {
+            Text(
+              text = "已選取 ${uiState.selectedTaskIds.size} 項",
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.testTag("selection_count_text"),
+            )
+          },
+          navigationIcon = {
+            IconButton(
+              onClick = { viewModel.clearSelection() },
+              modifier = Modifier.testTag("exit_selection_mode_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "取消選取",
+              )
+            }
+          },
+          actions = {
+            TextButton(
+              onClick = { viewModel.toggleSelectAllVisible() },
+              modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("toggle_select_all_button"),
+            ) {
+              Text(
+                text = if (allVisibleSelected) "取消全選" else "全選",
+                maxLines = 1,
+                softWrap = false,
+              )
+            }
+          },
+          colors =
+            TopAppBarDefaults.topAppBarColors(
+              containerColor = MaterialTheme.colorScheme.primaryContainer,
+              titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+              navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+              actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+        )
+      } else {
+        MediumFlexibleTopAppBar(
+          title = {
+            Text(
+              text = "學習時程",
+              fontWeight = FontWeight.ExtraBold,
+            )
+          },
+          subtitle = {
+            Text(
+              text = StudyFormatters.formatDateOnly(System.currentTimeMillis()),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          },
+          scrollBehavior = scrollBehavior,
+          actions = {
           IconButton(
             onClick = { viewModel.toggleShowCompleted() },
             modifier = Modifier.testTag("toggle_completed_button"),
@@ -268,7 +335,8 @@ fun ScheduleScreen(
           TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background
           ),
-      )
+        )
+      }
     },
   ) { innerPadding ->
     Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
@@ -375,13 +443,21 @@ fun ScheduleScreen(
                   items = uiState.displayedTasks,
                   key = { _, task -> task.id },
                 ) { index, task ->
+                  val isSelected = task.id in uiState.selectedTaskIds
                   ExpressiveSegmentedSwipeItem(
                     index = index,
                     totalCount = uiState.displayedTasks.size,
                     onSwipeRemove = { viewModel.deleteTask(task) },
+                    enableSwipe = !uiState.isSelectionMode,
                     containerColor =
-                      if (task.isCompleted) MaterialTheme.colorScheme.surfaceContainerLow
-                      else MaterialTheme.colorScheme.surfaceContainer,
+                      when {
+                        isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        task.isCompleted -> MaterialTheme.colorScheme.surfaceContainerLow
+                        else -> MaterialTheme.colorScheme.surfaceContainer
+                      },
+                    border =
+                      if (isSelected) BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary)
+                      else null,
                     tonalElevation = if (task.isCompleted) 0.dp else 1.dp,
                     removeLabel = "移除",
                     swipeTestTag = "task_swipe_${task.id}",
@@ -391,14 +467,26 @@ fun ScheduleScreen(
                       task = task,
                       categoriesByKey = uiState.categoriesByKey,
                       conflictCount = uiState.conflictingTaskIds[task.id]?.size ?: 0,
-                      courseConflictNames = uiState.courseConflictingTaskNames[task.id].orEmpty(),
-                      onToggleComplete = { viewModel.toggleTaskCompleted(task) },
+                      isSelectionMode = uiState.isSelectionMode,
+                      isSelected = isSelected,
+                      onToggleComplete = {
+                        if (uiState.isSelectionMode) {
+                          viewModel.toggleTaskSelection(task.id)
+                        } else {
+                          viewModel.toggleTaskCompleted(task)
+                        }
+                      },
                       onToggleChecklistItem = { itemIdx -> viewModel.toggleChecklistItem(task, itemIdx) },
                       onClick = {
-                        editingTask = task
-                        openBatchImportOnSheet = false
-                        showTaskSheet = true
+                        if (uiState.isSelectionMode) {
+                          viewModel.toggleTaskSelection(task.id)
+                        } else {
+                          editingTask = task
+                          openBatchImportOnSheet = false
+                          showTaskSheet = true
+                        }
                       },
+                      onLongClick = { viewModel.enterSelectionMode(task.id) },
                       onStartPomodoro = { onStartPomodoroForTask(task.id) },
                     )
                   }
@@ -434,10 +522,15 @@ fun ScheduleScreen(
                   )
                 },
                 onTaskClick = { task ->
-                  editingTask = task
-                  openBatchImportOnSheet = false
-                  showTaskSheet = true
+                  if (uiState.isSelectionMode) {
+                    viewModel.toggleTaskSelection(task.id)
+                  } else {
+                    editingTask = task
+                    openBatchImportOnSheet = false
+                    showTaskSheet = true
+                  }
                 },
+                onTaskLongClick = { task -> viewModel.enterSelectionMode(task.id) },
                 onDeleteTask = { task -> viewModel.deleteTask(task) },
                 dayItemLimit = calendarDayLimit,
                 onLoadMoreDayItems = { calendarDayLimit += CALENDAR_DAY_PAGE_SIZE },
@@ -487,61 +580,112 @@ fun ScheduleScreen(
         )
       }
 
-      Row(
-        modifier =
-          Modifier.align(Alignment.BottomEnd)
-            .padding(end = 16.dp, bottom = 16.dp)
-            .zIndex(2f),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        HorizontalFloatingToolbar(
-          expanded = isToolbarExpanded,
-          colors =
-            FloatingToolbarDefaults.standardFloatingToolbarColors(
-              toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-              toolbarContentColor = MaterialTheme.colorScheme.onSurface,
-            ),
+      if (uiState.isSelectionMode) {
+        Surface(
+          shape = RoundedCornerShape(28.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerHighest,
+          tonalElevation = 6.dp,
+          shadowElevation = 6.dp,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier =
+            Modifier.align(Alignment.BottomCenter)
+              .padding(horizontal = 16.dp, vertical = 16.dp)
+              .zIndex(2f)
+              .testTag("batch_action_bar"),
         ) {
-          IconButton(
-            onClick = { showFilterSheet = true },
-            modifier = Modifier.testTag("toolbar_filter_button"),
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(imageVector = Icons.Default.FilterList, contentDescription = "進階篩選排程")
-          }
-          IconButton(
-            onClick = { showCategoryManagerSheet = true },
-            modifier = Modifier.testTag("fab_menu_categories"),
-          ) {
-            Icon(imageVector = Icons.Default.Category, contentDescription = "管理任務類型")
+            Button(
+              onClick = { showBatchEditSheet = true },
+              shapes = ButtonDefaults.shapes(),
+              modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("batch_edit_button"),
+            ) {
+              Icon(imageVector = Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("批量編輯", maxLines = 1, softWrap = false)
+            }
+            IconButton(
+              onClick = { viewModel.toggleBatchComplete() },
+              modifier = Modifier.size(48.dp).testTag("batch_complete_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.DoneAll,
+                contentDescription = "批量切換完成狀態",
+                tint = MaterialTheme.colorScheme.tertiary,
+              )
+            }
+            IconButton(
+              onClick = { showBatchDeleteConfirm = true },
+              modifier = Modifier.size(48.dp).testTag("batch_delete_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Default.DeleteOutline,
+                contentDescription = "刪除選取的排程",
+                tint = MaterialTheme.colorScheme.error,
+              )
+            }
           }
         }
-
-        Button(
-          onClick = {
-            editingTask = null
-            openBatchImportOnSheet = false
-            showTaskSheet = true
-          },
-          shapes = ButtonDefaults.shapes(),
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.primary,
-              contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-          contentPadding =
-            if (isToolbarExpanded) PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-            else PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+      } else {
+        Row(
           modifier =
-            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-              .animateContentSize(animationSpec = ExpressiveMotion.spatialSpring())
-              .testTag("add_task_fab"),
+            Modifier.align(Alignment.BottomEnd)
+              .padding(end = 16.dp, bottom = 16.dp)
+              .zIndex(2f),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(imageVector = Icons.Default.Add, contentDescription = "新增排程", modifier = Modifier.size(20.dp))
-          AnimatedVisibility(visible = isToolbarExpanded) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("新增排程", maxLines = 1, softWrap = false)
+          HorizontalFloatingToolbar(
+            expanded = isToolbarExpanded,
+            colors =
+              FloatingToolbarDefaults.standardFloatingToolbarColors(
+                toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                toolbarContentColor = MaterialTheme.colorScheme.onSurface,
+              ),
+          ) {
+            IconButton(
+              onClick = { showFilterSheet = true },
+              modifier = Modifier.testTag("toolbar_filter_button"),
+            ) {
+              Icon(imageVector = Icons.Default.FilterList, contentDescription = "進階篩選排程")
+            }
+            IconButton(
+              onClick = { showCategoryManagerSheet = true },
+              modifier = Modifier.testTag("fab_menu_categories"),
+            ) {
+              Icon(imageVector = Icons.Default.Category, contentDescription = "管理任務類型")
+            }
+          }
+
+          Button(
+            onClick = {
+              editingTask = null
+              openBatchImportOnSheet = false
+              showTaskSheet = true
+            },
+            shapes = ButtonDefaults.shapes(),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+              ),
+            contentPadding =
+              if (isToolbarExpanded) PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+              else PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier =
+              Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .animateContentSize(animationSpec = ExpressiveMotion.spatialSpring())
+                .testTag("add_task_fab"),
+          ) {
+            Icon(imageVector = Icons.Default.Add, contentDescription = "新增排程", modifier = Modifier.size(20.dp))
+            AnimatedVisibility(visible = isToolbarExpanded) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("新增排程", maxLines = 1, softWrap = false)
+              }
             }
           }
         }
@@ -648,6 +792,56 @@ fun ScheduleScreen(
       onUpdateCategory = viewModel::updateCategory,
       onDeleteCategory = viewModel::deleteCategory,
       onDismiss = { showCategoryManagerSheet = false },
+    )
+  }
+
+  if (showBatchEditSheet && uiState.isSelectionMode) {
+    BatchEditTasksBottomSheet(
+      selectedCount = uiState.selectedTaskIds.size,
+      categories = uiState.categories,
+      categoriesByKey = uiState.categoriesByKey,
+      courseSuggestions = uiState.courseSuggestions,
+      onApply = { categoryKey, priority, updateCourseName, courseName, isCompleted, syncEnabled ->
+        viewModel.applyBatchEdit(
+          categoryKey = categoryKey,
+          priority = priority,
+          updateCourseName = updateCourseName,
+          courseName = courseName,
+          isCompleted = isCompleted,
+          syncEnabled = syncEnabled,
+        )
+        showBatchEditSheet = false
+      },
+      onDismiss = { showBatchEditSheet = false },
+    )
+  }
+
+  if (showBatchDeleteConfirm && uiState.isSelectionMode) {
+    AlertDialog(
+      onDismissRequest = { showBatchDeleteConfirm = false },
+      title = { Text("刪除選取的排程") },
+      text = { Text("確定要移除選取的 ${uiState.selectedTaskIds.size} 項排程嗎？移除後可在下方提示點選「復原」。") },
+      confirmButton = {
+        Button(
+          onClick = {
+            viewModel.deleteSelectedTasks()
+            showBatchDeleteConfirm = false
+          },
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.error,
+              contentColor = MaterialTheme.colorScheme.onError,
+            ),
+          modifier = Modifier.testTag("confirm_batch_delete_button"),
+        ) {
+          Text("刪除")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showBatchDeleteConfirm = false }) {
+          Text("取消")
+        }
+      },
     )
   }
 }
@@ -817,16 +1011,18 @@ private fun OverviewMetricPill(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun StudyTaskRowContent(
   task: StudyTaskEntity,
   categoriesByKey: Map<String, TaskCategoryEntity>,
   conflictCount: Int = 0,
-  courseConflictNames: List<String> = emptyList(),
+  isSelectionMode: Boolean = false,
+  isSelected: Boolean = false,
   onToggleComplete: () -> Unit,
   onToggleChecklistItem: (Int) -> Unit,
   onClick: () -> Unit,
+  onLongClick: () -> Unit = {},
   onStartPomodoro: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -835,12 +1031,24 @@ private fun StudyTaskRowContent(
   val prioColor = StudySemanticColors.priorityColor(task.priority, LocalIsDarkTheme.current)
   val isOverdue = !task.isCompleted && task.dueTimeMillis < System.currentTimeMillis()
   val parsedNotes = remember(task.notes) { NotesChecklistCodec.parse(task.notes) }
+  val haptic = LocalHapticFeedback.current
 
   Box(
     modifier =
       modifier.fillMaxWidth()
         .animateContentSize(animationSpec = ExpressiveMotion.spatialSpring())
-        .clickable(onClick = onClick)
+        .combinedClickable(
+          onClick = onClick,
+          onLongClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onLongClick()
+          },
+        )
+        .semantics {
+          if (isSelectionMode) {
+            selected = isSelected
+          }
+        }
         .testTag("task_card_${task.id}"),
   ) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp)) {
@@ -850,56 +1058,81 @@ private fun StudyTaskRowContent(
             .height(52.dp)
             .align(Alignment.CenterVertically)
             .clip(RoundedCornerShape(4.dp))
-            .background(catColor)
+            .background(if (isSelected) MaterialTheme.colorScheme.primary else catColor)
       )
 
-      val checkBg by
-        animateColorAsState(
-          targetValue =
-            if (task.isCompleted) MaterialTheme.colorScheme.tertiary
-            else MaterialTheme.colorScheme.surfaceContainerHighest,
-          animationSpec = ExpressiveMotion.fastSpring(),
-          label = "task_check_bg_${task.id}",
-        )
-      val checkScale by
-        animateFloatAsState(
-          targetValue = if (task.isCompleted) 1.0f else 0.94f,
-          animationSpec = ExpressiveMotion.fastSpring(),
-          label = "task_check_scale_${task.id}",
-        )
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier =
-          Modifier.align(Alignment.Top)
-            .size(48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onToggleComplete)
-            .semantics {
-              contentDescription = if (task.isCompleted) "標記為未完成" else "標記為已完成"
-            }
-            .testTag("task_check_${task.id}"),
-      ) {
-        Surface(
-          shape = RoundedCornerShape(if (task.isCompleted) 10.dp else 14.dp),
-          color = checkBg,
-          border =
-            if (task.isCompleted) null
-            else BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+      if (isSelectionMode) {
+        Box(
+          contentAlignment = Alignment.Center,
           modifier =
-            Modifier.size(26.dp)
-              .graphicsLayer {
-                scaleX = checkScale
-                scaleY = checkScale
-              },
+            Modifier.align(Alignment.Top)
+              .size(48.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .clickable(onClick = onToggleComplete)
+              .semantics {
+                contentDescription = if (isSelected) "取消選取此任務" else "選取此任務"
+              }
+              .testTag("task_select_${task.id}"),
         ) {
-          Box(contentAlignment = Alignment.Center) {
-            if (task.isCompleted) {
-              Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onTertiary,
-                modifier = Modifier.size(16.dp),
-              )
+          Icon(
+            imageVector =
+              if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+            contentDescription = null,
+            tint =
+              if (isSelected) MaterialTheme.colorScheme.primary
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(26.dp),
+          )
+        }
+      } else {
+        val checkBg by
+          animateColorAsState(
+            targetValue =
+              if (task.isCompleted) MaterialTheme.colorScheme.tertiary
+              else MaterialTheme.colorScheme.surfaceContainerHighest,
+            animationSpec = ExpressiveMotion.fastSpring(),
+            label = "task_check_bg_${task.id}",
+          )
+        val checkScale by
+          animateFloatAsState(
+            targetValue = if (task.isCompleted) 1.0f else 0.94f,
+            animationSpec = ExpressiveMotion.fastSpring(),
+            label = "task_check_scale_${task.id}",
+          )
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.align(Alignment.Top)
+              .size(48.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .clickable(onClick = onToggleComplete)
+              .semantics {
+                contentDescription = if (task.isCompleted) "標記為未完成" else "標記為已完成"
+              }
+              .testTag("task_check_${task.id}"),
+        ) {
+          Surface(
+            shape = RoundedCornerShape(if (task.isCompleted) 10.dp else 14.dp),
+            color = checkBg,
+            border =
+              if (task.isCompleted) null
+              else BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+            modifier =
+              Modifier.size(26.dp)
+                .graphicsLayer {
+                  scaleX = checkScale
+                  scaleY = checkScale
+                },
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              if (task.isCompleted) {
+                Icon(
+                  imageVector = Icons.Default.Check,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onTertiary,
+                  modifier = Modifier.size(16.dp),
+                )
+              }
             }
           }
         }
@@ -1026,38 +1259,6 @@ private fun StudyTaskRowContent(
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.SemiBold,
                   color = MaterialTheme.colorScheme.onTertiaryContainer,
-                )
-              }
-            }
-          }
-
-          if (courseConflictNames.isNotEmpty() && !task.isCompleted) {
-            val previewNames = courseConflictNames.take(2).joinToString("、")
-            Surface(
-              shape = RoundedCornerShape(6.dp),
-              color = MaterialTheme.colorScheme.secondaryContainer,
-              border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
-              modifier =
-                Modifier.semantics {
-                  contentDescription = "與課表「$previewNames」時段衝突"
-                }.testTag("task_course_conflict_badge_${task.id}"),
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Default.WarningAmber,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                  modifier = Modifier.size(12.dp),
-                )
-                Text(
-                  text = "撞課 ${courseConflictNames.size}",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
               }
             }

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
@@ -2135,5 +2136,270 @@ class StudyPlannerTest {
       .assertIsDisplayed()
       .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
     composeTestRule.waitForIdle()
+  }
+
+  @Test
+  fun `calendar sync conflict detector links matching events and deduplicates across calendars`() {
+    val start = 1_766_300_000_000L
+    val end = start + 3_600_000L
+    val eventDedicated =
+      LocalCalendarEvent(
+        id = 10L,
+        calendarId = 100L, // dedicated app calendar
+        calendarDisplayName = "學程規劃",
+        calendarColor = 0,
+        title = "[作業] 演算法",
+        description = "第一題",
+        location = "演算法",
+        startTimeMillis = start,
+        endTimeMillis = end,
+        allDay = false,
+        dirty = false,
+      )
+    val eventPersonalDup =
+      eventDedicated.copy(
+        id = 20L,
+        calendarId = 200L, // synced personal writable calendar
+        calendarDisplayName = "個人日曆",
+      )
+    val eventReadOnlyDup =
+      eventDedicated.copy(
+        id = 30L,
+        calendarId = 300L, // read-only external calendar (must never be deleted)
+        calendarDisplayName = "唯讀日曆",
+      )
+
+    // Matching unlinked event prefers dedicated calendar
+    val matched =
+      TaskConflictDetector.findMatchingUnlinkedEvent(
+        title = "[作業] 演算法",
+        description = "第一題",
+        location = "演算法",
+        startTimeMillis = start,
+        endTimeMillis = end,
+        events = listOf(eventPersonalDup, eventDedicated),
+        linkedEventIds = emptySet(),
+        preferredCalendarId = 100L,
+      )
+    assertEquals(10L, matched?.id)
+
+    // Already linked event is skipped
+    val matchedSkippingLinked =
+      TaskConflictDetector.findMatchingUnlinkedEvent(
+        title = "[作業] 演算法",
+        description = "第一題",
+        location = "演算法",
+        startTimeMillis = start,
+        endTimeMillis = end,
+        events = listOf(eventPersonalDup, eventDedicated),
+        linkedEventIds = setOf(10L),
+        preferredCalendarId = 100L,
+      )
+    assertEquals(20L, matchedSkippingLinked?.id)
+
+    // Cross-calendar dedup keeps linked/preferred event and only marks writable duplicates for deletion
+    val crossDups =
+      TaskConflictDetector.findCrossCalendarDuplicateEvents(
+        events = listOf(eventDedicated, eventPersonalDup, eventReadOnlyDup),
+        linkedEventIds = setOf(10L),
+        preferredCalendarId = 100L,
+        deletableCalendarIds = setOf(100L, 200L),
+      )
+    assertEquals(listOf(20L), crossDups.map { it.id })
+
+    // Display dedup keeps exactly 1 entry preferring linked event id
+    val displayDeduped =
+      TaskConflictDetector.deduplicateEventsForDisplay(
+        events = listOf(eventPersonalDup, eventDedicated, eventReadOnlyDup),
+        linkedEventIds = setOf(10L),
+      )
+    assertEquals(listOf(10L), displayDeduped.map { it.id })
+  }
+
+  @Test
+  fun `repository batchUpdateTasks updates only requested fields and cleans duplicates`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val repo = app.repository
+    val now = System.currentTimeMillis()
+
+    val existingExamId =
+      repo.saveTask(
+        StudyTaskEntity(
+          title = "批量重複驗證",
+          courseName = "演算法",
+          categoryKey = TaskCategory.KEY_EXAM,
+          priority = TaskPriority.HIGH,
+          notes = "相同備註",
+          startTimeMillis = now,
+          dueTimeMillis = now + 3_600_000L,
+        )
+      )
+    val dupCandidateId =
+      repo.saveTask(
+        StudyTaskEntity(
+          title = "批量重複驗證",
+          courseName = "演算法",
+          categoryKey = TaskCategory.KEY_HOMEWORK,
+          priority = TaskPriority.HIGH,
+          notes = "相同備註",
+          startTimeMillis = now,
+          dueTimeMillis = now + 3_600_000L,
+        )
+      )
+    val otherId =
+      repo.saveTask(
+        StudyTaskEntity(
+          title = "批量保留欄位",
+          courseName = "線性代數",
+          categoryKey = TaskCategory.KEY_HOMEWORK,
+          priority = TaskPriority.LOW,
+          notes = "保留原本備註與優先度",
+          startTimeMillis = now + 7_200_000L,
+          dueTimeMillis = now + 10_800_000L,
+        )
+      )
+
+    val result =
+      repo.batchUpdateTasks(
+        taskIds = setOf(dupCandidateId, otherId),
+        categoryKey = TaskCategory.KEY_EXAM,
+      )
+    assertEquals(2, result.updatedCount)
+    assertEquals(1, result.removedDuplicatesCount)
+
+    val active = repo.getActiveTasksOnce()
+    // Exactly 1 copy of 批量重複驗證 remains
+    assertEquals(1, active.count { it.title == "批量重複驗證" })
+    // Other task has category changed while untouched fields remain intact
+    val updatedOther = active.first { it.id == otherId }
+    assertEquals(TaskCategory.KEY_EXAM, updatedOther.categoryKey)
+    assertEquals(TaskPriority.LOW, updatedOther.priority)
+    assertEquals("線性代數", updatedOther.courseName)
+    assertEquals("保留原本備註與優先度", updatedOther.notes)
+    // Original exam row should still exist (or kept row is EXAM)
+    assertTrue(active.any { it.title == "批量重複驗證" && it.categoryKey == TaskCategory.KEY_EXAM })
+    assertTrue(existingExamId > 0L)
+  }
+
+  @Test
+  fun `repository batchDeleteTasks and restoreTasks preserve ids and fields`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val repo = app.repository
+    val now = System.currentTimeMillis()
+
+    val id1 =
+      repo.saveTask(
+        StudyTaskEntity(
+          title = "批量刪除_1",
+          categoryKey = TaskCategory.KEY_HOMEWORK,
+          notes = "筆記1",
+          startTimeMillis = now,
+          dueTimeMillis = now + 3_600_000L,
+        )
+      )
+    val id2 =
+      repo.saveTask(
+        StudyTaskEntity(
+          title = "批量刪除_2",
+          categoryKey = TaskCategory.KEY_PROJECT,
+          notes = "筆記2",
+          startTimeMillis = now + 3_600_000L,
+          dueTimeMillis = now + 7_200_000L,
+        )
+      )
+
+    val deleted = repo.batchDeleteTasks(setOf(id1, id2))
+    assertEquals(2, deleted.size)
+    assertTrue(repo.getActiveTasksOnce().none { it.id == id1 || it.id == id2 })
+
+    repo.restoreTasks(deleted)
+    val restored = repo.getActiveTasksOnce().filter { it.id == id1 || it.id == id2 }
+    assertEquals(2, restored.size)
+    assertEquals("筆記1", restored.first { it.id == id1 }.notes)
+    assertEquals("筆記2", restored.first { it.id == id2 }.notes)
+  }
+
+  @Test
+  fun `schedule long press enters selection mode and batch edits category`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val now = System.currentTimeMillis()
+
+    val (id1, id2) = runBlocking {
+      val existing = app.repository.activeTasks.first()
+      existing.forEach { app.repository.deleteTask(it.id) }
+      val first =
+        app.repository.saveTask(
+          StudyTaskEntity(
+            title = "批量編輯測試_A",
+            categoryKey = TaskCategory.KEY_HOMEWORK,
+            startTimeMillis = now,
+            dueTimeMillis = now + 3_600_000L,
+          )
+        )
+      val second =
+        app.repository.saveTask(
+          StudyTaskEntity(
+            title = "批量編輯測試_B",
+            categoryKey = TaskCategory.KEY_PROJECT,
+            startTimeMillis = now + 7_200_000L,
+            dueTimeMillis = now + 10_800_000L,
+          )
+        )
+      first to second
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("empty_add_task_button").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("task_card_$id1"))
+    composeTestRule.onNodeWithTag("task_card_$id1").performTouchInput { longClick() }
+    waitForTagDisplayed("batch_action_bar")
+    composeTestRule.onNodeWithText("已選取 1 項").assertIsDisplayed()
+
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("task_card_$id2"))
+    composeTestRule
+      .onNodeWithTag("task_card_$id2")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithText("已選取 2 項").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithText("已選取 2 項").assertIsDisplayed()
+
+    composeTestRule
+      .onNodeWithTag("batch_edit_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    waitForTagDisplayed("batch_edit_sheet")
+
+    composeTestRule
+      .onNodeWithTag("batch_category_${TaskCategory.KEY_EXAM}")
+      .performScrollTo()
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithText("套用至 2 項排程").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule
+      .onNodeWithTag("apply_batch_edit_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("batch_edit_sheet").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule.waitUntil(timeoutMillis = 10_000L) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      composeTestRule.onAllNodesWithTag("batch_action_bar").fetchSemanticsNodes().isEmpty()
+    }
+    val updatedTasks = runBlocking {
+      app.repository.getActiveTasksOnce().filter { it.id == id1 || it.id == id2 }
+    }
+    assertEquals(2, updatedTasks.size)
+    assertTrue(updatedTasks.all { it.categoryKey == TaskCategory.KEY_EXAM })
   }
 }

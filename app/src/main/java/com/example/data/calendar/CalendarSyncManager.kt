@@ -9,6 +9,7 @@ import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.SyncResult
 import com.example.data.model.TaskCategory
 import com.example.data.preferences.SyncPreferencesRepository
+import com.example.domain.TaskConflictDetector
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -56,9 +57,38 @@ class CalendarSyncManager(
           calendarId
         }
 
+      val allCalendars = calendarDataSource.getAllCalendars()
+      val targetCalendarIds =
+        buildSet {
+          dedicatedCalendar?.id?.let(::add)
+          add(calendarId)
+          allCalendars
+            .filter { it.id.toString() !in prefs.hiddenCalendarIds }
+            .forEach { add(it.id) }
+        }
+
       val now = System.currentTimeMillis()
       val windowStart = now - 30L * 24 * 60 * 60 * 1000
       val windowEnd = now + 180L * 24 * 60 * 60 * 1000
+
+      // Clean exact duplicate active Room tasks first so identical rows never push duplicate events.
+      val initialActiveTasks = taskDao.getActiveTasksOnce()
+      val duplicateTasksToRemove = TaskConflictDetector.findExactDuplicatesToRemove(initialActiveTasks)
+      val duplicateTaskIds = duplicateTasksToRemove.map { it.id }.toSet()
+      val keeperEventIds =
+        initialActiveTasks
+          .filter { it.id !in duplicateTaskIds }
+          .mapNotNull { it.calendarEventId }
+          .toSet()
+      var dedupedTaskCount = 0
+      duplicateTasksToRemove.forEach { dup ->
+        val dupEventId = dup.calendarEventId
+        if (dupEventId != null && dupEventId !in keeperEventIds) {
+          calendarDataSource.deleteEvent(dupEventId)
+        }
+        taskDao.hardDelete(dup.id)
+        dedupedTaskCount++
+      }
 
       val primaryEvents = calendarDataSource.getEventsForCalendar(calendarId, windowStart, windowEnd)
       val dedicatedEvents =
@@ -77,7 +107,11 @@ class CalendarSyncManager(
       var deleted = 0
       var conflicts = 0
 
-      val linkedEventIds = mutableSetOf<Long>()
+      val linkedEventIds =
+        localTasks
+          .filter { !it.isDeleted }
+          .mapNotNull { it.calendarEventId }
+          .toMutableSet()
 
       for (task in localTasks) {
         if (!task.syncEnabled) {
@@ -113,10 +147,33 @@ class CalendarSyncManager(
         }
 
         if (eventId == null) {
+          val formattedTitle = task.calendarTitle(categoriesByKey)
+          val existingMatch =
+            TaskConflictDetector.findMatchingUnlinkedEvent(
+              title = formattedTitle,
+              description = task.notes,
+              location = task.courseName,
+              startTimeMillis = task.startTimeMillis,
+              endTimeMillis = task.dueTimeMillis,
+              events = events,
+              linkedEventIds = linkedEventIds,
+              preferredCalendarId = newEventTargetCalendarId,
+            )
+          if (existingMatch != null) {
+            taskDao.update(
+              task.copy(
+                calendarEventId = existingMatch.id,
+                lastSyncedAtMillis = now,
+                lastSyncedHash = existingMatch.contentHash(),
+              )
+            )
+            linkedEventIds.add(existingMatch.id)
+            continue
+          }
           val newEventId =
             calendarDataSource.insertEvent(
               calendarId = newEventTargetCalendarId,
-              title = task.calendarTitle(categoriesByKey),
+              title = formattedTitle,
               description = task.notes,
               location = task.courseName,
               startTimeMillis = task.startTimeMillis,
@@ -146,38 +203,33 @@ class CalendarSyncManager(
           val appModifiedSinceSync = task.updatedAtMillis > (task.lastSyncedAtMillis ?: 0L)
           when (prefs.conflictStrategy) {
             ConflictStrategy.APP_WINS -> {
-              val recreatedId =
-                calendarDataSource.insertEvent(
-                  calendarId = calendarId,
-                  title = task.calendarTitle(categoriesByKey),
+              val formattedTitle = task.calendarTitle(categoriesByKey)
+              val existingMatch =
+                TaskConflictDetector.findMatchingUnlinkedEvent(
+                  title = formattedTitle,
                   description = task.notes,
                   location = task.courseName,
                   startTimeMillis = task.startTimeMillis,
                   endTimeMillis = task.dueTimeMillis,
+                  events = events,
+                  linkedEventIds = linkedEventIds,
+                  preferredCalendarId = calendarId,
                 )
-              if (recreatedId != null) {
+              if (existingMatch != null) {
                 taskDao.update(
                   task.copy(
-                    calendarEventId = recreatedId,
+                    calendarEventId = existingMatch.id,
                     lastSyncedAtMillis = now,
-                    lastSyncedHash = task.calendarContentHash(categoriesByKey),
+                    lastSyncedHash = existingMatch.contentHash(),
                   )
                 )
-                linkedEventIds.add(recreatedId)
-                pushed++
+                linkedEventIds.add(existingMatch.id)
                 conflicts++
-              }
-            }
-            ConflictStrategy.CALENDAR_WINS -> {
-              taskDao.hardDelete(task.id)
-              deleted++
-            }
-            ConflictStrategy.LATEST_WINS -> {
-              if (appModifiedSinceSync) {
+              } else {
                 val recreatedId =
                   calendarDataSource.insertEvent(
                     calendarId = calendarId,
-                    title = task.calendarTitle(categoriesByKey),
+                    title = formattedTitle,
                     description = task.notes,
                     location = task.courseName,
                     startTimeMillis = task.startTimeMillis,
@@ -194,6 +246,59 @@ class CalendarSyncManager(
                   linkedEventIds.add(recreatedId)
                   pushed++
                   conflicts++
+                }
+              }
+            }
+            ConflictStrategy.CALENDAR_WINS -> {
+              taskDao.hardDelete(task.id)
+              deleted++
+            }
+            ConflictStrategy.LATEST_WINS -> {
+              if (appModifiedSinceSync) {
+                val formattedTitle = task.calendarTitle(categoriesByKey)
+                val existingMatch =
+                  TaskConflictDetector.findMatchingUnlinkedEvent(
+                    title = formattedTitle,
+                    description = task.notes,
+                    location = task.courseName,
+                    startTimeMillis = task.startTimeMillis,
+                    endTimeMillis = task.dueTimeMillis,
+                    events = events,
+                    linkedEventIds = linkedEventIds,
+                    preferredCalendarId = calendarId,
+                  )
+                if (existingMatch != null) {
+                  taskDao.update(
+                    task.copy(
+                      calendarEventId = existingMatch.id,
+                      lastSyncedAtMillis = now,
+                      lastSyncedHash = existingMatch.contentHash(),
+                    )
+                  )
+                  linkedEventIds.add(existingMatch.id)
+                  conflicts++
+                } else {
+                  val recreatedId =
+                    calendarDataSource.insertEvent(
+                      calendarId = calendarId,
+                      title = formattedTitle,
+                      description = task.notes,
+                      location = task.courseName,
+                      startTimeMillis = task.startTimeMillis,
+                      endTimeMillis = task.dueTimeMillis,
+                    )
+                  if (recreatedId != null) {
+                    taskDao.update(
+                      task.copy(
+                        calendarEventId = recreatedId,
+                        lastSyncedAtMillis = now,
+                        lastSyncedHash = task.calendarContentHash(categoriesByKey),
+                      )
+                    )
+                    linkedEventIds.add(recreatedId)
+                    pushed++
+                    conflicts++
+                  }
                 }
               } else {
                 taskDao.hardDelete(task.id)
@@ -254,15 +359,41 @@ class CalendarSyncManager(
         }
       }
 
-      val removedDedicatedDupIds =
-        calendarDataSource.deduplicateDedicatedCalendarEvents(linkedEventIds = linkedEventIds).toSet()
-      var dedupedCalendarCount = removedDedicatedDupIds.size
-      val remainingEvents = events.filter { it.id !in removedDedicatedDupIds }
+      // 1) Deduplicate exact duplicate events inside every synced/visible calendar (attempting
+      //    deletion even if flagged read-only; OS-refused deletions are counted transparently).
+      val perCalDedup =
+        calendarDataSource.deduplicateCalendarEventsDetailed(
+          calendarIds = targetCalendarIds,
+          linkedEventIds = linkedEventIds,
+        )
+      val removedPerCalDupIds = perCalDedup.deletedIds.toMutableSet()
+      var dedupedCalendarCount = removedPerCalDupIds.size
+      var blockedCalendarCount = perCalDedup.blockedCount
+
+      // 2) Deduplicate exact duplicate events across synced calendars (keeping linked/preferred).
+      val eventsAfterPerCal = events.filter { it.id !in removedPerCalDupIds }
+      val crossDuplicates =
+        TaskConflictDetector.findCrossCalendarDuplicateEvents(
+          events = eventsAfterPerCal,
+          linkedEventIds = linkedEventIds,
+          preferredCalendarId = dedicatedCalendar?.id ?: calendarId,
+          deletableCalendarIds = targetCalendarIds,
+        )
+      crossDuplicates.forEach { dup ->
+        if (calendarDataSource.deleteEvent(dup.id)) {
+          removedPerCalDupIds.add(dup.id)
+          dedupedCalendarCount++
+        } else {
+          blockedCalendarCount++
+        }
+      }
+
+      val remainingEvents = events.filter { it.id !in removedPerCalDupIds }
 
       val activeTaskSigs =
         taskDao
           .getActiveTasksOnce()
-          .map(com.example.domain.TaskConflictDetector::contentSignature)
+          .map(TaskConflictDetector::contentSignature)
           .toMutableSet()
 
       for (event in remainingEvents) {
@@ -284,11 +415,13 @@ class CalendarSyncManager(
               lastSyncedAtMillis = now,
               lastSyncedHash = event.contentHash(),
             )
-          val sig = com.example.domain.TaskConflictDetector.contentSignature(importedTask)
+          val sig = TaskConflictDetector.contentSignature(importedTask)
           if (sig in activeTaskSigs) {
-            if (dedicatedCalendar != null && event.calendarId == dedicatedCalendar.id) {
+            if (event.calendarId in targetCalendarIds) {
               if (calendarDataSource.deleteEvent(event.id)) {
                 dedupedCalendarCount++
+              } else {
+                blockedCalendarCount++
               }
             }
             continue
@@ -307,7 +440,9 @@ class CalendarSyncManager(
           if (pulled > 0) parts.add("更新 $pulled 筆")
           if (imported > 0) parts.add("匯入 $imported 筆")
           if (deleted > 0) parts.add("移除 $deleted 筆")
+          if (dedupedTaskCount > 0) parts.add("清理重複排程 $dedupedTaskCount 筆")
           if (dedupedCalendarCount > 0) parts.add("清理日曆重複 $dedupedCalendarCount 筆")
+          if (blockedCalendarCount > 0) parts.add("系統限制未刪 $blockedCalendarCount 筆")
           if (conflicts > 0) parts.add("解決衝突 $conflicts 筆")
           if (parts.isEmpty()) {
             append("資料皆為最新狀態")
@@ -322,7 +457,7 @@ class CalendarSyncManager(
         pushedCount = pushed,
         pulledCount = pulled,
         importedCount = imported,
-        deletedCount = deleted + dedupedCalendarCount,
+        deletedCount = deleted + dedupedTaskCount + dedupedCalendarCount,
         conflictsResolved = conflicts,
         timestampMillis = now,
         message = summary,

@@ -111,6 +111,8 @@ fun ExpressiveSegmentedSwipeItem(
   tonalElevation: Dp = 0.dp,
   removeLabel: String = "移除",
   swipeTestTag: String? = null,
+  enableSwipe: Boolean = true,
+  border: androidx.compose.foundation.BorderStroke? = null,
   content: @Composable (shape: Shape) -> Unit,
 ) {
   val haptic = LocalHapticFeedback.current
@@ -174,18 +176,20 @@ fun ExpressiveSegmentedSwipeItem(
   SwipeToDismissBox(
     state = dismissState,
     enableDismissFromStartToEnd = false,
-    enableDismissFromEndToStart = true,
+    enableDismissFromEndToStart = enableSwipe,
     modifier =
       modifier
         .fillMaxWidth()
         .semantics {
-          customActions =
-            listOf(
-              CustomAccessibilityAction(label = removeLabel) {
-                currentOnRemove()
-                true
-              }
-            )
+          if (enableSwipe) {
+            customActions =
+              listOf(
+                CustomAccessibilityAction(label = removeLabel) {
+                  currentOnRemove()
+                  true
+                }
+              )
+          }
         }
         .let { base -> if (swipeTestTag != null) base.testTag(swipeTestTag) else base },
     backgroundContent = {
@@ -239,6 +243,7 @@ fun ExpressiveSegmentedSwipeItem(
       shape = shape,
       color = containerColor,
       tonalElevation = tonalElevation,
+      border = border,
       modifier = Modifier.fillMaxWidth(),
     ) {
       content(shape)

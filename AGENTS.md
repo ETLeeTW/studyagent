@@ -41,13 +41,14 @@
 ### Schedule Tab (時程：清單 / 月曆 / 甘特圖 / 分類 / 篩選)
 | Feature | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
-| Screen & List pagination | `ui/schedule/ScheduleScreen.kt` | `ScheduleScreen`, `StudyTaskRowContent`, Undo Snackbar (`"復原"`), `ExpressiveSegmentedSwipeItem` left-swipe delete, `ExpressiveLoadMoreFooter`. |
-| State, Filters & Undo | `ui/schedule/ScheduleViewModel.kt` | `SCHEDULE_PAGE_SIZE = 6`, `ScheduleViewMode`, `ScheduleUiState` (`displayedTasks`, `remainingTaskCount`), `loadMoreTasks`, `collapseTasks`, `undoLastDelete`, category CRUD, CSV/JSON batch import. |
+| Screen & List pagination | `ui/schedule/ScheduleScreen.kt` | `ScheduleScreen`, `StudyTaskRowContent`, contextual selection `TopAppBar` + `PredictiveBackHandler`, bottom `batch_action_bar`, Undo Snackbar (`"復原"`), `ExpressiveSegmentedSwipeItem` left-swipe delete, `ExpressiveLoadMoreFooter`. |
+| State, Filters & Undo | `ui/schedule/ScheduleViewModel.kt` | `SCHEDULE_PAGE_SIZE = 6`, `ScheduleViewMode`, `ScheduleUiState` (`displayedTasks`, `remainingTaskCount`, `selectedTaskIds`, `isSelectionMode`), `loadMoreTasks`, `collapseTasks`, `enterSelectionMode`/`toggleTaskSelection`/`toggleSelectAllVisible`/`clearSelection`, `applyBatchEdit`/`toggleBatchComplete`/`deleteSelectedTasks`, multi-task `undoLastDelete`, category CRUD, CSV/JSON batch import. |
 | Pure Filter/Sort logic | `ui/schedule/ScheduleFilterModels.kt` | `ScheduleFilterState`, `filterAndSortTasks(...)` (search, multi-category, priority, status, due date, course, sync, sort). |
 | Filter Bar & Sheet | `ui/schedule/TaskFilterBottomSheet.kt` | `ScheduleSearchAndFilterBar`, `TaskFilterBottomSheet`. |
 | Add / Edit Task + Batch Import | `ui/schedule/TaskEditorBottomSheet.kt` | `TaskEditorBottomSheet` (single task + checklist + reminder + delete button `onDelete`, CSV/JSON batch tab). |
+| Batch Edit Sheet | `ui/schedule/BatchEditTasksBottomSheet.kt` | `BatchEditTasksBottomSheet` (opt-in multi-task edit for category, priority, course name, completion status, local calendar sync). |
 | Custom Categories CRUD | `ui/schedule/CategoryManagerBottomSheet.kt` | `CategoryManagerBottomSheet` (create/edit/delete default & custom categories; deleted categories reassign tasks to `OTHER`). |
-| Monthly Calendar View | `ui/schedule/CalendarViewSection.kt` | `CALENDAR_DAY_PAGE_SIZE = 6`, `calendarViewItems`, `MonthlyCalendarCard`, `LocalCalendarEventCard`, `CalendarTaskAgendaCard` (swipeable), `CalendarVisibilityFilterSheet`. |
+| Monthly Calendar View | `ui/schedule/CalendarViewSection.kt` | `CALENDAR_DAY_PAGE_SIZE = 6`, `calendarViewItems` (supports `onTaskLongClick`), `MonthlyCalendarCard`, `LocalCalendarEventCard`, `CalendarTaskAgendaCard` (swipeable + multi-select), `CalendarVisibilityFilterSheet`. |
 | Gantt Timeline View | `ui/schedule/GanttViewSection.kt` | `ganttViewItems` (zoom ranges, day headers, task bars). |
 
 ### Pomodoro Tab (番茄鐘：記憶體＋持久化倒數 / Live Updates 通知)
@@ -84,7 +85,7 @@
 ### Shared UI Components & Theme
 | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|
-| `ui/components/ExpressiveListComponents.kt` | `rememberExpressiveSegmentedShape` (`20.dp` outer / `4.dp` inner), `ExpressiveSegmentedSwipeItem` (`EndToStart` left-swipe remove + error lerp + haptic + TalkBack action), `ExpressiveSegmentedSurface`, `ExpressiveLoadMoreFooter`. |
+| `ui/components/ExpressiveListComponents.kt` | `rememberExpressiveSegmentedShape` (`20.dp` outer / `4.dp` inner), `ExpressiveSegmentedSwipeItem` (`EndToStart` left-swipe remove + optional `enableSwipe` / `border` + error lerp + haptic + TalkBack action), `ExpressiveSegmentedSurface`, `ExpressiveLoadMoreFooter`. |
 | `ui/components/ExpressiveComponents.kt` | `ExpressiveConnectedSegmentedRow`, `ExpressiveDropdownField`, `ExpressiveSectionCard`, `ExpressivePillButton`, `ExpressiveWavyProgressBar`, `ExpressiveMorphingLoader`, `ExpressiveFloatingToolbar`. |
 | `ui/components/ReassignSessionTaskSheet.kt` | `ReassignSessionTaskSheet` (used by both Pomodoro & Analytics session rows). |
 | `ui/theme/Theme.kt`, `Color.kt`, `Type.kt` | `StudyPlannerTheme`, `ExpressiveMotion` springs, `StudySemanticColors`, `GoogleSansFlexFamily` (`R.font.google_sans_flex`) + `LocaleList("zh-Hant-TW")` system Noto Sans CJK TC fallback, `MonoTimerTextStyle`, `MonoBadgeTextStyle`. |
@@ -92,13 +93,13 @@
 ### Data, Persistence, Calendar, Reminders & Domain
 | Layer | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
-| Repository (SSOT) | `data/repository/StudyRepository.kt` | Coordinates DAOs, Calendar sync, `deduplicateDedicatedCalendarEvents`, `removeExactDuplicateTasks`, reminders, category CRUD, `restoreTask`, `deleteSemester`, backup export/import, and `StudyPlannerWidgetUpdater.requestUpdate`. |
+| Repository (SSOT) | `data/repository/StudyRepository.kt` | Coordinates DAOs, Calendar sync, `deduplicateSyncedCalendarEventsDetailed`/`deduplicateSyncedCalendarEvents`, `deduplicateDedicatedCalendarEvents`, `removeExactDuplicateTasks`, `batchUpdateTasks`/`batchDeleteTasks`/`restoreTasks`, reminders, category CRUD, `restoreTask`, `deleteSemester`, backup export/import, and `StudyPlannerWidgetUpdater.requestUpdate`. |
 | Room Schema (v5) | `data/local/StudyDatabase.kt` | Entities: `StudyTaskEntity`, `CourseScheduleEntity`, `PomodoroSessionEntity`, `TaskCategoryEntity`. Migrations `1_2`, `2_3`, `3_4`, `4_5`. |
 | Room Entities | `data/local/StudyEntities.kt` | Table definitions, `TaskCategoryEntity.resolveName(...)`, `PomodoroSessionEntity.inferredPlannedSeconds()`. |
 | Room DAOs | `data/local/StudyDaos.kt` | `StudyTaskDao` (soft-delete when `calendarEventId != null`), `CourseScheduleDao`, `PomodoroSessionDao` (incl. `getTodayFocusSessions`), `TaskCategoryDao.deleteCategoryWithReassignment`. |
 | Models / Enums | `data/model/StudyModels.kt` | `TaskCategory` (default keys + `KEY_OTHER`), `TaskPriority`, `PomodoroMode`, `ThemeMode`, `ThemePalette`, `ScreenOrientationMode`, `SyncPreferencesState`. |
 | App Preferences | `data/preferences/SyncPreferencesRepository.kt` | DataStore (`sync_preferences`): theme, orientation, selected/hidden calendars, pomodoro durations, focus goals, saved semesters. |
-| Calendar Sync | `data/calendar/CalendarSyncManager.kt`, `CalendarProviderDataSource.kt`, `CalendarSyncWorker.kt` | Two-way local `CalendarContract` sync + `deduplicateDedicatedCalendarEvents` (scoped strictly to app's dedicated local calendar `"StudyPlanner"`). |
+| Calendar Sync | `data/calendar/CalendarSyncManager.kt`, `CalendarProviderDataSource.kt`, `CalendarSyncWorker.kt` | Two-way local `CalendarContract` sync; links matching unlinked events instead of inserting duplicates; attempts duplicate cleanup on all synced/visible calendars (`CalendarDedupResult` / `deduplicateCalendarEventsDetailed`) and reports OS-refused deletions transparently (`系統限制未刪 N 筆`). |
 | Auto Backup | `data/backup/AutoBackupWorker.kt` | `AutoBackupRetention` (same-day overwrite + keep newest 7 managed JSON files), `AutoBackupScheduler` (WorkManager). |
 | Glance Widget | `widget/StudyPlannerWidget.kt` | `StudyPlannerWidgetUpdater.requestUpdate(context)` + `getTodayFocusSessions(dateKey)` optimized snapshot query. |
 | Task Reminders | `data/reminder/TaskReminderScheduler.kt`, `TaskReminderWorker.kt`, `TaskReminderActionReceiver.kt` | WorkManager due-time notifications + mark-complete notification action. |
@@ -110,7 +111,8 @@
 ## 3. High-Frequency `testTag` Reference
 
 - **Bottom Nav / Rail**: `nav_tab_schedule`, `nav_tab_pomodoro`, `nav_tab_timetable`, `nav_tab_analytics`, `nav_tab_settings`
-- **Schedule**: `schedule_lazy_column`, `schedule_view_list`, `schedule_view_calendar`, `schedule_view_gantt`, `schedule_search_input`, `clear_schedule_search_button`, `open_schedule_filter_button`, `scan_duplicate_tasks_button`, `add_task_fab`, `empty_add_task_button`, `task_swipe_<id>`, `task_card_<id>`, `task_check_<id>`, `task_conflict_badge_<id>`, `task_course_conflict_badge_<id>`, `load_more_tasks_button`, `collapse_tasks_button`, `editor_delete_task_button`
+- **Schedule**: `schedule_lazy_column`, `schedule_view_list`, `schedule_view_calendar`, `schedule_view_gantt`, `schedule_search_input`, `clear_schedule_search_button`, `open_schedule_filter_button`, `scan_duplicate_tasks_button`, `add_task_fab`, `empty_add_task_button`, `task_swipe_<id>`, `task_card_<id>`, `task_check_<id>`, `task_select_<id>`, `task_conflict_badge_<id>`, `load_more_tasks_button`, `collapse_tasks_button`, `editor_delete_task_button`
+- **Schedule Batch Edit / Multi-Select**: `selection_count_text`, `exit_selection_mode_button`, `toggle_select_all_button`, `batch_action_bar`, `batch_edit_button`, `batch_complete_button`, `batch_delete_button`, `confirm_batch_delete_button`, `batch_edit_sheet`, `batch_category_unchanged`, `batch_category_<key>`, `batch_priority_unchanged`, `batch_priority_<name>`, `batch_course_checkbox`, `batch_course_input`, `batch_status_unchanged/unfinished/completed`, `batch_sync_unchanged/enabled/disabled`, `apply_batch_edit_button`
 - **Calendar View**: `monthly_calendar_card`, `open_calendar_filter_button`, `cal_load_more_button`, `cal_collapse_button`, `cal_task_swipe_<id>`, `cal_task_conflict_badge_<id>`
 - **Gantt View**: `gantt_controls_card`, `gantt_chart_board`, `gantt_conflict_icon_<id>`
 - **Pomodoro**: `pomodoro_lazy_column`, `pomodoro_timer_text`, `pomodoro_fullscreen_button`, `pomodoro_load_more_focus_button`, `pomodoro_collapse_focus_button`, `pomodoro_load_more_break_button`, `pomodoro_collapse_break_button`
@@ -203,6 +205,24 @@
   - **衝堂／撞課檢測與專屬本機日曆完全重複清理**：`TaskConflictDetector` 擴充課表衝堂、單日任務撞課（排除 >24 小時長週期專案）及日曆事件簽章去重；課表（`course_conflict_badge_<id>`、表單與匯入警示）、時程清單（`task_course_conflict_badge_<id>`）、月曆（`cal_task_conflict_badge_<id>`）、甘特圖（`gantt_conflict_icon_<id>`）皆已標示衝突。`CalendarProviderDataSource.deduplicateDedicatedCalendarEvents` 僅清理 App 專屬本機日曆（`StudyPlanner`）內的完全重複事件（絕不動到個人／外部日曆），同步與啟動／手動掃描（篩選器 `scan_duplicate_tasks_button`）皆會觸發。
   - **大型畫面模組化**：抽出 `ui/sync/SyncDialogs.kt`、`ui/timetable/TimetableSheets.kt`、`ui/pomodoro/PomodoroOverlayComponents.kt`。
   - **單元測試補強**：新增課表衝堂、任務撞課、專屬日曆重複清理、自動備份保留、`getTodayFocusSessions` 及手動掃描重複按鈕測試（依使用者指示保留原 `namespace = "com.example"` 與註解依賴）。
+
+- **本機日曆同步完全重複全面整理與移除撞課顯示（2026-12）**：
+  - `TaskConflictDetector` 新增 `findMatchingUnlinkedEvent`、`findCrossCalendarDuplicateEvents` 與 `deduplicateEventsForDisplay`。
+  - `CalendarSyncManager.syncNow()` 先清理完全重複的 Room 排程（保護仍被保留排程引用的 `calendarEventId`），新增／重建遠端事件前優先連結既有完全相同事件；同步後會清理專屬本機日曆與已選取之可寫入同步日曆內部及跨日曆的完全重複事件（不動唯讀日曆）。
+  - `CalendarProviderDataSource.deduplicateCalendarEvents` 支援多個可寫入日曆，`StudyRepository.deduplicateSyncedCalendarEvents()` 供啟動與手動掃描呼叫；`ScheduleViewModel` 與 `CalendarViewSection` 顯示層同步去重並比對原始／含分類前綴標題，避免出現雙胞胎項目。
+  - 依使用者要求移除時程清單、月曆與甘特圖上的「撞課」顯示與 `courseConflictingTaskNames` 計算（保留課表衝堂與任務時段衝突提醒）。
+
+- **全同步日曆重複清理嘗試與長按多選批量編輯排程（2026-12）**：
+  - **全同步日曆嘗試去重**：`CalendarProviderDataSource` 新增 `CalendarDedupResult(deletedIds, blockedCount)` 與 `deduplicateCalendarEventsDetailed`，移除 Kotlin 端 `isWritable` 預先過濾，改對所有專屬／已選取／可見本機日曆嘗試刪除完全重複事件，若遭系統拒絕則安全捕捉並於同步／掃描結果顯示「`系統限制未刪 N 筆`」。
+  - **長按多選與批量編輯**：`ScheduleScreen` 與 `CalendarViewSection` 支援長按（含觸覺回饋）進入多選模式，顯示上下文選取 `TopAppBar`（含 `PredictiveBackHandler` 返回退出、全選／取消全選、窄螢幕不裁切排版）、底部 `batch_action_bar`（批量編輯、快速切換完成狀態、確認刪除＋多筆「復原」Snackbar）。
+  - **批量編輯表單**：新增 `ui/schedule/BatchEditTasksBottomSheet.kt`（`.weight(1f, fill = false)` 固定底部套用鈕），支援選擇性覆寫類型、優先順序、課程名稱、完成狀態與本機日曆同步；`StudyRepository.batchUpdateTasks` 僅修改指定欄位並自動重新排程提醒、清理完全重複與更新小工具。
+  - **元件擴充與測試**：`ExpressiveSegmentedSwipeItem` 新增 `enableSwipe` 與 `border` 參數；`StudyPlannerTest.kt` 新增 `batchUpdateTasks`、`batchDeleteTasks`/`restoreTasks` 與長按批量改類型 UI 測試。
+
+- **全同步日曆重複清理嘗試與長按多選批量編輯排程（2026-12）**：
+  - **全同步日曆嘗試去重**：`CalendarProviderDataSource` 新增 `CalendarDedupResult(deletedIds, blockedCount)` 與 `deduplicateCalendarEventsDetailed`，移除 Kotlin 端 `isWritable` 預先過濾，改對所有專屬／已選取／可見本機日曆嘗試刪除完全重複事件，若遭系統拒絕則安全捕捉並於同步／掃描結果顯示「`系統限制未刪 N 筆`」。
+  - **長按多選與批量編輯**：`ScheduleScreen` 與 `CalendarViewSection` 支援長按（含觸覺回饋）進入多選模式，顯示上下文選取 `TopAppBar`（含 `PredictiveBackHandler` 返回退出、全選／取消全選、窄螢幕不裁切排版）、底部 `batch_action_bar`（批量編輯、快速切換完成狀態、確認刪除＋多筆「復原」Snackbar）。
+  - **批量編輯表單**：新增 `ui/schedule/BatchEditTasksBottomSheet.kt`（`.weight(1f, fill = false)` 固定底部套用鈕），支援選擇性覆寫類型、優先順序、課程名稱、完成狀態與本機日曆同步；`StudyRepository.batchUpdateTasks` 僅修改指定欄位並自動重新排程提醒、清理完全重複與更新小工具。
+  - **元件擴充與測試**：`ExpressiveSegmentedSwipeItem` 新增 `enableSwipe` 與 `border` 參數；`StudyPlannerTest.kt` 新增 `batchUpdateTasks`、`batchDeleteTasks`/`restoreTasks` 與長按批量改類型 UI 測試。
 
 1. **字體資源補齊（已完成 Google Sans Flex + 系統 Noto Sans CJK TC 配對；後續若需完整內嵌繁中字重可改用自備子集化 TTF）**
 2. **套件名稱重構與未使用依賴清理（中優先）**

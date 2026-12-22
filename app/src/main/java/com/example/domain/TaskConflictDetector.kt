@@ -430,4 +430,107 @@ object TaskConflictDetector {
       }
     return toRemove
   }
+
+  /**
+   * Finds an existing unlinked local calendar event matching a task's prospective content signature,
+   * preferring [preferredCalendarId] so sync links instead of inserting a duplicate event.
+   */
+  fun findMatchingUnlinkedEvent(
+    title: String,
+    description: String,
+    location: String,
+    startTimeMillis: Long,
+    endTimeMillis: Long,
+    events: List<LocalCalendarEvent>,
+    linkedEventIds: Set<Long>,
+    preferredCalendarId: Long? = null,
+  ): LocalCalendarEvent? {
+    val safeEnd =
+      if (endTimeMillis > startTimeMillis) endTimeMillis
+      else startTimeMillis + 60 * 60 * 1000L
+    val targetSig =
+      CalendarEventSignature(
+        title = title.trim(),
+        description = description.replace("\r\n", "\n").trim(),
+        location = location.trim(),
+        startTimeMillis = startTimeMillis,
+        endTimeMillis = safeEnd,
+        allDay = false,
+      )
+    return events
+      .filter { it.id !in linkedEventIds && eventSignature(it) == targetSig }
+      .minWithOrNull(
+        compareBy<LocalCalendarEvent>(
+          { if (preferredCalendarId != null && it.calendarId == preferredCalendarId) 0 else 1 },
+          { it.id },
+        )
+      )
+  }
+
+  /**
+   * Finds exact duplicate events across multiple calendars (e.g. same event existing in both the
+   * dedicated app calendar and the selected synced local calendar). Keeps the single best event per
+   * identical signature (linked > [preferredCalendarId] > smallest event id) and only returns
+   * duplicates whose calendarId is in [deletableCalendarIds].
+   */
+  fun findCrossCalendarDuplicateEvents(
+    events: List<LocalCalendarEvent>,
+    linkedEventIds: Set<Long> = emptySet(),
+    preferredCalendarId: Long? = null,
+    deletableCalendarIds: Set<Long> = emptySet(),
+  ): List<LocalCalendarEvent> {
+    if (events.size <= 1 || deletableCalendarIds.isEmpty()) return emptyList()
+    val toRemove = mutableListOf<LocalCalendarEvent>()
+    events
+      .groupBy(::eventSignature)
+      .values
+      .filter { it.size > 1 }
+      .forEach { group ->
+        val keeper =
+          group.minWith(
+            compareBy<LocalCalendarEvent>(
+              { if (it.id in linkedEventIds) 0 else 1 },
+              { if (preferredCalendarId != null && it.calendarId == preferredCalendarId) 0 else 1 },
+              { it.id },
+            )
+          )
+        group.forEach { candidate ->
+          if (candidate.id != keeper.id && candidate.calendarId in deletableCalendarIds) {
+            toRemove.add(candidate)
+          }
+        }
+      }
+    return toRemove
+  }
+
+  /**
+   * Deduplicates calendar events for UI display, keeping one best entry per identical signature
+   * (preferring events linked to Room tasks, then smallest id).
+   */
+  fun deduplicateEventsForDisplay(
+    events: List<LocalCalendarEvent>,
+    linkedEventIds: Set<Long> = emptySet(),
+  ): List<LocalCalendarEvent> {
+    if (events.size <= 1) return events
+    val keepersBySig =
+      events
+        .groupBy(::eventSignature)
+        .mapValues { (_, group) ->
+          group.minWith(
+            compareBy<LocalCalendarEvent>(
+              { if (it.id in linkedEventIds) 0 else 1 },
+              { it.id },
+            )
+          )
+        }
+    val seen = mutableSetOf<CalendarEventSignature>()
+    val result = mutableListOf<LocalCalendarEvent>()
+    events.forEach { event ->
+      val sig = eventSignature(event)
+      if (seen.add(sig)) {
+        result.add(keepersBySig.getValue(sig))
+      }
+    }
+    return result
+  }
 }

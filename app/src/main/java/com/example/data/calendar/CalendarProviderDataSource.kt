@@ -467,10 +467,57 @@ class CalendarProviderDataSource(private val context: Context) {
       }.getOrDefault(emptyList())
     }
 
+  data class CalendarDedupResult(
+    val deletedIds: List<Long>,
+    val blockedCount: Int,
+  )
+
+  /**
+   * Attempts to delete exact duplicate events inside every specified calendar (including local or
+   * synced calendars flagged read-only by the provider). If Android's CalendarProvider refuses a
+   * deletion due to OS-level ownership rules, it is safely caught and counted in [blockedCount].
+   */
+  suspend fun deduplicateCalendarEventsDetailed(
+    calendarIds: Set<Long>,
+    linkedEventIds: Set<Long> = emptySet(),
+  ): CalendarDedupResult =
+    withContext(Dispatchers.IO) {
+      if (!hasCalendarPermissions() || calendarIds.isEmpty()) {
+        return@withContext CalendarDedupResult(emptyList(), 0)
+      }
+      val existingIds =
+        getAllCalendars()
+          .filter { it.id in calendarIds }
+          .map { it.id }
+          .toSet()
+      val deletedIds = mutableListOf<Long>()
+      var blockedCount = 0
+      existingIds.forEach { calId ->
+        val events = getAllEventsForCalendar(calId)
+        val duplicates =
+          com.example.domain.TaskConflictDetector.findExactDuplicateCalendarEvents(
+            events = events,
+            linkedEventIds = linkedEventIds,
+          )
+        duplicates.forEach { dup ->
+          if (deleteEvent(dup.id)) {
+            deletedIds.add(dup.id)
+          } else {
+            blockedCount++
+          }
+        }
+      }
+      CalendarDedupResult(deletedIds = deletedIds, blockedCount = blockedCount)
+    }
+
+  suspend fun deduplicateCalendarEvents(
+    calendarIds: Set<Long>,
+    linkedEventIds: Set<Long> = emptySet(),
+  ): List<Long> = deduplicateCalendarEventsDetailed(calendarIds, linkedEventIds).deletedIds
+
   /**
    * Deletes exact duplicate events strictly inside the app's own dedicated local calendar
    * ([DEDICATED_ACCOUNT_NAME]), leaving one keeper per identical group.
-   * Never modifies any personal or external calendars.
    */
   suspend fun deduplicateDedicatedCalendarEvents(
     linkedEventIds: Set<Long> = emptySet(),
@@ -479,19 +526,7 @@ class CalendarProviderDataSource(private val context: Context) {
       if (!hasCalendarPermissions()) return@withContext emptyList()
       val dedicated = getAllCalendars().firstOrNull { it.isDedicatedAppCalendar }
         ?: return@withContext emptyList()
-      val events = getAllEventsForCalendar(dedicated.id)
-      val duplicates =
-        com.example.domain.TaskConflictDetector.findExactDuplicateCalendarEvents(
-          events = events,
-          linkedEventIds = linkedEventIds,
-        )
-      val deletedIds = mutableListOf<Long>()
-      duplicates.forEach { dup ->
-        if (deleteEvent(dup.id)) {
-          deletedIds.add(dup.id)
-        }
-      }
-      deletedIds
+      deduplicateCalendarEvents(setOf(dedicated.id), linkedEventIds)
     }
 
   suspend fun deleteEvent(eventId: Long): Boolean =

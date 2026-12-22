@@ -1,9 +1,11 @@
 package com.example.ui.schedule
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,7 +57,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,6 +97,7 @@ fun LazyListScope.calendarViewItems(
   onOpenCalendarFilter: () -> Unit,
   onRequestCalendarPermission: () -> Unit,
   onTaskClick: (StudyTaskEntity) -> Unit,
+  onTaskLongClick: (StudyTaskEntity) -> Unit = {},
   onDeleteTask: (StudyTaskEntity) -> Unit = {},
   dayItemLimit: Int = CALENDAR_DAY_PAGE_SIZE,
   onLoadMoreDayItems: () -> Unit = {},
@@ -158,14 +165,33 @@ fun LazyListScope.calendarViewItems(
   }
 
   val dayEvents =
-    uiState.calendarEvents
-      .filter { event -> eventFallsOnDate(event, uiState.selectedDateKey) }
-      .distinctBy { Triple(it.calendarId, it.id, it.startTimeMillis) }
+    com.example.domain.TaskConflictDetector.deduplicateEventsForDisplay(
+      events = uiState.calendarEvents.filter { event -> eventFallsOnDate(event, uiState.selectedDateKey) },
+      linkedEventIds = uiState.allActiveTasks.mapNotNull { it.calendarEventId }.toSet(),
+    )
   val linkedEventIds = dayEvents.map { it.id }.toSet()
+  val dayEventSigs = dayEvents.map(com.example.domain.TaskConflictDetector::eventSignature).toSet()
   val dayTasks =
     uiState.allActiveTasks.filter { task ->
-      dateKeyOfMillis(task.startTimeMillis) == uiState.selectedDateKey &&
-        (task.calendarEventId == null || task.calendarEventId !in linkedEventIds)
+      if (dateKeyOfMillis(task.startTimeMillis) != uiState.selectedDateKey) return@filter false
+      if (task.calendarEventId != null && task.calendarEventId in linkedEventIds) return@filter false
+      val safeEnd =
+        if (task.dueTimeMillis > task.startTimeMillis) task.dueTimeMillis
+        else task.startTimeMillis + 60 * 60 * 1000L
+      val desc = task.notes.replace("\r\n", "\n").trim()
+      val loc = task.courseName.trim()
+      val rawSig =
+        com.example.domain.CalendarEventSignature(
+          title = task.title.trim(),
+          description = desc,
+          location = loc,
+          startTimeMillis = task.startTimeMillis,
+          endTimeMillis = safeEnd,
+          allDay = false,
+        )
+      val formattedSig =
+        rawSig.copy(title = task.calendarTitle(uiState.categoriesByKey).trim())
+      rawSig !in dayEventSigs && formattedSig !in dayEventSigs
     }
 
   val totalDayCount = dayEvents.size + dayTasks.size
@@ -227,10 +253,18 @@ fun LazyListScope.calendarViewItems(
       key = { _, task -> "cal_task_${task.id}" },
     ) { index, task ->
       val groupIndex = visibleEvents.size + index
+      val isSelected = task.id in uiState.selectedTaskIds
       ExpressiveSegmentedSwipeItem(
         index = groupIndex,
         totalCount = visibleTotal,
         onSwipeRemove = { onDeleteTask(task) },
+        enableSwipe = !uiState.isSelectionMode,
+        containerColor =
+          if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+          else MaterialTheme.colorScheme.surfaceContainerLow,
+        border =
+          if (isSelected) BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary)
+          else null,
         removeLabel = "移除",
         swipeTestTag = "cal_task_swipe_${task.id}",
         modifier = Modifier.animateItem(),
@@ -239,8 +273,10 @@ fun LazyListScope.calendarViewItems(
           task = task,
           categoriesByKey = uiState.categoriesByKey,
           conflictCount = uiState.conflictingTaskIds[task.id]?.size ?: 0,
-          courseConflictCount = uiState.courseConflictingTaskNames[task.id]?.size ?: 0,
+          isSelectionMode = uiState.isSelectionMode,
+          isSelected = isSelected,
           onClick = { onTaskClick(task) },
+          onLongClick = { onTaskLongClick(task) },
         )
       }
     }
@@ -541,36 +577,74 @@ private fun LocalCalendarEventCard(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun CalendarTaskAgendaCard(
   task: StudyTaskEntity,
   categoriesByKey: Map<String, TaskCategoryEntity>,
   conflictCount: Int = 0,
-  courseConflictCount: Int = 0,
+  isSelectionMode: Boolean = false,
+  isSelected: Boolean = false,
   onClick: () -> Unit,
+  onLongClick: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
+  val haptic = LocalHapticFeedback.current
   val catColor = StudySemanticColors.categoryColor(task.categoryKey, categoriesByKey)
   val catLabel = TaskCategoryEntity.resolveName(task.categoryKey, categoriesByKey)
   val parsedNotes = remember(task.notes) { com.example.domain.NotesChecklistCodec.parse(task.notes) }
   Box(
     modifier =
       modifier.fillMaxWidth()
-        .clickable(onClick = onClick),
+        .combinedClickable(
+          onClick = onClick,
+          onLongClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onLongClick()
+          },
+        )
+        .semantics {
+          if (isSelectionMode) {
+            selected = isSelected
+          }
+        },
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(14.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Box(
-        modifier =
-          Modifier.width(5.dp)
-            .height(44.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(catColor)
-      )
+      if (isSelectionMode) {
+        Surface(
+          shape = CircleShape,
+          color =
+            if (isSelected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.surfaceContainerHighest,
+          border =
+            if (isSelected) null
+            else BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+          modifier = Modifier.size(24.dp),
+        ) {
+          if (isSelected) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(15.dp),
+              )
+            }
+          }
+        }
+      } else {
+        Box(
+          modifier =
+            Modifier.width(5.dp)
+              .height(44.dp)
+              .clip(RoundedCornerShape(4.dp))
+              .background(catColor)
+        )
+      }
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -597,13 +671,7 @@ private fun CalendarTaskAgendaCard(
               )
             }
           }
-          if (!task.isCompleted && (conflictCount > 0 || courseConflictCount > 0)) {
-            val label =
-              buildString {
-                if (conflictCount > 0) append("衝突 $conflictCount")
-                if (conflictCount > 0 && courseConflictCount > 0) append("・")
-                if (courseConflictCount > 0) append("撞課 $courseConflictCount")
-              }
+          if (!task.isCompleted && conflictCount > 0) {
             Surface(
               shape = RoundedCornerShape(8.dp),
               color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -622,7 +690,7 @@ private fun CalendarTaskAgendaCard(
                   modifier = Modifier.size(12.dp),
                 )
                 Text(
-                  text = label,
+                  text = "衝突 $conflictCount",
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.SemiBold,
                   color = MaterialTheme.colorScheme.onTertiaryContainer,
