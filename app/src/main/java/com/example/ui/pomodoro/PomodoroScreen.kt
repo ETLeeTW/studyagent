@@ -91,8 +91,14 @@ fun PomodoroScreen(
 
   DisposableEffect(lifecycleOwner, context) {
     val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME) {
-        canPostPromoted = PomodoroNotificationHelper.canPostPromotedNotifications(context)
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> {
+          canPostPromoted = PomodoroNotificationHelper.canPostPromotedNotifications(context)
+        }
+        Lifecycle.Event.ON_STOP -> {
+          viewModel.pauseForStrictFocusIfNeeded()
+        }
+        else -> Unit
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
@@ -187,6 +193,8 @@ fun PomodoroScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
           ) {
             PomodoroOvertimeWarningBanner(uiState = uiState)
+
+            PomodoroGoalCelebrationPill(uiState = uiState)
 
             PomodoroCompletedBanner(
               message = uiState.lastCompletedMessage,
@@ -286,6 +294,9 @@ fun PomodoroScreen(
                 viewModel.setCycleSettings(uiState.autoLongBreakCycle, count)
               },
               onSelectWhiteNoise = viewModel::setWhiteNoiseMode,
+              onSelectWhiteNoiseVolume = viewModel::setWhiteNoiseVolume,
+              onToggleChecklistItem = viewModel::toggleBoundTaskChecklistItem,
+              onCompleteBoundTask = viewModel::completeBoundTask,
             )
           }
         }
@@ -308,6 +319,12 @@ fun PomodoroScreen(
                 message = uiState.lastCompletedMessage,
                 onDismiss = viewModel::dismissCompletedMessage,
               )
+            }
+          }
+
+          if (uiState.focusGoalSummary.dailyProgress >= 1f) {
+            item(key = "pomodoro_goal_achieved") {
+              PomodoroGoalCelebrationPill(uiState = uiState)
             }
           }
 
@@ -410,6 +427,9 @@ fun PomodoroScreen(
                 viewModel.setCycleSettings(uiState.autoLongBreakCycle, count)
               },
               onSelectWhiteNoise = viewModel::setWhiteNoiseMode,
+              onSelectWhiteNoiseVolume = viewModel::setWhiteNoiseVolume,
+              onToggleChecklistItem = viewModel::toggleBoundTaskChecklistItem,
+              onCompleteBoundTask = viewModel::completeBoundTask,
             )
           }
         }
@@ -422,9 +442,12 @@ fun PomodoroScreen(
       uiState = uiState,
       animatedProgressState = animatedProgressState,
       ringColor = ringColor,
+      keepScreenOn = uiState.keepScreenOn,
+      onToggleKeepScreenOn = viewModel::setKeepScreenOn,
       onReset = viewModel::resetTimer,
       onStartOrPause = handleStartOrPause,
       onFinishNow = viewModel::finishCurrentSessionNow,
+      onToggleChecklistItem = viewModel::toggleBoundTaskChecklistItem,
       onExitFullscreen = { isFullscreen = false },
     )
   }
@@ -534,5 +557,30 @@ fun PomodoroScreen(
         Spacer(modifier = Modifier.height(16.dp))
       }
     }
+  }
+}
+
+@Composable
+private fun PomodoroGoalCelebrationPill(uiState: PomodoroUiState) {
+  val goal = uiState.focusGoalSummary
+  if (goal.dailyProgress < 1f) return
+  Surface(
+    shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.tertiaryContainer,
+    modifier = Modifier.fillMaxWidth().testTag("pomodoro_goal_achieved_banner"),
+  ) {
+    Text(
+      text =
+        if (goal.currentStreakDays >= 2) {
+          "今日專注 ${goal.todayFocusMinutes}/${goal.dailyGoalMinutes} 分已達標 · 連續 ${goal.currentStreakDays} 天"
+        } else {
+          "今日專注 ${goal.todayFocusMinutes}/${goal.dailyGoalMinutes} 分已達標！"
+        },
+      style = MaterialTheme.typography.labelLarge,
+      fontWeight = FontWeight.Bold,
+      color = MaterialTheme.colorScheme.onTertiaryContainer,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+    )
   }
 }

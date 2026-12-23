@@ -63,6 +63,9 @@ internal fun PomodoroAndGoalsSettingsCard(
   onSelectDefaultReminder: (Int?) -> Unit,
   onToggleAutoCycle: (Boolean) -> Unit,
   onToggleDndReminder: (Boolean) -> Unit,
+  onToggleKeepScreenOn: (Boolean) -> Unit = {},
+  onToggleStrictFocus: (Boolean) -> Unit = {},
+  onOpenOnboardingWizard: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val prefs = uiState.preferences
@@ -214,14 +217,14 @@ internal fun PomodoroAndGoalsSettingsCard(
         )
         Column {
           Text(
-            text = "專注中免打擾提醒",
+            text = "專注中自動切換勿擾模式",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
           )
           Text(
             text =
-              if (hasDndPolicyAccess) "已授權系統勿擾設定存取"
-              else "開啟後可快速跳轉系統勿擾設定",
+              if (hasDndPolicyAccess) "專注計時開始時自動啟用勿擾，結束後自動恢復"
+              else "開啟並授權後，專注計時可自動切換系統勿擾狀態",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -263,8 +266,101 @@ internal fun PomodoroAndGoalsSettingsCard(
           }
         },
       ) {
-        Text("前往系統勿擾設定")
+        Text("前往系統勿擾授權設定")
       }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+        Text(
+          text = "全螢幕保持螢幕恆亮",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text = "開啟專注全螢幕時自動防止螢幕休眠",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Switch(
+        checked = prefs.pomodoroKeepScreenOn,
+        onCheckedChange = onToggleKeepScreenOn,
+        thumbContent = {
+          Icon(
+            imageVector = if (prefs.pomodoroKeepScreenOn) Icons.Default.Check else Icons.Default.Close,
+            contentDescription = null,
+            modifier = Modifier.size(SwitchDefaults.IconSize),
+          )
+        },
+        colors =
+          SwitchDefaults.colors(
+            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+            checkedTrackColor = MaterialTheme.colorScheme.primary,
+            checkedIconColor = MaterialTheme.colorScheme.primary,
+            uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+            uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+          ),
+        modifier = Modifier.testTag("settings_keep_screen_on_switch"),
+      )
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+        Text(
+          text = "嚴格專注模式",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text = "離開 App 到背景超過片刻後自動暫停專注計時",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Switch(
+        checked = prefs.pomodoroStrictFocusEnabled,
+        onCheckedChange = onToggleStrictFocus,
+        thumbContent = {
+          Icon(
+            imageVector = if (prefs.pomodoroStrictFocusEnabled) Icons.Default.Check else Icons.Default.Close,
+            contentDescription = null,
+            modifier = Modifier.size(SwitchDefaults.IconSize),
+          )
+        },
+        colors =
+          SwitchDefaults.colors(
+            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+            checkedTrackColor = MaterialTheme.colorScheme.primary,
+            checkedIconColor = MaterialTheme.colorScheme.primary,
+            uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+            uncheckedIconColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+          ),
+        modifier = Modifier.testTag("settings_strict_focus_switch"),
+      )
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+    OutlinedButton(
+      onClick = onOpenOnboardingWizard,
+      modifier = Modifier.fillMaxWidth().testTag("reopen_onboarding_button"),
+    ) {
+      Text("重新開啟快速設定精靈")
     }
   }
 }

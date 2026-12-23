@@ -126,6 +126,8 @@ import com.example.ui.components.ExpressiveLoadMoreFooter
 import com.example.ui.components.ExpressiveMorphingLoader
 import com.example.ui.components.ExpressiveSegmentedSwipeItem
 import com.example.ui.components.ExpressiveWavyProgressBar
+import com.example.ui.components.OnboardingQuickBannerCard
+import com.example.ui.components.OnboardingWizardBottomSheet
 import com.example.ui.theme.EditorialNumericStyle
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalIsDarkTheme
@@ -155,6 +157,12 @@ fun ScheduleScreen(
   onStartPomodoroForTask: (Long) -> Unit,
   onNavigateToSync: () -> Unit,
   onNavigateToAnalytics: () -> Unit = {},
+  onNavigateToTimetable: () -> Unit = {},
+  pendingAddTaskCourse: String? = null,
+  pendingAddTaskStartMillis: Long? = null,
+  pendingAddTaskDueMillis: Long? = null,
+  openAddTaskSignal: Int = 0,
+  onConsumeAddTaskRequest: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -167,11 +175,28 @@ fun ScheduleScreen(
   var showTaskSheet by remember { mutableStateOf(false) }
   var openBatchImportOnSheet by remember { mutableStateOf(false) }
   var editingTask by remember { mutableStateOf<StudyTaskEntity?>(null) }
+  var prefillCourseForEditor by remember { mutableStateOf<String?>(null) }
+  var prefillStartForEditor by remember { mutableStateOf<Long?>(null) }
+  var prefillDueForEditor by remember { mutableStateOf<Long?>(null) }
+
+  LaunchedEffect(openAddTaskSignal, pendingAddTaskCourse, pendingAddTaskStartMillis, pendingAddTaskDueMillis) {
+    if (openAddTaskSignal > 0 || !pendingAddTaskCourse.isNullOrBlank()) {
+      editingTask = null
+      openBatchImportOnSheet = false
+      prefillCourseForEditor = pendingAddTaskCourse
+      prefillStartForEditor = pendingAddTaskStartMillis
+      prefillDueForEditor = pendingAddTaskDueMillis
+      showTaskSheet = true
+      onConsumeAddTaskRequest()
+    }
+  }
   var showCalendarFilterSheet by remember { mutableStateOf(false) }
   var showFilterSheet by remember { mutableStateOf(false) }
   var showCategoryManagerSheet by remember { mutableStateOf(false) }
   var showBatchEditSheet by remember { mutableStateOf(false) }
   var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+  var showSmartGapSheet by remember { mutableStateOf(false) }
+  var showOnboardingSheet by remember { mutableStateOf(false) }
   var calendarDayLimit by remember(uiState.selectedDateKey) { mutableIntStateOf(CALENDAR_DAY_PAGE_SIZE) }
   var toolbarExpanded by rememberSaveable { mutableStateOf(true) }
   var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
@@ -387,6 +412,46 @@ fun ScheduleScreen(
                 }
               }
 
+              if (!uiState.syncPreferences.hasCompletedOnboarding && uiState.allActiveTasks.isEmpty()) {
+                item(key = "list_onboarding_banner") {
+                  Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                    OnboardingQuickBannerCard(
+                      onStartWizard = { showOnboardingSheet = true },
+                      onDismiss = viewModel::completeOnboarding,
+                    )
+                  }
+                }
+              }
+
+              if (uiState.nextClassInfo != null ||
+                  uiState.upcomingExams.isNotEmpty() ||
+                  uiState.overdueCount > 0 ||
+                  uiState.smartGapSuggestions.isNotEmpty()
+              ) {
+                item(key = "list_today_cross_module") {
+                  Box(modifier = Modifier.padding(bottom = 9.dp)) {
+                    TodayCrossModuleCard(
+                      nextClassInfo = uiState.nextClassInfo,
+                      upcomingExams = uiState.upcomingExams,
+                      semesterWeekNumber = uiState.semesterWeekNumber,
+                      overdueCount = uiState.overdueCount,
+                      smartGapCount = uiState.smartGapSuggestions.size,
+                      onOpenTimetable = onNavigateToTimetable,
+                      onExamClick = { examTask ->
+                        editingTask = examTask
+                        openBatchImportOnSheet = false
+                        prefillCourseForEditor = null
+                        prefillStartForEditor = null
+                        prefillDueForEditor = null
+                        showTaskSheet = true
+                      },
+                      onRescheduleAllOverdue = viewModel::rescheduleAllOverdueTasks,
+                      onOpenSmartGapSheet = { showSmartGapSheet = true },
+                    )
+                  }
+                }
+              }
+
               item(key = "list_filters") {
                 Box(modifier = Modifier.padding(bottom = 9.dp)) {
                   ScheduleSearchAndFilterBar(
@@ -471,6 +536,7 @@ fun ScheduleScreen(
                       task = task,
                       categoriesByKey = uiState.categoriesByKey,
                       conflictCount = uiState.conflictingTaskIds[task.id]?.size ?: 0,
+                      completedPomodoros = uiState.completedPomodoroCounts[task.id] ?: 0,
                       isSelectionMode = uiState.isSelectionMode,
                       isSelected = isSelected,
                       onToggleComplete = {
@@ -481,12 +547,14 @@ fun ScheduleScreen(
                         }
                       },
                       onToggleChecklistItem = { itemIdx -> viewModel.toggleChecklistItem(task, itemIdx) },
+                      onRescheduleOverdue = { viewModel.rescheduleOverdueTask(task) },
                       onClick = {
                         if (uiState.isSelectionMode) {
                           viewModel.toggleTaskSelection(task.id)
                         } else {
                           editingTask = task
                           openBatchImportOnSheet = false
+                          prefillCourseForEditor = null
                           showTaskSheet = true
                         }
                       },
@@ -508,6 +576,31 @@ fun ScheduleScreen(
                   }
                 }
               }
+            }
+            ScheduleViewMode.TODAY -> {
+              todayTimelineItems(
+                uiState = uiState,
+                onOpenSmartGapSheet = { showSmartGapSheet = true },
+                onToggleTaskComplete = viewModel::toggleTaskCompleted,
+                onTaskClick = { task ->
+                  editingTask = task
+                  openBatchImportOnSheet = false
+                  prefillCourseForEditor = null
+                  prefillStartForEditor = null
+                  prefillDueForEditor = null
+                  showTaskSheet = true
+                },
+                onStartPomodoroForTask = onStartPomodoroForTask,
+                onAddTaskInGap = { gap ->
+                  editingTask = null
+                  openBatchImportOnSheet = false
+                  prefillCourseForEditor = null
+                  prefillStartForEditor = gap.startTimeMillis
+                  prefillDueForEditor = gap.endTimeMillis
+                  showTaskSheet = true
+                },
+                onOpenTimetable = onNavigateToTimetable,
+              )
             }
             ScheduleViewMode.CALENDAR -> {
               calendarViewItems(
@@ -666,6 +759,7 @@ fun ScheduleScreen(
                   onClick = {
                     editingTask = null
                     openBatchImportOnSheet = false
+                    prefillCourseForEditor = null
                     showTaskSheet = true
                   },
                   colors =
@@ -795,6 +889,9 @@ fun ScheduleScreen(
       defaultReminderMinutesBefore = uiState.syncPreferences.defaultReminderMinutesBefore,
       courseSuggestions = uiState.courseSuggestions,
       existingTasks = uiState.allActiveTasks,
+      prefillCourseName = prefillCourseForEditor,
+      prefillStartMillis = prefillStartForEditor,
+      prefillDueMillis = prefillDueForEditor,
       initialBatchImport = openBatchImportOnSheet,
       importState = importState,
       onImportInputChange = viewModel::updateImportInput,
@@ -816,18 +913,29 @@ fun ScheduleScreen(
       onConfirmBatchImport = {
         if (viewModel.confirmBatchImport()) {
           showTaskSheet = false
+          prefillCourseForEditor = null
+          prefillStartForEditor = null
+          prefillDueForEditor = null
         }
       },
       onOpenCategoryManager = { showCategoryManagerSheet = true },
-      onDismiss = { showTaskSheet = false },
+      onDismiss = {
+        showTaskSheet = false
+        prefillCourseForEditor = null
+        prefillStartForEditor = null
+        prefillDueForEditor = null
+      },
       onDelete =
         editingTask?.let { target ->
           {
             viewModel.deleteTask(target)
             showTaskSheet = false
+            prefillCourseForEditor = null
+            prefillStartForEditor = null
+            prefillDueForEditor = null
           }
         },
-      onSave = { title, courseName, categoryKey, priority, notes, startMillis, dueMillis, syncEnabled, reminderMinutesBefore ->
+      onSave = { title, courseName, categoryKey, priority, notes, startMillis, dueMillis, syncEnabled, reminderMinutesBefore, recurrenceRule, estimatedPomodoros, spacedRepetitionPreset ->
         viewModel.saveTask(
           existingTask = editingTask,
           title = title,
@@ -839,9 +947,26 @@ fun ScheduleScreen(
           dueTimeMillis = dueMillis,
           syncEnabled = syncEnabled,
           reminderMinutesBefore = reminderMinutesBefore,
+          recurrenceRule = recurrenceRule,
+          estimatedPomodoros = estimatedPomodoros,
+          spacedRepetitionPreset = spacedRepetitionPreset,
         )
         showTaskSheet = false
+        prefillCourseForEditor = null
+        prefillStartForEditor = null
+        prefillDueForEditor = null
       },
+    )
+  }
+
+  if (showSmartGapSheet) {
+    SmartGapScheduleBottomSheet(
+      suggestions = uiState.smartGapSuggestions,
+      onApply = { chosen ->
+        viewModel.applySmartGapSuggestions(chosen)
+        showSmartGapSheet = false
+      },
+      onDismiss = { showSmartGapSheet = false },
     )
   }
 
@@ -896,6 +1021,28 @@ fun ScheduleScreen(
           Text("取消")
         }
       },
+    )
+  }
+
+  if (showOnboardingSheet) {
+    OnboardingWizardBottomSheet(
+      initialSemester = uiState.syncPreferences.savedSemesters.firstOrNull() ?: "114-2",
+      initialFocusMinutes = uiState.syncPreferences.pomodoroFocusMinutes,
+      initialDailyGoalMinutes = uiState.syncPreferences.dailyFocusGoalMinutes,
+      initialReminderMinutes = uiState.syncPreferences.defaultReminderMinutesBefore,
+      initialSemesterStartMillis = uiState.syncPreferences.semesterStartDateMillis,
+      onFinish = { semester, startMillis, importSample, focusMin, dailyGoalMin, reminderMin ->
+        viewModel.applyOnboardingSetup(
+          semester = semester,
+          semesterStartMillis = startMillis,
+          importSampleCourses = importSample,
+          focusMinutes = focusMin,
+          dailyGoalMinutes = dailyGoalMin,
+          reminderMinutesBefore = reminderMin,
+        )
+        showOnboardingSheet = false
+      },
+      onDismiss = { showOnboardingSheet = false },
     )
   }
 }

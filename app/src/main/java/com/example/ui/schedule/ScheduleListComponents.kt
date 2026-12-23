@@ -34,8 +34,13 @@ import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -71,6 +76,9 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
+import com.example.data.model.TaskRecurrence
+import com.example.domain.ExamCountdownItem
+import com.example.domain.NextClassInfo
 import com.example.domain.NotesChecklistCodec
 import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.theme.ExpressiveMotion
@@ -245,16 +253,165 @@ internal fun OverviewMetricPill(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TodayCrossModuleCard(
+  nextClassInfo: NextClassInfo?,
+  upcomingExams: List<ExamCountdownItem>,
+  semesterWeekNumber: Int?,
+  overdueCount: Int,
+  smartGapCount: Int = 0,
+  onOpenTimetable: () -> Unit,
+  onExamClick: (StudyTaskEntity) -> Unit,
+  onRescheduleAllOverdue: () -> Unit,
+  onOpenSmartGapSheet: () -> Unit = {},
+) {
+  if (nextClassInfo == null && upcomingExams.isEmpty() && overdueCount <= 0 && smartGapCount <= 0) return
+
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag("today_cross_module_card"),
+    shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      if (nextClassInfo != null) {
+        val statusText =
+          if (nextClassInfo.isOngoing) {
+            "上課中 · 剩 ${nextClassInfo.minutesUntilStartOrEnd} 分下課"
+          } else {
+            "下一堂課 · 還有 ${nextClassInfo.minutesUntilStartOrEnd} 分"
+          }
+        val classroomSuffix =
+          if (nextClassInfo.course.classroom.isNotBlank()) " · ${nextClassInfo.course.classroom}"
+          else ""
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .defaultMinSize(minHeight = 48.dp)
+              .clip(RoundedCornerShape(12.dp))
+              .clickable(onClick = onOpenTimetable)
+              .padding(horizontal = 6.dp, vertical = 4.dp)
+              .testTag("today_next_class_row"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color =
+              if (nextClassInfo.isOngoing) MaterialTheme.colorScheme.primaryContainer
+              else MaterialTheme.colorScheme.secondaryContainer,
+          ) {
+            Icon(
+              imageVector = Icons.Default.School,
+              contentDescription = "今日下一堂課程",
+              tint =
+                if (nextClassInfo.isOngoing) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSecondaryContainer,
+              modifier = Modifier.padding(8.dp).size(18.dp),
+            )
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              if (semesterWeekNumber != null) {
+                Text(
+                  text = "第 $semesterWeekNumber 週",
+                  style = MonoBadgeTextStyle,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+            Text(
+              text = "${nextClassInfo.course.courseName}$classroomSuffix",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          Text(
+            text = StudyFormatters.formatMinuteOfDay(nextClassInfo.course.startMinuteOfDay),
+            style = MonoBadgeTextStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      if (upcomingExams.isNotEmpty() || overdueCount > 0 || smartGapCount > 0) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          upcomingExams.take(3).forEach { exam ->
+            val dayLabel =
+              when (exam.daysRemaining) {
+                0 -> "今天"
+                1 -> "明天"
+                else -> "剩 ${exam.daysRemaining} 天"
+              }
+            AssistChip(
+              onClick = { onExamClick(exam.task) },
+              label = {
+                Text(
+                  text = "考試倒數 · ${exam.task.title}（$dayLabel）",
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              },
+              modifier = Modifier.testTag("exam_countdown_${exam.task.id}"),
+            )
+          }
+          if (overdueCount > 0) {
+            AssistChip(
+              onClick = onRescheduleAllOverdue,
+              leadingIcon = {
+                Icon(
+                  imageVector = Icons.Default.Update,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+              },
+              label = { Text("順延 $overdueCount 筆逾期任務") },
+              modifier = Modifier.testTag("reschedule_all_overdue_button"),
+            )
+          }
+          if (smartGapCount > 0) {
+            AssistChip(
+              onClick = onOpenSmartGapSheet,
+              label = { Text("智慧排入空堂（$smartGapCount 建議）") },
+              modifier = Modifier.testTag("cross_module_smart_gap_button"),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun StudyTaskRowContent(
   task: StudyTaskEntity,
   categoriesByKey: Map<String, TaskCategoryEntity>,
   conflictCount: Int = 0,
+  completedPomodoros: Int = 0,
   isSelectionMode: Boolean = false,
   isSelected: Boolean = false,
   onToggleComplete: () -> Unit,
   onToggleChecklistItem: (Int) -> Unit,
+  onRescheduleOverdue: (() -> Unit)? = null,
   onClick: () -> Unit,
   onLongClick: () -> Unit = {},
   onStartPomodoro: () -> Unit,
@@ -496,6 +653,65 @@ internal fun StudyTaskRowContent(
               }
             }
           }
+
+          if (task.recurrenceRule != TaskRecurrence.NONE) {
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+              modifier = Modifier.testTag("task_recurrence_badge_${task.id}"),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Repeat,
+                  contentDescription = "循環任務",
+                  tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                  modifier = Modifier.size(11.dp),
+                )
+                Text(
+                  text = task.recurrenceRule.shortLabel,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+              }
+            }
+          }
+
+          if (task.estimatedPomodoros > 0) {
+            val doneGoal = completedPomodoros >= task.estimatedPomodoros
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color =
+                if (doneGoal) MaterialTheme.colorScheme.tertiaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerHighest,
+              modifier = Modifier.testTag("task_pomodoro_badge_${task.id}"),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Timer,
+                  contentDescription = "預估番茄鐘進度",
+                  tint =
+                    if (doneGoal) MaterialTheme.colorScheme.onTertiaryContainer
+                    else MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(11.dp),
+                )
+                Text(
+                  text = "$completedPomodoros/${task.estimatedPomodoros}",
+                  style = MonoBadgeTextStyle,
+                  color =
+                    if (doneGoal) MaterialTheme.colorScheme.onTertiaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
         }
 
         Text(
@@ -598,6 +814,36 @@ internal fun StudyTaskRowContent(
               modifier = Modifier.size(15.dp),
               tint = MaterialTheme.colorScheme.tertiary,
             )
+          }
+          if (isOverdue && !isSelectionMode && onRescheduleOverdue != null) {
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .clip(RoundedCornerShape(8.dp))
+                  .clickable(onClick = onRescheduleOverdue)
+                  .testTag("task_reschedule_${task.id}"),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Update,
+                  contentDescription = "順延逾期任務",
+                  tint = MaterialTheme.colorScheme.onErrorContainer,
+                  modifier = Modifier.size(12.dp),
+                )
+                Text(
+                  text = "順延",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+              }
+            }
           }
         }
       }

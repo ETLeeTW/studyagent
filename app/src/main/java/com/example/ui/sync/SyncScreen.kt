@@ -100,6 +100,7 @@ import com.example.ui.components.ExpressiveDropdownField
 import com.example.ui.components.ExpressiveMorphingLoader
 import com.example.ui.components.ExpressivePillButton
 import com.example.ui.components.ExpressiveSectionCard
+import com.example.ui.components.OnboardingWizardBottomSheet
 import com.example.ui.pomodoro.PomodoroNotificationHelper
 import com.example.util.StudyFormatters
 import java.text.SimpleDateFormat
@@ -119,6 +120,7 @@ fun SyncScreen(
   val snackbarHostState = remember { SnackbarHostState() }
   var showDurationsDialog by remember { mutableStateOf(false) }
   var showGoalsDialog by remember { mutableStateOf(false) }
+  var showOnboardingSheet by remember { mutableStateOf(false) }
   var hasNotificationPermission by remember(context) {
     mutableStateOf(PomodoroNotificationHelper.hasNotificationPermission(context))
   }
@@ -257,6 +259,9 @@ fun SyncScreen(
                 viewModel.setPomodoroCycleSettings(enabled, uiState.preferences.pomodoroSessionsBeforeLongBreak)
               },
               onToggleDndReminder = viewModel::setPomodoroDndReminderEnabled,
+              onToggleKeepScreenOn = viewModel::setPomodoroKeepScreenOn,
+              onToggleStrictFocus = viewModel::setPomodoroStrictFocusEnabled,
+              onOpenOnboardingWizard = { showOnboardingSheet = true },
             )
             BackupRestoreSettingsCard(
               isBusy = uiState.isBackupBusy,
@@ -359,6 +364,9 @@ fun SyncScreen(
                 viewModel.setPomodoroCycleSettings(enabled, uiState.preferences.pomodoroSessionsBeforeLongBreak)
               },
               onToggleDndReminder = viewModel::setPomodoroDndReminderEnabled,
+              onToggleKeepScreenOn = viewModel::setPomodoroKeepScreenOn,
+              onToggleStrictFocus = viewModel::setPomodoroStrictFocusEnabled,
+              onOpenOnboardingWizard = { showOnboardingSheet = true },
               modifier = Modifier.animateItem(),
             )
           }
@@ -479,6 +487,28 @@ fun SyncScreen(
       onOverwrite = { viewModel.confirmBackupRestore(overwrite = true) },
       onMerge = { viewModel.confirmBackupRestore(overwrite = false) },
       onDismiss = viewModel::dismissBackupPreview,
+    )
+  }
+
+  if (showOnboardingSheet) {
+    OnboardingWizardBottomSheet(
+      initialSemester = uiState.preferences.savedSemesters.firstOrNull() ?: "114-2",
+      initialFocusMinutes = uiState.preferences.pomodoroFocusMinutes,
+      initialDailyGoalMinutes = uiState.preferences.dailyFocusGoalMinutes,
+      initialReminderMinutes = uiState.preferences.defaultReminderMinutesBefore,
+      initialSemesterStartMillis = uiState.preferences.semesterStartDateMillis,
+      onFinish = { semester, startMillis, importSample, focusMin, dailyGoalMin, reminderMin ->
+        viewModel.applyOnboardingSetup(
+          semester = semester,
+          semesterStartMillis = startMillis,
+          importSampleCourses = importSample,
+          focusMinutes = focusMin,
+          dailyGoalMinutes = dailyGoalMin,
+          reminderMinutesBefore = reminderMin,
+        )
+        showOnboardingSheet = false
+      },
+      onDismiss = { showOnboardingSheet = false },
     )
   }
 }

@@ -16,7 +16,7 @@ import com.example.data.model.TaskCategory
     PomodoroSessionEntity::class,
     TaskCategoryEntity::class,
   ],
-  version = 6,
+  version = 8,
   exportSchema = true,
 )
 @TypeConverters(StudyTypeConverters::class)
@@ -185,6 +185,48 @@ abstract class StudyDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_6_7: Migration =
+      object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          if (!hasColumn(db, "study_tasks", "recurrenceRule")) {
+            db.execSQL(
+              "ALTER TABLE `study_tasks` ADD COLUMN `recurrenceRule` TEXT NOT NULL DEFAULT 'NONE'"
+            )
+          }
+          if (!hasColumn(db, "study_tasks", "estimatedPomodoros")) {
+            db.execSQL(
+              "ALTER TABLE `study_tasks` ADD COLUMN `estimatedPomodoros` INTEGER NOT NULL DEFAULT 0"
+            )
+          }
+        }
+      }
+
+    val MIGRATION_7_8: Migration =
+      object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          if (!hasColumn(db, "course_schedules", "credits")) {
+            db.execSQL(
+              "ALTER TABLE `course_schedules` ADD COLUMN `credits` REAL NOT NULL DEFAULT 0"
+            )
+          }
+          if (!hasColumn(db, "course_schedules", "absenceCount")) {
+            db.execSQL(
+              "ALTER TABLE `course_schedules` ADD COLUMN `absenceCount` INTEGER NOT NULL DEFAULT 0"
+            )
+          }
+          if (!hasColumn(db, "course_schedules", "maxAbsenceLimit")) {
+            db.execSQL(
+              "ALTER TABLE `course_schedules` ADD COLUMN `maxAbsenceLimit` INTEGER NOT NULL DEFAULT 0"
+            )
+          }
+          if (!hasColumn(db, "course_schedules", "targetScore")) {
+            db.execSQL(
+              "ALTER TABLE `course_schedules` ADD COLUMN `targetScore` TEXT NOT NULL DEFAULT ''"
+            )
+          }
+        }
+      }
+
     fun getInstance(context: Context): StudyDatabase {
       return INSTANCE
         ?: synchronized(this) {
@@ -194,7 +236,15 @@ abstract class StudyDatabase : RoomDatabase() {
                 StudyDatabase::class.java,
                 "study_planner.db",
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+              .addMigrations(
+                MIGRATION_1_2,
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5,
+                MIGRATION_5_6,
+                MIGRATION_6_7,
+                MIGRATION_7_8,
+              )
               .addCallback(DEFAULT_CALLBACK)
               .build()
               .also { INSTANCE = it }

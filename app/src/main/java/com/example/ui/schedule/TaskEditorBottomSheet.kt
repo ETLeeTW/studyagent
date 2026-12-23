@@ -86,9 +86,11 @@ import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
+import com.example.data.model.TaskRecurrence
 import com.example.domain.ChecklistItem
 import com.example.domain.NotesChecklistCodec
 import com.example.domain.ScheduleImportFormat
+import com.example.domain.SpacedRepetitionPreset
 import com.example.domain.TaskConflictDetector
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.pomodoro.PomodoroNotificationHelper
@@ -124,6 +126,9 @@ fun TaskEditorBottomSheet(
   defaultReminderMinutesBefore: Int?,
   courseSuggestions: List<String>,
   existingTasks: List<StudyTaskEntity> = emptyList(),
+  prefillCourseName: String? = null,
+  prefillStartMillis: Long? = null,
+  prefillDueMillis: Long? = null,
   initialBatchImport: Boolean = false,
   importState: ScheduleImportUiState = ScheduleImportUiState(),
   onImportInputChange: (String) -> Unit = {},
@@ -146,6 +151,9 @@ fun TaskEditorBottomSheet(
     dueMillis: Long,
     syncEnabled: Boolean,
     reminderMinutesBefore: Int?,
+    recurrenceRule: TaskRecurrence,
+    estimatedPomodoros: Int,
+    spacedRepetitionPreset: SpacedRepetitionPreset?,
   ) -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -164,7 +172,9 @@ fun TaskEditorBottomSheet(
       )
     }
   var title by remember(existingTask) { mutableStateOf(existingTask?.title ?: "") }
-  var courseName by remember(existingTask) { mutableStateOf(existingTask?.courseName ?: "") }
+  var courseName by remember(existingTask, prefillCourseName) {
+    mutableStateOf(existingTask?.courseName ?: prefillCourseName.orEmpty())
+  }
   var categoryKey by remember(existingTask) {
     mutableStateOf(
       existingTask?.categoryKey
@@ -187,11 +197,11 @@ fun TaskEditorBottomSheet(
   var newChecklistText by remember(existingTask) { mutableStateOf("") }
   var plainNotes by remember(existingTask) { mutableStateOf(initialParsed.plainNotes) }
 
-  var startMillis by remember(existingTask) {
-    mutableLongStateOf(existingTask?.startTimeMillis ?: (now + 60 * 60 * 1000L))
+  var startMillis by remember(existingTask, prefillStartMillis) {
+    mutableLongStateOf(existingTask?.startTimeMillis ?: prefillStartMillis ?: (now + 60 * 60 * 1000L))
   }
-  var dueMillis by remember(existingTask) {
-    mutableLongStateOf(existingTask?.dueTimeMillis ?: (now + 2 * 60 * 60 * 1000L))
+  var dueMillis by remember(existingTask, prefillDueMillis) {
+    mutableLongStateOf(existingTask?.dueTimeMillis ?: prefillDueMillis ?: (now + 2 * 60 * 60 * 1000L))
   }
   var syncEnabled by remember(existingTask) { mutableStateOf(existingTask?.syncEnabled ?: true) }
   var reminderMinutesBefore by remember(existingTask) {
@@ -199,6 +209,15 @@ fun TaskEditorBottomSheet(
       if (existingTask != null) existingTask.reminderMinutesBefore
       else defaultReminderMinutesBefore
     )
+  }
+  var recurrenceRule by remember(existingTask) {
+    mutableStateOf(existingTask?.recurrenceRule ?: TaskRecurrence.NONE)
+  }
+  var estimatedPomodoros by remember(existingTask) {
+    mutableIntStateOf(existingTask?.estimatedPomodoros ?: 0)
+  }
+  var spacedRepetitionPreset by remember(existingTask) {
+    mutableStateOf<SpacedRepetitionPreset?>(null)
   }
 
   var pickingStart by remember { mutableStateOf<Boolean?>(null) }
@@ -485,6 +504,57 @@ fun TaskEditorBottomSheet(
           }
         }
 
+        Text("重複週期（完成後自動建立下一次）", style = MaterialTheme.typography.labelLarge)
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          TaskRecurrence.entries.forEach { rule ->
+            FilterChip(
+              selected = recurrenceRule == rule,
+              onClick = { recurrenceRule = rule },
+              label = { Text(rule.label) },
+              modifier = Modifier.testTag("task_recurrence_${rule.name.lowercase()}"),
+            )
+          }
+        }
+
+        Text("預估番茄鐘數", style = MaterialTheme.typography.labelLarge)
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          listOf(0, 1, 2, 3, 4, 6, 8).forEach { count ->
+            FilterChip(
+              selected = estimatedPomodoros == count,
+              onClick = { estimatedPomodoros = count },
+              label = { Text(if (count == 0) "未設定" else "$count 顆") },
+              modifier = Modifier.testTag("task_est_pomodoro_$count"),
+            )
+          }
+        }
+
+        Text("艾賓浩斯間隔複習排程（儲存時自動產生）", style = MaterialTheme.typography.labelLarge)
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          FilterChip(
+            selected = spacedRepetitionPreset == null,
+            onClick = { spacedRepetitionPreset = null },
+            label = { Text("不建立") },
+            modifier = Modifier.testTag("task_spaced_rep_none"),
+          )
+          SpacedRepetitionPreset.entries.forEach { preset ->
+            FilterChip(
+              selected = spacedRepetitionPreset == preset,
+              onClick = { spacedRepetitionPreset = preset },
+              label = { Text(preset.shortLabel) },
+              modifier = Modifier.testTag("task_spaced_rep_${preset.name.lowercase()}"),
+            )
+          }
+        }
+
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -525,6 +595,8 @@ fun TaskEditorBottomSheet(
             dueMillis,
             syncEnabled,
             reminderMinutesBefore,
+            recurrenceRule,
+            estimatedPomodoros,
           ) {
             (existingTask
                 ?: StudyTaskEntity(
@@ -542,6 +614,8 @@ fun TaskEditorBottomSheet(
                 dueTimeMillis = maxOf(startMillis, dueMillis),
                 syncEnabled = syncEnabled,
                 reminderMinutesBefore = reminderMinutesBefore,
+                recurrenceRule = recurrenceRule,
+                estimatedPomodoros = estimatedPomodoros,
               )
           }
         val exactDuplicates =
@@ -665,6 +739,9 @@ fun TaskEditorBottomSheet(
                 dueMillis,
                 syncEnabled,
                 reminderMinutesBefore,
+                recurrenceRule,
+                estimatedPomodoros,
+                spacedRepetitionPreset,
               )
             },
             enabled = title.isNotBlank(),

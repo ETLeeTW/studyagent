@@ -50,6 +50,14 @@ enum class TaskPriority(val label: String) {
   LOW("低"),
 }
 
+enum class TaskRecurrence(val label: String, val shortLabel: String) {
+  NONE("不重複", ""),
+  DAILY("每日", "每日"),
+  WEEKLY("每週", "每週"),
+  BIWEEKLY("雙週", "雙週"),
+  MONTHLY("每月", "每月"),
+}
+
 enum class ConflictStrategy(val label: String, val description: String) {
   LATEST_WINS(
     label = "最新修改優先",
@@ -171,10 +179,15 @@ data class SyncPreferencesState(
   val pomodoroAutoLongBreakCycle: Boolean = true,
   val pomodoroSessionsBeforeLongBreak: Int = 4,
   val pomodoroWhiteNoiseMode: String = "OFF",
+  val pomodoroWhiteNoiseVolume: Float = 0.28f,
   val pomodoroDndReminderEnabled: Boolean = false,
+  val semesterStartDateMillis: Long? = null,
   val autoBackupEnabled: Boolean = false,
   val autoBackupIntervalHours: Int = 24,
   val autoBackupFolderUri: String = "",
   val lastAutoBackupTimestampMillis: Long? = null,
   val lastAutoBackupSummary: String = "",
+  val hasCompletedOnboarding: Boolean = false,
+  val pomodoroKeepScreenOn: Boolean = true,
+  val pomodoroStrictFocusEnabled: Boolean = false,
 )

@@ -2,6 +2,7 @@ package com.example.ui.pomodoro
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,7 +21,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Warning
@@ -30,13 +35,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,11 +57,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.TaskPriority
+import com.example.domain.NotesChecklistCodec
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
@@ -65,15 +75,18 @@ internal fun PomodoroFullScreenOverlay(
   uiState: PomodoroUiState,
   animatedProgressState: State<Float>,
   ringColor: Color,
+  keepScreenOn: Boolean = uiState.keepScreenOn,
+  onToggleKeepScreenOn: (Boolean) -> Unit = {},
   onReset: () -> Unit,
   onStartOrPause: () -> Unit,
   onFinishNow: () -> Unit,
+  onToggleChecklistItem: (Int) -> Unit = {},
   onExitFullscreen: () -> Unit,
 ) {
   val view = LocalView.current
-  DisposableEffect(view) {
+  DisposableEffect(view, keepScreenOn) {
     val previousKeepScreenOn = view.keepScreenOn
-    view.keepScreenOn = true
+    view.keepScreenOn = keepScreenOn
     onDispose {
       view.keepScreenOn = previousKeepScreenOn
     }
@@ -120,15 +133,21 @@ internal fun PomodoroFullScreenOverlay(
           .testTag("pomodoro_fullscreen_container"),
       color = overlayBackgroundColor,
     ) {
+      val parsedChecklist =
+        remember(uiState.boundTask?.notes) {
+          uiState.boundTask?.let { NotesChecklistCodec.parse(it.notes).checklist }.orEmpty()
+        }
       BoxWithConstraints(
         modifier =
           Modifier.fillMaxSize()
             .safeDrawingPadding()
             .padding(horizontal = 16.dp, vertical = 16.dp),
       ) {
-        val reservedForChrome = if (uiState.isOvertime) 260.dp else 170.dp
-        val maxRingByHeight = (maxHeight - reservedForChrome).coerceAtLeast(180.dp)
-        val maxRingByWidth = (maxWidth - 24.dp).coerceAtLeast(180.dp)
+        val reservedForChrome =
+          (if (uiState.isOvertime) 260.dp else 190.dp) +
+            if (parsedChecklist.isNotEmpty()) 150.dp else 0.dp
+        val maxRingByHeight = (maxHeight - reservedForChrome).coerceAtLeast(160.dp)
+        val maxRingByWidth = (maxWidth - 24.dp).coerceAtLeast(160.dp)
         val ringSize = minOf(maxRingByHeight, maxRingByWidth, 300.dp)
 
         Column(
@@ -147,10 +166,14 @@ internal fun PomodoroFullScreenOverlay(
                 else MaterialTheme.colorScheme.secondaryContainer,
               modifier = Modifier.weight(1f, fill = false),
             ) {
+              val estSuffix =
+                uiState.boundTask?.takeIf { it.estimatedPomodoros > 0 }?.let {
+                  " · 🍅 ${uiState.boundTaskCompletedPomodoros}/${it.estimatedPomodoros}"
+                }.orEmpty()
               Text(
                 text =
-                  uiState.boundTask?.title?.let { "${uiState.mode.label} · $it" }
-                    ?: "${uiState.mode.label} · 自由專注",
+                  (uiState.boundTask?.title?.let { "${uiState.mode.label} · $it" }
+                    ?: "${uiState.mode.label} · 自由專注") + estSuffix,
                 style = MaterialTheme.typography.labelLarge,
                 color =
                   if (uiState.isOvertime) MaterialTheme.colorScheme.onErrorContainer
@@ -202,6 +225,66 @@ internal fun PomodoroFullScreenOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
+            val parsedChecklist =
+              remember(uiState.boundTask?.notes) {
+                uiState.boundTask?.let { NotesChecklistCodec.parse(it.notes).checklist }.orEmpty()
+              }
+            if (parsedChecklist.isNotEmpty()) {
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth().testTag("fullscreen_checklist_card"),
+              ) {
+                Column(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                  verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                  parsedChecklist.take(3).forEachIndexed { idx, item ->
+                    Row(
+                      modifier =
+                        Modifier.fillMaxWidth()
+                          .heightIn(min = 48.dp)
+                          .clickable { onToggleChecklistItem(idx) }
+                          .padding(horizontal = 4.dp)
+                          .testTag("fullscreen_checklist_row_$idx"),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      Icon(
+                        imageVector =
+                          if (item.isChecked) Icons.Default.CheckBox
+                          else Icons.Default.CheckBoxOutlineBlank,
+                        contentDescription = if (item.isChecked) "已完成子項目" else "未完成子項目",
+                        tint =
+                          if (item.isChecked) MaterialTheme.colorScheme.primary
+                          else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                      )
+                      Text(
+                        text = item.text,
+                        style =
+                          MaterialTheme.typography.bodySmall.copy(
+                            textDecoration = if (item.isChecked) TextDecoration.LineThrough else null
+                          ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                      )
+                    }
+                  }
+                  if (parsedChecklist.size > 3) {
+                    Text(
+                      text = "另有 ${parsedChecklist.size - 3} 項待辦",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
+                  }
+                }
+              }
+            }
+
             PomodoroControlButtons(
               uiState = uiState,
               ringColor = ringColor,
@@ -209,13 +292,45 @@ internal fun PomodoroFullScreenOverlay(
               onStartOrPause = onStartOrPause,
               onFinishNow = onFinishNow,
             )
-            Text(
-              text = "螢幕常亮 · ${uiState.totalSeconds / 60} 分鐘",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              textAlign = TextAlign.Center,
-              modifier = Modifier.testTag("fullscreen_keep_screen_on_hint"),
-            )
+
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = MaterialTheme.colorScheme.surfaceContainerLow,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+              modifier =
+                Modifier.defaultMinSize(minHeight = 48.dp)
+                  .clip(RoundedCornerShape(999.dp))
+                  .clickable { onToggleKeepScreenOn(!keepScreenOn) }
+                  .testTag("fullscreen_keep_screen_on_toggle"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.BrightnessHigh,
+                  contentDescription = null,
+                  tint =
+                    if (keepScreenOn) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text =
+                    if (keepScreenOn) "螢幕常亮 · ${uiState.totalSeconds / 60} 分鐘"
+                    else "螢幕常亮已關閉 · ${uiState.totalSeconds / 60} 分鐘",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.testTag("fullscreen_keep_screen_on_hint"),
+                )
+                Switch(
+                  checked = keepScreenOn,
+                  onCheckedChange = onToggleKeepScreenOn,
+                )
+              }
+            }
           }
         }
       }

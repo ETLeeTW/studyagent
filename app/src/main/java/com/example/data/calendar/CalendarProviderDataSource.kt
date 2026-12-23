@@ -348,6 +348,7 @@ class CalendarProviderDataSource(private val context: Context) {
     location: String,
     startTimeMillis: Long,
     endTimeMillis: Long,
+    rrule: String? = null,
   ): Long? =
     withContext(Dispatchers.IO) {
       if (!hasCalendarPermissions()) return@withContext null
@@ -364,6 +365,9 @@ class CalendarProviderDataSource(private val context: Context) {
               put(CalendarContract.Events.DTSTART, startTimeMillis)
               put(CalendarContract.Events.DTEND, safeEnd)
               put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
+              if (!rrule.isNullOrBlank()) {
+                put(CalendarContract.Events.RRULE, rrule)
+              }
             }
           val uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
           uri?.let { ContentUris.parseId(it) }

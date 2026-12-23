@@ -23,6 +23,7 @@ import com.example.ui.theme.StudyPlannerTheme
 class MainActivity : ComponentActivity() {
   private var requestedTab by mutableStateOf<String?>(null)
   private var requestedPomodoroTaskId by mutableStateOf<Long?>(null)
+  private var requestedOpenAddTask by mutableStateOf(false)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -72,9 +73,11 @@ class MainActivity : ComponentActivity() {
         StudyPlannerApp(
           requestedTab = requestedTab,
           requestedPomodoroTaskId = requestedPomodoroTaskId,
+          requestedOpenAddTask = requestedOpenAddTask,
           onRequestedTabConsumed = {
             requestedTab = null
             requestedPomodoroTaskId = null
+            requestedOpenAddTask = false
           },
         )
       }
@@ -95,10 +98,20 @@ class MainActivity : ComponentActivity() {
     if (taskId > 0L) {
       requestedPomodoroTaskId = taskId
     }
+    val openAddTask =
+      intent?.getBooleanExtra(EXTRA_OPEN_ADD_TASK, false) == true ||
+        intent?.getStringExtra(EXTRA_OPEN_ADD_TASK)?.equals("true", ignoreCase = true) == true
+    if (openAddTask) {
+      requestedOpenAddTask = true
+      if (requestedTab == null) {
+        requestedTab = "schedule"
+      }
+    }
   }
 
   companion object {
     const val EXTRA_INITIAL_TAB = "extra_initial_tab"
     const val EXTRA_POMODORO_TASK_ID = "extra_pomodoro_task_id"
+    const val EXTRA_OPEN_ADD_TASK = "extra_open_add_task"
   }
 }

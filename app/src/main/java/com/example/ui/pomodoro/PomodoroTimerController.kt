@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.example.data.model.PomodoroMode
 import com.example.data.repository.StudyRepository
 import com.example.util.StudyFormatters
+import com.example.widget.StudyPlannerWidgetUpdater
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -70,6 +71,7 @@ class PomodoroTimerController(
   private var autoLongBreakCycle: Boolean = true
   private var sessionsBeforeLongBreak: Int = 4
   private var whiteNoiseMode: WhiteNoiseMode = WhiteNoiseMode.OFF
+  private var whiteNoiseVolume: Float = 0.28f
   private var dndReminderEnabled: Boolean = false
 
   private val initialRestoreDeferred = CompletableDeferred<Unit>()
@@ -103,7 +105,14 @@ class PomodoroTimerController(
         whiteNoiseMode =
           runCatching { WhiteNoiseMode.valueOf(prefs.pomodoroWhiteNoiseMode) }
             .getOrDefault(WhiteNoiseMode.OFF)
+        whiteNoiseVolume = prefs.pomodoroWhiteNoiseVolume.coerceIn(0.05f, 1f)
         dndReminderEnabled = prefs.pomodoroDndReminderEnabled
+        if (dndReminderEnabled && _state.value.isRunning && _state.value.mode == PomodoroMode.FOCUS) {
+          PomodoroDndHelper.enableFocusDnd(appContext)
+        } else {
+          PomodoroDndHelper.restoreDndIfNeeded(appContext)
+        }
+        whiteNoisePlayer.setVolume(effectiveWhiteNoiseVolume(_state.value))
         if (_state.value.isRunning && _state.value.mode == PomodoroMode.FOCUS) {
           whiteNoisePlayer.start(whiteNoiseMode)
         } else {
@@ -231,8 +240,10 @@ class PomodoroTimerController(
     activeTargetEpochMs = 0L
     overtimeAlertPosted = false
     alarmScheduler.cancel()
+    PomodoroDndHelper.restoreDndIfNeeded(appContext)
     persistCurrentState()
     stopLiveService()
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
   fun selectFocusDuration(minutes: Int) {
@@ -334,6 +345,16 @@ class PomodoroTimerController(
     }
   }
 
+  fun pauseForStrictFocus(): Boolean {
+    val current = _state.value
+    if (!current.isRunning || current.mode != PomodoroMode.FOCUS) return false
+    pauseTimer(keepService = true)
+    _state.update {
+      it.copy(lastCompletedMessage = "嚴格專注已暫停計時：離開頁面時為確保專注已自動暫停。")
+    }
+    return true
+  }
+
   fun resetTimer() {
     mutationVersion++
     pauseTimer(keepService = false, persistAfterPause = false)
@@ -355,8 +376,10 @@ class PomodoroTimerController(
     activeTargetEpochMs = 0L
     overtimeAlertPosted = false
     alarmScheduler.cancel()
+    PomodoroDndHelper.restoreDndIfNeeded(appContext)
     persistCurrentState()
     stopLiveService()
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
   fun finishCurrentSessionNow() {
@@ -368,6 +391,7 @@ class PomodoroTimerController(
     val actualSec = current.elapsedSeconds.coerceAtLeast(1)
     pauseTimer(keepService = false, persistAfterPause = false)
     PomodoroNotificationHelper.cancelOvertimeAlert(appContext)
+    PomodoroDndHelper.restoreDndIfNeeded(appContext)
     stopLiveService()
     PomodoroNotificationHelper.postEndedNotification(appContext, current, actualSec)
     recordAndAdvance(finishedSnapshot = current, actualSec = actualSec)
@@ -376,18 +400,25 @@ class PomodoroTimerController(
     overtimeAlertPosted = false
     alarmScheduler.cancel()
     persistCurrentState()
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
   fun completeBoundTask() {
     mutationVersion++
     val taskId = _state.value.boundTaskId ?: return
     scope.launch {
-      repository.toggleTaskCompleted(taskId, true)
+      val spawned = repository.toggleTaskCompletedAndSpawnNext(taskId, true)
+      val msg =
+        if (spawned != null) {
+          "已將綁定任務標記為完成，並自動產生下一期「${spawned.title}」！"
+        } else {
+          "已將綁定任務標記為完成！"
+        }
       _state.update {
         it.copy(
           boundTaskId = null,
           boundTaskTitle = null,
-          lastCompletedMessage = "已將綁定任務標記為完成！",
+          lastCompletedMessage = msg,
         )
       }
       persistCurrentState()
@@ -450,13 +481,20 @@ class PomodoroTimerController(
       alarmScheduler.cancel()
     }
 
+    whiteNoisePlayer.setVolume(effectiveWhiteNoiseVolume(_state.value))
     if (_state.value.mode == PomodoroMode.FOCUS && whiteNoiseMode != WhiteNoiseMode.OFF) {
       whiteNoisePlayer.start(whiteNoiseMode)
     } else {
       whiteNoisePlayer.stop()
     }
+    if (_state.value.mode == PomodoroMode.FOCUS && dndReminderEnabled) {
+      PomodoroDndHelper.enableFocusDnd(appContext)
+    } else {
+      PomodoroDndHelper.restoreDndIfNeeded(appContext)
+    }
     syncLiveService()
     ensureTimerLoopRunning()
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
   private fun ensureTimerLoopRunning() {
@@ -497,6 +535,10 @@ class PomodoroTimerController(
       }
     }
 
+    if (_state.value.mode == PomodoroMode.FOCUS && whiteNoiseMode != WhiteNoiseMode.OFF) {
+      whiteNoisePlayer.setVolume(effectiveWhiteNoiseVolume(_state.value))
+    }
+
     if (enteredOvertimeNow) {
       overtimeAlertPosted = true
       alarmScheduler.cancel()
@@ -519,6 +561,7 @@ class PomodoroTimerController(
     activeTargetElapsedRealtimeMs = 0L
     activeTargetEpochMs = 0L
     whiteNoisePlayer.stop()
+    PomodoroDndHelper.restoreDndIfNeeded(appContext)
     _state.update { it.copy(isRunning = false) }
     if (persistAfterPause) {
       persistCurrentState()
@@ -526,6 +569,7 @@ class PomodoroTimerController(
     if (keepService && _state.value.isActiveSession && !_state.value.isLiveNotificationDismissed) {
       syncLiveService()
     }
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
   private suspend fun restoreFromPersistenceInternal(
@@ -579,6 +623,10 @@ class PomodoroTimerController(
         }
 
         ensureTimerLoopRunning()
+        if (resolved.snapshot.mode == PomodoroMode.FOCUS && whiteNoiseMode != WhiteNoiseMode.OFF) {
+          whiteNoisePlayer.setVolume(effectiveWhiteNoiseVolume(resolved.snapshot))
+          whiteNoisePlayer.start(whiteNoiseMode)
+        }
         if (!resolved.snapshot.isLiveNotificationDismissed) {
           syncLiveService()
         }
@@ -763,10 +811,31 @@ class PomodoroTimerController(
   fun setWhiteNoiseMode(mode: WhiteNoiseMode) {
     whiteNoiseMode = mode
     scope.launch { repository.setPomodoroWhiteNoiseMode(mode.name) }
+    whiteNoisePlayer.setVolume(effectiveWhiteNoiseVolume(_state.value))
     if (_state.value.isRunning && _state.value.mode == PomodoroMode.FOCUS && mode != WhiteNoiseMode.OFF) {
       whiteNoisePlayer.start(mode)
     } else {
       whiteNoisePlayer.stop()
+    }
+  }
+
+  fun setWhiteNoiseVolume(volume: Float) {
+    val safe = volume.coerceIn(0.05f, 1f)
+    whiteNoiseVolume = safe
+    whiteNoisePlayer.setVolume(effectiveWhiteNoiseVolume(_state.value))
+    scope.launch { repository.setPomodoroWhiteNoiseVolume(safe) }
+  }
+
+  private fun effectiveWhiteNoiseVolume(snapshot: PomodoroTimerSnapshot): Float {
+    return if (
+      snapshot.mode == PomodoroMode.FOCUS &&
+      snapshot.isRunning &&
+      !snapshot.isOvertime &&
+      snapshot.remainingSeconds in 1..5
+    ) {
+      (whiteNoiseVolume * (snapshot.remainingSeconds / 5f)).coerceIn(0f, 1f)
+    } else {
+      whiteNoiseVolume
     }
   }
 
@@ -779,6 +848,11 @@ class PomodoroTimerController(
 
   fun setDndReminderEnabled(enabled: Boolean) {
     dndReminderEnabled = enabled
+    if (enabled && _state.value.isRunning && _state.value.mode == PomodoroMode.FOCUS) {
+      PomodoroDndHelper.enableFocusDnd(appContext)
+    } else if (!enabled) {
+      PomodoroDndHelper.restoreDndIfNeeded(appContext)
+    }
     scope.launch { repository.setPomodoroDndReminderEnabled(enabled) }
   }
 

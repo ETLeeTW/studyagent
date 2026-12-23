@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -48,12 +49,17 @@ class SyncPreferencesRepository(private val context: Context) {
     val POMODORO_AUTO_LONG_BREAK_CYCLE = booleanPreferencesKey("pomodoro_auto_long_break_cycle")
     val POMODORO_SESSIONS_BEFORE_LONG_BREAK = intPreferencesKey("pomodoro_sessions_before_long_break")
     val POMODORO_WHITE_NOISE_MODE = stringPreferencesKey("pomodoro_white_noise_mode")
+    val POMODORO_WHITE_NOISE_VOLUME = floatPreferencesKey("pomodoro_white_noise_volume")
     val POMODORO_DND_REMINDER_ENABLED = booleanPreferencesKey("pomodoro_dnd_reminder_enabled")
+    val SEMESTER_START_DATE_MILLIS = longPreferencesKey("semester_start_date_millis")
     val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
     val AUTO_BACKUP_INTERVAL_HOURS = intPreferencesKey("auto_backup_interval_hours")
     val AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
     val LAST_AUTO_BACKUP_TIMESTAMP = longPreferencesKey("last_auto_backup_timestamp")
     val LAST_AUTO_BACKUP_SUMMARY = stringPreferencesKey("last_auto_backup_summary")
+    val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
+    val POMODORO_KEEP_SCREEN_ON = booleanPreferencesKey("pomodoro_keep_screen_on")
+    val POMODORO_STRICT_FOCUS_ENABLED = booleanPreferencesKey("pomodoro_strict_focus_enabled")
   }
 
   val preferencesFlow: Flow<SyncPreferencesState> =
@@ -207,6 +213,22 @@ class SyncPreferencesRepository(private val context: Context) {
     }
   }
 
+  suspend fun setPomodoroWhiteNoiseVolume(volume: Float) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.POMODORO_WHITE_NOISE_VOLUME] = volume.coerceIn(0.05f, 1.0f)
+    }
+  }
+
+  suspend fun setSemesterStartDateMillis(startDateMillis: Long?) {
+    context.studyPlannerDataStore.edit { prefs ->
+      if (startDateMillis != null) {
+        prefs[Keys.SEMESTER_START_DATE_MILLIS] = startDateMillis
+      } else {
+        prefs.remove(Keys.SEMESTER_START_DATE_MILLIS)
+      }
+    }
+  }
+
   suspend fun setPomodoroDndReminderEnabled(enabled: Boolean) {
     context.studyPlannerDataStore.edit { prefs ->
       prefs[Keys.POMODORO_DND_REMINDER_ENABLED] = enabled
@@ -232,6 +254,24 @@ class SyncPreferencesRepository(private val context: Context) {
     }
   }
 
+  suspend fun setHasCompletedOnboarding(completed: Boolean) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.HAS_COMPLETED_ONBOARDING] = completed
+    }
+  }
+
+  suspend fun setPomodoroKeepScreenOn(enabled: Boolean) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.POMODORO_KEEP_SCREEN_ON] = enabled
+    }
+  }
+
+  suspend fun setPomodoroStrictFocusEnabled(enabled: Boolean) {
+    context.studyPlannerDataStore.edit { prefs ->
+      prefs[Keys.POMODORO_STRICT_FOCUS_ENABLED] = enabled
+    }
+  }
+
   suspend fun applyBackupPreferences(
     pomodoroFocusMinutes: Int,
     pomodoroShortBreakMinutes: Int,
@@ -245,6 +285,8 @@ class SyncPreferencesRepository(private val context: Context) {
     dynamicColorEnabled: Boolean,
     screenOrientationMode: ScreenOrientationMode,
     conflictStrategy: ConflictStrategy,
+    pomodoroWhiteNoiseVolume: Float = 0.28f,
+    semesterStartDateMillis: Long? = null,
   ) {
     context.studyPlannerDataStore.edit { prefs ->
       prefs[Keys.POMODORO_FOCUS_MINUTES] = pomodoroFocusMinutes.coerceIn(1, 180)
@@ -261,6 +303,12 @@ class SyncPreferencesRepository(private val context: Context) {
       prefs[Keys.DYNAMIC_COLOR_ENABLED] = dynamicColorEnabled
       prefs[Keys.SCREEN_ORIENTATION_MODE] = screenOrientationMode.name
       prefs[Keys.CONFLICT_STRATEGY] = conflictStrategy.name
+      prefs[Keys.POMODORO_WHITE_NOISE_VOLUME] = pomodoroWhiteNoiseVolume.coerceIn(0.05f, 1.0f)
+      if (semesterStartDateMillis != null) {
+        prefs[Keys.SEMESTER_START_DATE_MILLIS] = semesterStartDateMillis
+      } else {
+        prefs.remove(Keys.SEMESTER_START_DATE_MILLIS)
+      }
     }
   }
 
@@ -322,12 +370,17 @@ class SyncPreferencesRepository(private val context: Context) {
       pomodoroAutoLongBreakCycle = this[Keys.POMODORO_AUTO_LONG_BREAK_CYCLE] ?: true,
       pomodoroSessionsBeforeLongBreak = (this[Keys.POMODORO_SESSIONS_BEFORE_LONG_BREAK] ?: 4).coerceIn(2, 8),
       pomodoroWhiteNoiseMode = this[Keys.POMODORO_WHITE_NOISE_MODE] ?: "OFF",
+      pomodoroWhiteNoiseVolume = (this[Keys.POMODORO_WHITE_NOISE_VOLUME] ?: 0.28f).coerceIn(0.05f, 1.0f),
       pomodoroDndReminderEnabled = this[Keys.POMODORO_DND_REMINDER_ENABLED] ?: false,
+      semesterStartDateMillis = this[Keys.SEMESTER_START_DATE_MILLIS],
       autoBackupEnabled = this[Keys.AUTO_BACKUP_ENABLED] ?: false,
       autoBackupIntervalHours = (this[Keys.AUTO_BACKUP_INTERVAL_HOURS] ?: 24).coerceIn(12, 168),
       autoBackupFolderUri = this[Keys.AUTO_BACKUP_FOLDER_URI] ?: "",
       lastAutoBackupTimestampMillis = this[Keys.LAST_AUTO_BACKUP_TIMESTAMP],
       lastAutoBackupSummary = this[Keys.LAST_AUTO_BACKUP_SUMMARY] ?: "",
+      hasCompletedOnboarding = this[Keys.HAS_COMPLETED_ONBOARDING] ?: false,
+      pomodoroKeepScreenOn = this[Keys.POMODORO_KEEP_SCREEN_ON] ?: true,
+      pomodoroStrictFocusEnabled = this[Keys.POMODORO_STRICT_FOCUS_ENABLED] ?: false,
     )
   }
 

@@ -20,7 +20,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -40,6 +44,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,17 +63,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
+import com.example.domain.NotesChecklistCodec
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.studySharedBounds
 import com.example.util.StudyFormatters
+import kotlin.math.roundToInt
 
 @Composable
 internal fun PomodoroBoundTaskCard(
@@ -122,7 +130,7 @@ internal fun PomodoroBoundTaskCard(
           onClick = onCompleteBoundTask,
           shape = RoundedCornerShape(14.dp),
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-          modifier = Modifier.defaultMinSize(minHeight = 40.dp).testTag("complete_bound_task_button"),
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("complete_bound_task_button"),
         ) {
           Icon(
             imageVector = Icons.Default.DoneAll,
@@ -288,6 +296,26 @@ internal fun PomodoroSummaryCard(
             activeColor = modeAccentColor,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           )
+          if (goal.dailyProgress >= 1f) {
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = modeContainerColor,
+              modifier = Modifier.testTag("pomodoro_goal_achieved_badge"),
+            ) {
+              Text(
+                text =
+                  if (goal.currentStreakDays >= 2) {
+                    "今日專注目標已達成 · 連續 ${goal.currentStreakDays} 天達標"
+                  } else {
+                    "今日專注目標已達成！"
+                  },
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = modeOnContainerColor,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+              )
+            }
+          }
         }
       }
       val breakDev = uiState.todayBreakDeviation
@@ -419,6 +447,9 @@ internal fun PomodoroQuickControlsSection(
   onBindTask: (StudyTaskEntity?) -> Unit,
   onSelectCycleCount: (Int) -> Unit,
   onSelectWhiteNoise: (WhiteNoiseMode) -> Unit,
+  onSelectWhiteNoiseVolume: (Float) -> Unit = {},
+  onToggleChecklistItem: (Int) -> Unit = {},
+  onCompleteBoundTask: () -> Unit = {},
 ) {
   val taskOptions: List<StudyTaskEntity?> = remember(uiState.unfinishedTasks) {
     listOf(null) + uiState.unfinishedTasks
@@ -507,8 +538,17 @@ internal fun PomodoroQuickControlsSection(
       }
     }
 
+    uiState.boundTask?.let { task ->
+      PomodoroBoundChecklistCard(
+        task = task,
+        completedPomodoros = uiState.boundTaskCompletedPomodoros,
+        onToggleChecklistItem = onToggleChecklistItem,
+        onCompleteBoundTask = onCompleteBoundTask,
+      )
+    }
+
     // White noise selector
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -534,6 +574,176 @@ internal fun PomodoroQuickControlsSection(
         tagPrefix = "pomodoro_noise",
         minHeight = 44.dp,
       )
+      if (uiState.whiteNoiseMode != WhiteNoiseMode.OFF) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+              )
+              Slider(
+                value = uiState.whiteNoiseVolume.coerceIn(0.05f, 1f),
+                onValueChange = onSelectWhiteNoiseVolume,
+                valueRange = 0.05f..1.0f,
+                modifier = Modifier.weight(1f).testTag("pomodoro_noise_volume_slider"),
+              )
+              Text(
+                text = "${(uiState.whiteNoiseVolume * 100).roundToInt()}%",
+                style = MonoBadgeTextStyle,
+                color = MaterialTheme.colorScheme.primary,
+              )
+            }
+            Text(
+              text = "休息時自動暫停 · 專注最後 5 秒自動淡出",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PomodoroBoundChecklistCard(
+  task: StudyTaskEntity,
+  completedPomodoros: Int,
+  onToggleChecklistItem: (Int) -> Unit,
+  onCompleteBoundTask: () -> Unit,
+) {
+  val parsedNotes = remember(task.notes) { NotesChecklistCodec.parse(task.notes) }
+
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    modifier = Modifier.fillMaxWidth().testTag("pomodoro_bound_checklist_card"),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.weight(1f),
+        ) {
+          Icon(
+            imageVector = Icons.Default.Checklist,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text =
+                if (parsedNotes.checklist.isNotEmpty()) {
+                  "子項目 (${parsedNotes.completedCount}/${parsedNotes.totalCount})"
+                } else {
+                  task.title
+                },
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            if (parsedNotes.checklist.isEmpty()) {
+              Text(
+                text = "截止 ${StudyFormatters.formatDateTime(task.dueTimeMillis)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          if (task.estimatedPomodoros > 0) {
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = MaterialTheme.colorScheme.primaryContainer,
+              modifier = Modifier.testTag("pomodoro_bound_est_badge"),
+            ) {
+              Text(
+                text = "🍅 $completedPomodoros/${task.estimatedPomodoros} 顆",
+                style = MonoBadgeTextStyle,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
+          }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        FilledTonalButton(
+          onClick = onCompleteBoundTask,
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("complete_bound_task_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Default.DoneAll,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text("結案", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+        }
+      }
+
+      parsedNotes.checklist.forEachIndexed { idx, item ->
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .clickable { onToggleChecklistItem(idx) }
+              .padding(horizontal = 4.dp, vertical = 4.dp)
+              .testTag("pomodoro_checklist_row_$idx"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Icon(
+            imageVector =
+              if (item.isChecked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+            contentDescription = if (item.isChecked) "已完成子項目" else "未完成子項目",
+            tint =
+              if (item.isChecked) MaterialTheme.colorScheme.primary
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+          )
+          Text(
+            text = item.text,
+            style =
+              MaterialTheme.typography.bodyMedium.copy(
+                textDecoration = if (item.isChecked) TextDecoration.LineThrough else null
+              ),
+            color =
+              if (item.isChecked) MaterialTheme.colorScheme.onSurfaceVariant
+              else MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+        }
+      }
     }
   }
 }

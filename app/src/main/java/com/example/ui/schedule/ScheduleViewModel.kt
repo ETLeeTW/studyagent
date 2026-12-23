@@ -7,13 +7,22 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.StudyPlannerApplication
 import com.example.data.local.CourseScheduleEntity
+import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.TaskPriority
+import com.example.data.model.TaskRecurrence
+import com.example.domain.CsvTimetableParser
 import com.example.domain.NotesChecklistCodec
 import com.example.domain.ScheduleImportFormat
+import com.example.domain.SmartGapScheduler
+import com.example.domain.SmartGapSuggestion
+import com.example.domain.SpacedRepetitionHelper
+import com.example.domain.SpacedRepetitionPreset
+import com.example.domain.StudyDigestCalculator
 import com.example.domain.TaskConflictDetector
+import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,6 +72,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     val tasks: List<StudyTaskEntity>,
     val categories: List<TaskCategoryEntity>,
     val courses: List<CourseScheduleEntity>,
+    val focusSessions: List<PomodoroSessionEntity>,
     val prefs: SyncPreferencesState,
   )
 
@@ -79,9 +89,10 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
       repository.activeTasks,
       repository.allCategories,
       repository.allCourses,
+      repository.allFocusSessions,
       repository.syncPreferences,
-    ) { allTasks, rawCategories, courses, prefs ->
-      ScheduleSourceSnapshot(allTasks, rawCategories, courses, prefs)
+    ) { allTasks, rawCategories, courses, focusSessions, prefs ->
+      ScheduleSourceSnapshot(allTasks, rawCategories, courses, focusSessions, prefs)
     }
 
   private val scheduleMetaFlow =
@@ -104,6 +115,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         val allTasks = source.tasks
         val rawCategories = source.categories
         val courses = source.courses
+        val focusSessions = source.focusSessions
         val prefs = source.prefs
         val filters = meta.filters
         val syncing = meta.isSyncing
@@ -128,6 +140,43 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           TaskConflictDetector.deduplicateEventsForDisplay(
             events = calState.events,
             linkedEventIds = taskEventIds,
+          )
+        val completedPomodoroCounts =
+          focusSessions.mapNotNull { it.taskId }.groupingBy { it }.eachCount()
+        val latestSemester = courses.map { it.semester }.distinct().sortedDescending().firstOrNull()
+        val currentSemesterCourses =
+          if (latestSemester != null) courses.filter { it.semester == latestSemester } else courses
+        val nextClassInfo = StudyDigestCalculator.findNextOrOngoingClass(currentSemesterCourses, now)
+        val upcomingExams = StudyDigestCalculator.findUpcomingExams(allTasks, now)
+        val semesterWeekNumber =
+          StudyDigestCalculator.computeSemesterWeekNumber(prefs.semesterStartDateMillis, now)
+        val calNow = Calendar.getInstance().apply { timeInMillis = now }
+        val todayIsoDay =
+          when (calNow.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.MONDAY -> 1
+            Calendar.TUESDAY -> 2
+            Calendar.WEDNESDAY -> 3
+            Calendar.THURSDAY -> 4
+            Calendar.FRIDAY -> 5
+            Calendar.SATURDAY -> 6
+            else -> 7
+          }
+        val todayCourses =
+          currentSemesterCourses
+            .filter { it.dayOfWeek == todayIsoDay }
+            .sortedBy { it.startMinuteOfDay }
+        val todayFreeGaps =
+          SmartGapScheduler.findFreeGapsForDate(
+            dateMillis = now,
+            courses = currentSemesterCourses,
+            activeTasks = allTasks,
+            nowMillis = now,
+          )
+        val smartGapSuggestions =
+          SmartGapScheduler.suggestGapPlacements(
+            courses = currentSemesterCourses,
+            activeTasks = allTasks,
+            nowMillis = now,
           )
 
         ScheduleUiState(
@@ -162,6 +211,13 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           ganttZoomRange = calState.ganttZoomRange,
           conflictingTaskIds = conflictingIds,
           selectedTaskIds = selectedIds,
+          completedPomodoroCounts = completedPomodoroCounts,
+          nextClassInfo = nextClassInfo,
+          upcomingExams = upcomingExams,
+          semesterWeekNumber = semesterWeekNumber,
+          todayCourses = todayCourses,
+          todayFreeGaps = todayFreeGaps,
+          smartGapSuggestions = smartGapSuggestions,
         )
       }
       .flowOn(Dispatchers.Default)
@@ -458,6 +514,9 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     dueTimeMillis: Long,
     syncEnabled: Boolean,
     reminderMinutesBefore: Int?,
+    recurrenceRule: TaskRecurrence = TaskRecurrence.NONE,
+    estimatedPomodoros: Int = 0,
+    spacedRepetitionPreset: SpacedRepetitionPreset? = null,
   ) {
     val trimmedTitle = title.trim()
     if (trimmedTitle.isEmpty()) return
@@ -482,6 +541,8 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
             dueTimeMillis = safeEnd,
             syncEnabled = syncEnabled,
             reminderMinutesBefore = reminderMinutesBefore,
+            recurrenceRule = recurrenceRule,
+            estimatedPomodoros = estimatedPomodoros.coerceIn(0, 20),
           )
       val activeTasks = repository.getActiveTasksOnce()
       if (existingTask == null) {
@@ -496,6 +557,27 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         }
       }
       val savedId = repository.saveTask(entity)
+      var createdReviewCount = 0
+      if (spacedRepetitionPreset != null) {
+        val reviewCandidates =
+          SpacedRepetitionHelper.generateReviewTasks(
+            baseTask = entity.copy(id = savedId),
+            preset = spacedRepetitionPreset,
+            nowMillis = System.currentTimeMillis(),
+          )
+        val refreshedActive = repository.getActiveTasksOnce()
+        reviewCandidates.forEach { reviewTask ->
+          val dup =
+            TaskConflictDetector.findExactDuplicatesForCandidate(
+              candidate = reviewTask,
+              existingTasks = refreshedActive,
+            )
+          if (dup.isEmpty()) {
+            repository.saveTask(reviewTask)
+            createdReviewCount++
+          }
+        }
+      }
       val removedDuplicates = repository.removeExactDuplicateTasks()
       val timeConflictCount =
         TaskConflictDetector.findTimeConflictsForCandidate(
@@ -509,16 +591,84 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         if (timeConflictCount > 0) "（與 $timeConflictCount 項排程時段衝突）" else ""
       val dedupSuffix =
         if (removedDuplicates > 0) "，並清理 $removedDuplicates 筆重複排程" else ""
+      val reviewSuffix =
+        if (createdReviewCount > 0) "，已建立 $createdReviewCount 筆間隔複習" else ""
       _snackbarMessage.value =
         if (existingTask == null) {
           if (syncEnabled && repository.hasCalendarPermissions()) {
-            "已新增排程「$trimmedTitle」並放入獨立「學程規劃」日曆$conflictSuffix"
+            "已新增排程「$trimmedTitle」並放入獨立「學程規劃」日曆$reviewSuffix$conflictSuffix"
           } else {
-            "已新增學習排程「$trimmedTitle」$conflictSuffix"
+            "已新增學習排程「$trimmedTitle」$reviewSuffix$conflictSuffix"
           }
         } else {
-          "已更新排程「$trimmedTitle」$dedupSuffix$conflictSuffix"
+          "已更新排程「$trimmedTitle」$reviewSuffix$dedupSuffix$conflictSuffix"
         }
+    }
+  }
+
+  fun applySmartGapSuggestions(suggestions: List<SmartGapSuggestion>) {
+    if (suggestions.isEmpty()) return
+    viewModelScope.launch {
+      var appliedCount = 0
+      suggestions.forEach { suggestion ->
+        repository.saveTask(
+          suggestion.task.copy(
+            startTimeMillis = suggestion.plannedStartMillis,
+            dueTimeMillis = suggestion.plannedEndMillis,
+          )
+        )
+        appliedCount++
+      }
+      calendarDelegate.refreshCalendarViewData()
+      _snackbarMessage.value = "已智慧排入 $appliedCount 項任務至課表空堂"
+    }
+  }
+
+  fun completeOnboarding() {
+    viewModelScope.launch {
+      repository.setHasCompletedOnboarding(true)
+    }
+  }
+
+  fun applyOnboardingSetup(
+    semester: String,
+    semesterStartMillis: Long?,
+    importSampleCourses: Boolean,
+    focusMinutes: Int,
+    dailyGoalMinutes: Int,
+    reminderMinutesBefore: Int?,
+  ) {
+    viewModelScope.launch {
+      val cleanSem = semester.trim().ifEmpty { "114-2" }
+      repository.addSavedSemester(cleanSem)
+      if (semesterStartMillis != null) {
+        repository.setSemesterStartDateMillis(semesterStartMillis)
+      }
+      if (importSampleCourses) {
+        val parsed = CsvTimetableParser.parse(CsvTimetableParser.SAMPLE_CSV, cleanSem)
+        if (parsed.courses.isNotEmpty()) {
+          val existing = repository.getAllCourses()
+          val existingSigs =
+            existing
+              .map { listOf(it.semester, it.courseName.trim(), it.dayOfWeek, it.startMinuteOfDay) }
+              .toSet()
+          val newCourses =
+            parsed.courses
+              .map { it.copy(semester = cleanSem) }
+              .filter {
+                listOf(it.semester, it.courseName.trim(), it.dayOfWeek, it.startMinuteOfDay) !in
+                  existingSigs
+              }
+          if (newCourses.isNotEmpty()) {
+            repository.importCourses(newCourses, overwrite = false)
+          }
+        }
+      }
+      repository.setPomodoroFocusMinutes(focusMinutes)
+      repository.setFocusGoals(dailyGoalMinutes, (dailyGoalMinutes * 5).coerceIn(60, 3000))
+      repository.setDefaultReminderMinutesBefore(reminderMinutesBefore)
+      repository.setHasCompletedOnboarding(true)
+      _snackbarMessage.value = "已完成初始設定，祝你學習順利！"
     }
   }
 
@@ -557,7 +707,37 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   fun toggleTaskCompleted(task: StudyTaskEntity) {
     viewModelScope.launch {
       val next = !task.isCompleted
-      repository.toggleTaskCompleted(task.id, next)
+      val spawned = repository.toggleTaskCompletedAndSpawnNext(task.id, next)
+      if (spawned != null) {
+        calendarDelegate.refreshCalendarViewData()
+        _lastDeletedTasks.value = emptyList()
+        _lastDeletedTask.value = null
+        _snackbarMessage.value = "已完成「${task.title}」，已自動建立下次循環排程"
+      }
+    }
+  }
+
+  fun rescheduleOverdueTask(task: StudyTaskEntity) {
+    viewModelScope.launch {
+      val ok = repository.rescheduleTaskToToday(task.id)
+      if (ok) {
+        calendarDelegate.refreshCalendarViewData()
+        _lastDeletedTasks.value = emptyList()
+        _lastDeletedTask.value = null
+        _snackbarMessage.value = "已將「${task.title}」順延重新排定"
+      }
+    }
+  }
+
+  fun rescheduleAllOverdueTasks() {
+    viewModelScope.launch {
+      val count = repository.rescheduleAllOverdueTasks()
+      if (count > 0) {
+        calendarDelegate.refreshCalendarViewData()
+        _lastDeletedTasks.value = emptyList()
+        _lastDeletedTask.value = null
+        _snackbarMessage.value = "已將 $count 項逾期任務順延重新排定"
+      }
     }
   }
 

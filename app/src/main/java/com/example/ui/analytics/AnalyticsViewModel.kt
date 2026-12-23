@@ -1,6 +1,8 @@
 package com.example.ui.analytics
 
 import android.app.Application
+import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,13 +16,18 @@ import com.example.data.model.SyncPreferencesState
 import com.example.data.model.TaskCategory
 import com.example.domain.FocusGoalCalculator
 import com.example.domain.FocusGoalSummary
+import com.example.domain.IcsCalendarExporter
 import com.example.domain.SessionDeviationSummary
+import com.example.domain.StudyDigestCalculator
+import com.example.domain.StudyDigestSummary
+import com.example.domain.SubjectFocusStat
 import com.example.domain.breakOnly
 import com.example.domain.focusOnly
 import com.example.util.StudyFormatters
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -108,6 +115,17 @@ data class WeekdayCourseStat(
 }
 
 @Immutable
+data class CourseCreditFocusStat(
+  val courseName: String,
+  val credits: Float,
+  val focusMinutes: Int,
+  val minutesPerCredit: Float,
+  val absenceCount: Int,
+  val maxAbsenceLimit: Int,
+  val targetScore: String,
+)
+
+@Immutable
 data class AnalyticsUiState(
   val selectedRange: AnalyticsRange = AnalyticsRange.SEVEN_DAYS,
   val customDateSpan: CustomDateSpan? = null,
@@ -149,6 +167,11 @@ data class AnalyticsUiState(
   val focusGoalSummary: FocusGoalSummary = FocusGoalSummary(),
   val subjectInsights: List<SubjectEstimationInsight> = emptyList(),
   val focusHeatmap: List<FocusHourHeatmapCell> = emptyList(),
+  val subjectFocusStats: List<SubjectFocusStat> = emptyList(),
+  val studyDigest: StudyDigestSummary = StudyDigestSummary("", emptyList(), ""),
+  val allSessionsForCsvExport: List<PomodoroSessionEntity> = emptyList(),
+  val courseCreditFocusStats: List<CourseCreditFocusStat> = emptyList(),
+  val totalFilteredCredits: Float = 0f,
 )
 
 private data class AnalyticsSourceSnapshot(
@@ -281,6 +304,49 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
     _lastDeletedSession.value = null
   }
 
+  fun insertManualFocusSession(
+    task: StudyTaskEntity?,
+    durationMinutes: Int,
+    completedAtMillis: Long,
+  ) {
+    val safeMinutes = durationMinutes.coerceIn(1, 360)
+    viewModelScope.launch {
+      repository.insertManualFocusSession(
+        taskId = task?.id,
+        taskTitleSnapshot = task?.title,
+        durationMinutes = safeMinutes,
+        completedAtMillis = completedAtMillis,
+      )
+      _snackbarMessage.value = "已補登 $safeMinutes 分鐘專注紀錄"
+    }
+  }
+
+  fun exportAnalyticsCsvContent(): String {
+    val state = uiState.value
+    return IcsCalendarExporter.exportStudyAnalyticsCsv(
+      sessions = state.allSessionsForCsvExport,
+      tasks = state.availableTasks,
+      categoriesByKey = state.categoriesByKey,
+    )
+  }
+
+  fun writeAnalyticsCsvToUri(context: Context, uri: Uri) {
+    viewModelScope.launch {
+      val result =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val csv = exportAnalyticsCsvContent()
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+              out.write(csv.toByteArray(Charsets.UTF_8))
+            } ?: error("無法開啟輸出檔案")
+          }
+        }
+      _snackbarMessage.value =
+        if (result.isSuccess) "已成功匯出專注統計 CSV"
+        else "匯出失敗：${result.exceptionOrNull()?.localizedMessage ?: "未知錯誤"}"
+    }
+  }
+
   private fun buildAnalyticsState(
     tasks: List<StudyTaskEntity>,
     rawCategories: List<TaskCategoryEntity>,
@@ -409,6 +475,41 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         )
       }
 
+    val taskByIdAll = tasks.associateBy { it.id }
+    val allTimeFocusSecondsByCourse =
+      focusSessions
+        .mapNotNull { session ->
+          val course = session.taskId?.let { taskByIdAll[it]?.courseName?.trim() }.orEmpty()
+          if (course.isEmpty()) null else course.lowercase() to session.effectiveActualSeconds()
+        }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { (_, secs) -> secs.sum() }
+
+    val courseCreditStats =
+      filteredCourses
+        .filter { it.courseName.isNotBlank() }
+        .groupBy { it.courseName.trim() }
+        .map { (name, group) ->
+          val cr = group.maxOfOrNull { it.credits } ?: 0f
+          val focusMin = (allTimeFocusSecondsByCourse[name.lowercase()] ?: 0) / 60
+          CourseCreditFocusStat(
+            courseName = name,
+            credits = cr,
+            focusMinutes = focusMin,
+            minutesPerCredit = if (cr > 0f) focusMin / cr else 0f,
+            absenceCount = group.sumOf { it.absenceCount },
+            maxAbsenceLimit = group.maxOfOrNull { it.maxAbsenceLimit } ?: 0,
+            targetScore = group.firstOrNull { it.targetScore.isNotBlank() }?.targetScore ?: "",
+          )
+        }
+        .sortedWith(
+          compareByDescending<CourseCreditFocusStat> { it.credits }
+            .thenByDescending { it.focusMinutes }
+            .thenBy { it.courseName }
+        )
+    val totalFilteredCredits =
+      courseCreditStats.filter { it.credits > 0f }.sumOf { it.credits.toDouble() }.toFloat()
+
     val todayKey = keyFmt.format(Calendar.getInstance().time)
     val todayFocusList = focusByDate[todayKey].orEmpty()
     val todayBreakList = breakByDate[todayKey].orEmpty()
@@ -422,10 +523,35 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         weeklyGoalMinutes = prefs.weeklyFocusGoalMinutes,
       )
 
+    val subjectInsights =
+      FocusInsightsCalculator.computeSubjectInsights(
+        focusSessions = focusSessionsInRange,
+        tasksById = tasks.associateBy { it.id },
+        categoriesByKey = categoriesByKey,
+      )
+    val focusHeatmap = FocusInsightsCalculator.computeFocusHeatmap(focusSessionsInRange)
+    val subjectFocusStats =
+      StudyDigestCalculator.computeSubjectFocusStats(
+        tasks = tasks,
+        sessions = focusSessionsInRange,
+      )
+    val activeLabel = customSpan?.label ?: range.label
+    val studyDigest =
+      StudyDigestCalculator.buildStudyDigest(
+        rangeLabel = activeLabel,
+        totalFocusSecondsInRange = rangeSeconds,
+        focusSessionCount = rangeSessions,
+        completionRate = completionRate,
+        goalSummary = focusGoalSummary,
+        heatmapCells = focusHeatmap,
+        subjectInsights = subjectInsights,
+        subjectFocusStats = subjectFocusStats,
+      )
+
     return AnalyticsUiState(
       selectedRange = range,
       customDateSpan = customSpan,
-      activeRangeLabel = customSpan?.label ?: range.label,
+      activeRangeLabel = activeLabel,
       dailyFocusStats = dailyStats,
       totalFocusSecondsInRange = rangeSeconds,
       totalFocusMinutesInRange = rangeMinutes,
@@ -461,13 +587,13 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
       todayFocusDeviation = todayFocusDev,
       todayBreakDeviation = todayBreakDev,
       focusGoalSummary = focusGoalSummary,
-      subjectInsights =
-        FocusInsightsCalculator.computeSubjectInsights(
-          focusSessions = focusSessionsInRange,
-          tasksById = tasks.associateBy { it.id },
-          categoriesByKey = categoriesByKey,
-        ),
-      focusHeatmap = FocusInsightsCalculator.computeFocusHeatmap(focusSessionsInRange),
+      subjectInsights = subjectInsights,
+      focusHeatmap = focusHeatmap,
+      subjectFocusStats = subjectFocusStats,
+      studyDigest = studyDigest,
+      allSessionsForCsvExport = allSessions,
+      courseCreditFocusStats = courseCreditStats,
+      totalFilteredCredits = totalFilteredCredits,
     )
   }
 }

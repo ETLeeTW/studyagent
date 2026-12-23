@@ -13,6 +13,7 @@ import com.example.data.model.ScreenOrientationMode
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
+import com.example.data.model.TaskRecurrence
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -94,6 +95,8 @@ object StudyBackupCodec {
           } else {
             put("reminderMinutesBefore", JSONObject.NULL)
           }
+          put("recurrenceRule", task.recurrenceRule.name)
+          put("estimatedPomodoros", task.estimatedPomodoros)
         }
       )
     }
@@ -113,6 +116,10 @@ object StudyBackupCodec {
           put("instructor", course.instructor)
           put("colorIndex", course.colorIndex)
           put("createdAtMillis", course.createdAtMillis)
+          put("credits", course.credits.toDouble())
+          put("absenceCount", course.absenceCount)
+          put("maxAbsenceLimit", course.maxAbsenceLimit)
+          put("targetScore", course.targetScore)
         }
       )
     }
@@ -159,6 +166,12 @@ object StudyBackupCodec {
         put("dynamicColorEnabled", prefs.dynamicColorEnabled)
         put("screenOrientationMode", prefs.screenOrientationMode.name)
         put("conflictStrategy", prefs.conflictStrategy.name)
+        put("pomodoroWhiteNoiseVolume", prefs.pomodoroWhiteNoiseVolume.toDouble())
+        if (prefs.semesterStartDateMillis != null) {
+          put("semesterStartDateMillis", prefs.semesterStartDateMillis)
+        } else {
+          put("semesterStartDateMillis", JSONObject.NULL)
+        }
       }
     root.put("preferences", prefsObj)
 
@@ -231,6 +244,11 @@ object StudyBackupCodec {
             lastSyncedAtMillis = null,
             lastSyncedHash = null,
             reminderMinutesBefore = reminderMinutesBefore,
+            recurrenceRule =
+              runCatching {
+                TaskRecurrence.valueOf(obj.optString("recurrenceRule", TaskRecurrence.NONE.name))
+              }.getOrDefault(TaskRecurrence.NONE),
+            estimatedPomodoros = obj.optInt("estimatedPomodoros", 0).coerceIn(0, 50),
           )
         )
       }
@@ -256,6 +274,10 @@ object StudyBackupCodec {
             instructor = obj.optString("instructor", ""),
             colorIndex = obj.optInt("colorIndex", 0),
             createdAtMillis = obj.optLong("createdAtMillis", exportedAtMillis),
+            credits = obj.optDouble("credits", 0.0).toFloat().coerceIn(0f, 20f),
+            absenceCount = obj.optInt("absenceCount", 0).coerceAtLeast(0),
+            maxAbsenceLimit = obj.optInt("maxAbsenceLimit", 0).coerceAtLeast(0),
+            targetScore = obj.optString("targetScore", ""),
           )
         )
       }
@@ -352,6 +374,14 @@ object StudyBackupCodec {
                 )
               }
               .getOrDefault(ConflictStrategy.LATEST_WINS),
+          pomodoroWhiteNoiseVolume =
+            prefsObj.optDouble("pomodoroWhiteNoiseVolume", 0.28).toFloat().coerceIn(0.05f, 1.0f),
+          semesterStartDateMillis =
+            if (prefsObj.has("semesterStartDateMillis") && !prefsObj.isNull("semesterStartDateMillis")) {
+              prefsObj.optLong("semesterStartDateMillis").takeIf { it > 0L }
+            } else {
+              null
+            },
         )
 
       StudyBackupPreview(

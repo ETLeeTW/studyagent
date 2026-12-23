@@ -78,7 +78,7 @@ internal class ScheduleCalendarDelegate(
 
   fun setViewMode(mode: ScheduleViewMode) {
     viewMode.value = mode
-    if (mode == ScheduleViewMode.CALENDAR) {
+    if (mode == ScheduleViewMode.CALENDAR || mode == ScheduleViewMode.TODAY) {
       refreshCalendarViewData()
     }
   }

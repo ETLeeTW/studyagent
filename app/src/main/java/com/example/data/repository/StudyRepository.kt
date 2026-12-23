@@ -25,9 +25,12 @@ import com.example.data.model.SyncPreferencesState
 import com.example.data.model.SyncResult
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
+import com.example.data.model.TaskRecurrence
 import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.reminder.TaskReminderScheduler
 import com.example.domain.BackupRestoreResult
+import com.example.domain.IcsCalendarExporter
+import com.example.domain.RecurringTaskHelper
 import com.example.domain.StudyBackupCodec
 import com.example.domain.StudyBackupData
 import com.example.domain.StudyBackupPreview
@@ -40,6 +43,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import com.example.data.backup.AutoBackupScheduler
 import com.example.widget.StudyPlannerWidgetUpdater
+import com.example.widget.TimetableWidgetUpdater
 
 class StudyRepository(
   private val appContext: Context,
@@ -190,14 +194,72 @@ class StudyRepository(
   }
 
   suspend fun toggleTaskCompleted(taskId: Long, completed: Boolean) {
-    taskDao.markCompleted(taskId, completed, System.currentTimeMillis())
+    toggleTaskCompletedAndSpawnNext(taskId, completed)
+  }
+
+  /**
+   * Marks [taskId] completed/unfinished and, if completing a recurring task, spawns the next
+   * occurrence if an identical active task doesn't already exist. Returns the spawned task or null.
+   */
+  suspend fun toggleTaskCompletedAndSpawnNext(taskId: Long, completed: Boolean): StudyTaskEntity? {
+    val now = System.currentTimeMillis()
+    taskDao.markCompleted(taskId, completed, now)
     val updated = taskDao.getTaskById(taskId)
     if (updated != null) {
       TaskReminderScheduler.scheduleOrCancel(appContext, updated)
     } else if (completed) {
       TaskReminderScheduler.cancel(appContext, taskId)
     }
+
+    var spawnedTask: StudyTaskEntity? = null
+    if (completed && updated != null && updated.recurrenceRule != TaskRecurrence.NONE) {
+      val candidate = RecurringTaskHelper.computeNextOccurrence(updated, now)
+      if (candidate != null) {
+        val activeTasks = taskDao.getActiveTasksOnce()
+        val alreadyExists =
+          activeTasks.any { existing ->
+            !existing.isCompleted &&
+              existing.title.trim() == candidate.title.trim() &&
+              existing.startTimeMillis == candidate.startTimeMillis &&
+              existing.dueTimeMillis == candidate.dueTimeMillis
+          }
+        if (!alreadyExists) {
+          val insertedId = saveTask(candidate)
+          spawnedTask = taskDao.getTaskById(insertedId) ?: candidate.copy(id = insertedId)
+        }
+      }
+    }
     StudyPlannerWidgetUpdater.requestUpdate(appContext)
+    return spawnedTask
+  }
+
+  suspend fun rescheduleTaskToToday(taskId: Long): Boolean {
+    val task = taskDao.getTaskById(taskId) ?: return false
+    if (task.isDeleted || task.isCompleted) return false
+    val (newStart, newDue) =
+      RecurringTaskHelper.rescheduleIntervalToToday(
+        startMillis = task.startTimeMillis,
+        dueMillis = task.dueTimeMillis,
+      )
+    saveTask(task.copy(startTimeMillis = newStart, dueTimeMillis = newDue))
+    return true
+  }
+
+  suspend fun rescheduleAllOverdueTasks(): Int {
+    val now = System.currentTimeMillis()
+    val overdue =
+      taskDao.getActiveTasksOnce().filter { !it.isCompleted && !it.isDeleted && it.dueTimeMillis < now }
+    if (overdue.isEmpty()) return 0
+    overdue.forEach { task ->
+      val (newStart, newDue) =
+        RecurringTaskHelper.rescheduleIntervalToToday(
+          startMillis = task.startTimeMillis,
+          dueMillis = task.dueTimeMillis,
+          nowMillis = now,
+        )
+      saveTask(task.copy(startTimeMillis = newStart, dueTimeMillis = newDue))
+    }
+    return overdue.size
   }
 
   suspend fun deleteTask(taskId: Long) {
@@ -403,19 +465,29 @@ class StudyRepository(
     courses.map { it.semester.trim() }.filter { it.isNotEmpty() }.distinct().forEach {
       preferencesRepository.addSavedSemester(it)
     }
+    TimetableWidgetUpdater.requestUpdate(appContext)
   }
 
   suspend fun addCourse(course: CourseScheduleEntity) {
     courseDao.insert(course)
     preferencesRepository.addSavedSemester(course.semester)
+    TimetableWidgetUpdater.requestUpdate(appContext)
+  }
+
+  suspend fun updateCourse(course: CourseScheduleEntity) {
+    courseDao.insert(course)
+    preferencesRepository.addSavedSemester(course.semester)
+    TimetableWidgetUpdater.requestUpdate(appContext)
   }
 
   suspend fun deleteCourse(courseId: Long) {
     courseDao.deleteById(courseId)
+    TimetableWidgetUpdater.requestUpdate(appContext)
   }
 
   suspend fun clearCourses() {
     courseDao.deleteAll()
+    TimetableWidgetUpdater.requestUpdate(appContext)
   }
 
   suspend fun addSavedSemester(semester: String) {
@@ -427,6 +499,7 @@ class StudyRepository(
     if (clean.isEmpty()) return 0
     val deletedCount = courseDao.deleteBySemester(clean)
     preferencesRepository.removeSavedSemester(clean)
+    TimetableWidgetUpdater.requestUpdate(appContext)
     return deletedCount
   }
 
@@ -442,6 +515,78 @@ class StudyRepository(
         courses.map { it.semester.trim() }.filter { it.isNotEmpty() })
         .distinct()
     semestersToRestore.forEach { preferencesRepository.addSavedSemester(it) }
+    TimetableWidgetUpdater.requestUpdate(appContext)
+  }
+
+  data class CourseCalendarSyncResult(
+    val addedCount: Int,
+    val skippedCount: Int,
+    val missingPermission: Boolean = false,
+  )
+
+  suspend fun syncSemesterCoursesToLocalCalendar(semester: String): CourseCalendarSyncResult {
+    if (!calendarDataSource.hasCalendarPermissions()) {
+      return CourseCalendarSyncResult(addedCount = 0, skippedCount = 0, missingPermission = true)
+    }
+    val semesterCourses = courseDao.getAllCourses().filter { it.semester == semester }
+    if (semesterCourses.isEmpty()) {
+      return CourseCalendarSyncResult(addedCount = 0, skippedCount = 0)
+    }
+    val prefs = preferencesRepository.getSnapshot()
+    val targetCalId = ensureDedicatedCalendar()?.id ?: prefs.selectedCalendarId
+      ?: return CourseCalendarSyncResult(addedCount = 0, skippedCount = semesterCourses.size)
+    val anchorMillis = prefs.semesterStartDateMillis ?: System.currentTimeMillis()
+    val windowStart = anchorMillis - 7 * 86_400_000L
+    val windowEnd = anchorMillis + 21 * 86_400_000L
+    val existingTitlesAndStarts =
+      calendarDataSource
+        .getEventsForCalendar(targetCalId, windowStart, windowEnd)
+        .map { "${it.title.trim()}|${it.startTimeMillis}|${it.endTimeMillis}" }
+        .toMutableSet()
+
+    var added = 0
+    var skipped = 0
+    semesterCourses.forEach { course ->
+      val (startMs, endMs) = IcsCalendarExporter.computeFirstCourseOccurrenceMillis(course, anchorMillis)
+      val sig = "${course.courseName.trim()}|$startMs|$endMs"
+      if (sig in existingTitlesAndStarts) {
+        skipped++
+      } else {
+        val byDay =
+          when (course.dayOfWeek) {
+            1 -> "MO"
+            2 -> "TU"
+            3 -> "WE"
+            4 -> "TH"
+            5 -> "FR"
+            6 -> "SA"
+            7 -> "SU"
+            else -> "MO"
+          }
+        val desc =
+          buildList {
+            add("學期：${course.semester}")
+            if (course.instructor.isNotBlank()) add("教師：${course.instructor}")
+          }.joinToString("\n")
+        val insertedId =
+          calendarDataSource.insertEvent(
+            calendarId = targetCalId,
+            title = course.courseName,
+            description = desc,
+            location = course.classroom,
+            startTimeMillis = startMs,
+            endTimeMillis = endMs,
+            rrule = "FREQ=WEEKLY;BYDAY=$byDay;COUNT=18",
+          )
+        if (insertedId != null) {
+          existingTitlesAndStarts.add(sig)
+          added++
+        } else {
+          skipped++
+        }
+      }
+    }
+    return CourseCalendarSyncResult(addedCount = added, skippedCount = skipped)
   }
 
   suspend fun recordPomodoroSession(
@@ -462,6 +607,29 @@ class StudyRepository(
         deviationSeconds = deviationSeconds,
         completedAtMillis = System.currentTimeMillis(),
         dateKey = todayDateKey(),
+      )
+    )
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
+  }
+
+  suspend fun insertManualFocusSession(
+    taskId: Long?,
+    taskTitleSnapshot: String?,
+    durationMinutes: Int,
+    completedAtMillis: Long,
+  ) {
+    val safeMinutes = durationMinutes.coerceIn(1, 360)
+    val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(completedAtMillis))
+    pomodoroDao.insert(
+      PomodoroSessionEntity(
+        taskId = taskId,
+        taskTitleSnapshot = taskTitleSnapshot?.takeIf { it.isNotBlank() },
+        mode = PomodoroMode.FOCUS,
+        durationMinutes = safeMinutes,
+        actualElapsedSeconds = safeMinutes * 60,
+        deviationSeconds = 0,
+        completedAtMillis = completedAtMillis,
+        dateKey = dateKey,
       )
     )
     StudyPlannerWidgetUpdater.requestUpdate(appContext)
@@ -550,10 +718,14 @@ class StudyRepository(
         dynamicColorEnabled = prefs.dynamicColorEnabled,
         screenOrientationMode = prefs.screenOrientationMode,
         conflictStrategy = prefs.conflictStrategy,
+        pomodoroWhiteNoiseVolume = prefs.pomodoroWhiteNoiseVolume,
+        semesterStartDateMillis = prefs.semesterStartDateMillis,
       )
 
       TaskReminderScheduler.rescheduleAll(appContext, taskDao.getActiveTasksOnce())
       StudyPlannerWidgetUpdater.requestUpdate(appContext)
+      TimetableWidgetUpdater.requestUpdate(appContext)
+      TimetableWidgetUpdater.requestUpdate(appContext)
       return BackupRestoreResult(
         categoryCount = finalCategories.size,
         taskCount = sanitizedTasks.size,
@@ -767,8 +939,38 @@ class StudyRepository(
     preferencesRepository.setPomodoroWhiteNoiseMode(modeName)
   }
 
+  suspend fun setPomodoroWhiteNoiseVolume(volume: Float) {
+    preferencesRepository.setPomodoroWhiteNoiseVolume(volume)
+  }
+
+  suspend fun setSemesterStartDateMillis(startDateMillis: Long?) {
+    preferencesRepository.setSemesterStartDateMillis(startDateMillis)
+    TimetableWidgetUpdater.requestUpdate(appContext)
+  }
+
   suspend fun setPomodoroDndReminderEnabled(enabled: Boolean) {
     preferencesRepository.setPomodoroDndReminderEnabled(enabled)
+  }
+
+  suspend fun setHasCompletedOnboarding(completed: Boolean) {
+    preferencesRepository.setHasCompletedOnboarding(completed)
+  }
+
+  suspend fun setPomodoroKeepScreenOn(enabled: Boolean) {
+    preferencesRepository.setPomodoroKeepScreenOn(enabled)
+  }
+
+  suspend fun setPomodoroStrictFocusEnabled(enabled: Boolean) {
+    preferencesRepository.setPomodoroStrictFocusEnabled(enabled)
+  }
+
+  suspend fun adjustCourseAbsence(courseId: Long, delta: Int): CourseScheduleEntity? {
+    val existing = courseDao.getAllCourses().firstOrNull { it.id == courseId } ?: return null
+    val nextCount = (existing.absenceCount + delta).coerceIn(0, 99)
+    val updated = existing.copy(absenceCount = nextCount)
+    courseDao.insert(updated)
+    TimetableWidgetUpdater.requestUpdate(appContext)
+    return updated
   }
 
   suspend fun setAutoBackupConfig(enabled: Boolean, intervalHours: Int, folderUri: String) {

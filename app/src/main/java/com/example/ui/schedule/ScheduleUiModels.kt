@@ -1,13 +1,18 @@
 package com.example.ui.schedule
 
 import androidx.compose.runtime.Immutable
+import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.DeviceCalendarInfo
 import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.SyncPreferencesState
+import com.example.domain.ExamCountdownItem
+import com.example.domain.FreeTimeGap
+import com.example.domain.NextClassInfo
 import com.example.domain.ScheduleBatchParseResult
 import com.example.domain.ScheduleImportFormat
+import com.example.domain.SmartGapSuggestion
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -15,6 +20,7 @@ import java.util.Locale
 
 enum class ScheduleViewMode(val label: String) {
   LIST("清單"),
+  TODAY("今日"),
   CALENDAR("日曆"),
   GANTT("甘特圖"),
 }
@@ -60,6 +66,13 @@ data class ScheduleUiState(
   val ganttZoomRange: GanttZoomRange = GanttZoomRange.TWO_WEEKS,
   val conflictingTaskIds: Map<Long, List<Long>> = emptyMap(),
   val selectedTaskIds: Set<Long> = emptySet(),
+  val completedPomodoroCounts: Map<Long, Int> = emptyMap(),
+  val nextClassInfo: NextClassInfo? = null,
+  val upcomingExams: List<ExamCountdownItem> = emptyList(),
+  val semesterWeekNumber: Int? = null,
+  val todayCourses: List<CourseScheduleEntity> = emptyList(),
+  val todayFreeGaps: List<FreeTimeGap> = emptyList(),
+  val smartGapSuggestions: List<SmartGapSuggestion> = emptyList(),
 ) {
   val isSelectionMode: Boolean
     get() = selectedTaskIds.isNotEmpty()

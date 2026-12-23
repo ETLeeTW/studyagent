@@ -3,16 +3,21 @@ package com.example.widget
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -27,14 +32,18 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.example.MainActivity
+import com.example.StudyPlannerApplication
 import com.example.data.local.StudyDatabase
 import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.repository.StudyRepository
+import com.example.ui.pomodoro.PomodoroTimerStateStore
+import com.example.util.StudyFormatters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,6 +51,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+val WIDGET_TASK_ID_KEY = ActionParameters.Key<Long>("task_id")
 
 object StudyPlannerWidgetUpdater {
   private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -60,6 +71,47 @@ object StudyPlannerWidgetUpdater {
   }
 }
 
+class CompleteTaskWidgetAction : ActionCallback {
+  override suspend fun onAction(
+    context: Context,
+    glanceId: GlanceId,
+    parameters: ActionParameters,
+  ) {
+    val taskId = parameters[WIDGET_TASK_ID_KEY] ?: return
+    val app = context.applicationContext as? StudyPlannerApplication
+    if (app != null) {
+      withContext(Dispatchers.IO) {
+        app.repository.toggleTaskCompletedAndSpawnNext(taskId, true)
+      }
+    } else {
+      withContext(Dispatchers.IO) {
+        StudyDatabase.getInstance(context).studyTaskDao()
+          .markCompleted(taskId, true, System.currentTimeMillis())
+      }
+    }
+    runCatching { StudyPlannerWidget().updateAll(context.applicationContext) }
+    TimetableWidgetUpdater.requestUpdate(context.applicationContext)
+  }
+}
+
+class TogglePomodoroWidgetAction : ActionCallback {
+  override suspend fun onAction(
+    context: Context,
+    glanceId: GlanceId,
+    parameters: ActionParameters,
+  ) {
+    val app = context.applicationContext as? StudyPlannerApplication
+    if (app != null) {
+      app.pomodoroController.awaitInitialRestore()
+      withContext(Dispatchers.Main.immediate) {
+        app.pomodoroController.startOrPause()
+      }
+      app.pomodoroController.flushPersistence()
+    }
+    runCatching { StudyPlannerWidget().updateAll(context.applicationContext) }
+  }
+}
+
 data class WidgetTaskPreview(
   val taskId: Long,
   val title: String,
@@ -72,6 +124,9 @@ data class StudyWidgetSnapshot(
   val dailyGoalMinutes: Int,
   val pendingTasks: List<WidgetTaskPreview>,
   val totalPendingCount: Int,
+  val timerIsRunning: Boolean = false,
+  val timerIsPaused: Boolean = false,
+  val timerRemainingSeconds: Int = 25 * 60,
 )
 
 internal fun buildLaunchScheduleIntent(context: Context): Intent =
@@ -106,6 +161,11 @@ internal suspend fun loadStudyWidgetSnapshot(context: Context): StudyWidgetSnaps
       db.pomodoroSessionDao()
         .getTodayFocusSessions(todayKey)
         .sumOf { it.effectiveActualSeconds() }
+    val timerResolved =
+      PomodoroTimerStateStore(context)
+        .readSnapshot()
+        ?.resolve(SystemClock.elapsedRealtime(), System.currentTimeMillis())
+        ?.snapshot
     StudyWidgetSnapshot(
       todayFocusMinutes = todayFocusSec / 60,
       dailyGoalMinutes = prefs.dailyFocusGoalMinutes.coerceAtLeast(10),
@@ -119,6 +179,9 @@ internal suspend fun loadStudyWidgetSnapshot(context: Context): StudyWidgetSnaps
           )
         },
       totalPendingCount = pending.size,
+      timerIsRunning = timerResolved?.isRunning == true,
+      timerIsPaused = timerResolved != null && !timerResolved.isRunning && timerResolved.elapsedSeconds > 0,
+      timerRemainingSeconds = timerResolved?.remainingSeconds ?: (prefs.pomodoroFocusMinutes * 60),
     )
   }.getOrElse {
     StudyWidgetSnapshot(
@@ -148,8 +211,15 @@ private fun StudyPlannerWidgetContent(
   snapshot: StudyWidgetSnapshot,
 ) {
   val openScheduleIntent = buildLaunchScheduleIntent(context)
-  val openPomodoroIntent = buildLaunchPomodoroIntent(context, taskId = null)
   val progress = (snapshot.todayFocusMinutes.toFloat() / snapshot.dailyGoalMinutes).coerceIn(0f, 1f)
+  val timerLabel =
+    when {
+      snapshot.timerIsRunning ->
+        "暫停 ${StudyFormatters.formatTimerRemaining(snapshot.timerRemainingSeconds)}"
+      snapshot.timerIsPaused ->
+        "繼續 ${StudyFormatters.formatTimerRemaining(snapshot.timerRemainingSeconds)}"
+      else -> "開始專注"
+    }
 
   Column(
     modifier =
@@ -185,17 +255,22 @@ private fun StudyPlannerWidgetContent(
       Spacer(modifier = GlanceModifier.width(8.dp))
       Box(
         modifier =
-          GlanceModifier.background(GlanceTheme.colors.primaryContainer)
+          GlanceModifier.background(
+            if (snapshot.timerIsRunning) GlanceTheme.colors.tertiaryContainer
+            else GlanceTheme.colors.primaryContainer
+          )
             .cornerRadius(16.dp)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .clickable(actionStartActivity(openPomodoroIntent)),
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .clickable(actionRunCallback<TogglePomodoroWidgetAction>()),
         contentAlignment = Alignment.Center,
       ) {
         Text(
-          text = "開始番茄鐘",
+          text = timerLabel,
           style =
             TextStyle(
-              color = GlanceTheme.colors.onPrimaryContainer,
+              color =
+                if (snapshot.timerIsRunning) GlanceTheme.colors.onTertiaryContainer
+                else GlanceTheme.colors.onPrimaryContainer,
               fontSize = 11.sp,
               fontWeight = FontWeight.Bold,
             ),
@@ -230,40 +305,69 @@ private fun StudyPlannerWidgetContent(
           modifier =
             GlanceModifier.fillMaxWidth()
               .cornerRadius(10.dp)
-              .padding(vertical = 4.dp, horizontal = 2.dp)
-              .clickable(actionStartActivity(taskFocusIntent)),
+              .padding(vertical = 3.dp, horizontal = 2.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(
-            text = "[${task.priorityLabel}]",
-            style =
-              TextStyle(
-                color = GlanceTheme.colors.primary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-              ),
-          )
-          Spacer(modifier = GlanceModifier.width(6.dp))
-          Text(
-            text = task.title,
-            maxLines = 1,
-            style =
-              TextStyle(
-                color = GlanceTheme.colors.onSurface,
-                fontSize = 12.sp,
-              ),
-            modifier = GlanceModifier.defaultWeight(),
-          )
-          Spacer(modifier = GlanceModifier.width(6.dp))
-          Text(
-            text = "專注",
-            style =
-              TextStyle(
-                color = GlanceTheme.colors.primary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-              ),
-          )
+          Box(
+            modifier =
+              GlanceModifier.size(28.dp)
+                .background(GlanceTheme.colors.secondaryContainer)
+                .cornerRadius(8.dp)
+                .clickable(
+                  actionRunCallback<CompleteTaskWidgetAction>(
+                    actionParametersOf(WIDGET_TASK_ID_KEY to task.taskId)
+                  )
+                ),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = "✓",
+              style =
+                TextStyle(
+                  color = GlanceTheme.colors.onSecondaryContainer,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                ),
+            )
+          }
+          Spacer(modifier = GlanceModifier.width(8.dp))
+          Row(
+            modifier =
+              GlanceModifier.defaultWeight()
+                .clickable(actionStartActivity(taskFocusIntent)),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "[${task.priorityLabel}]",
+              style =
+                TextStyle(
+                  color = GlanceTheme.colors.primary,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                ),
+            )
+            Spacer(modifier = GlanceModifier.width(5.dp))
+            Text(
+              text = task.title,
+              maxLines = 1,
+              style =
+                TextStyle(
+                  color = GlanceTheme.colors.onSurface,
+                  fontSize = 12.sp,
+                ),
+              modifier = GlanceModifier.defaultWeight(),
+            )
+            Spacer(modifier = GlanceModifier.width(6.dp))
+            Text(
+              text = "專注",
+              style =
+                TextStyle(
+                  color = GlanceTheme.colors.primary,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                ),
+            )
+          }
         }
       }
       if (snapshot.totalPendingCount > snapshot.pendingTasks.size) {

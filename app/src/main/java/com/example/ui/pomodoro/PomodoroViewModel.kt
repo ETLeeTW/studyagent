@@ -13,6 +13,7 @@ import com.example.data.model.SyncPreferencesState
 import com.example.data.repository.StudyRepository
 import com.example.domain.FocusGoalCalculator
 import com.example.domain.FocusGoalSummary
+import com.example.domain.NotesChecklistCodec
 import com.example.domain.SessionDeviationSummary
 import com.example.domain.breakOnly
 import com.example.domain.focusOnly
@@ -51,7 +52,11 @@ data class PomodoroUiState(
   val autoLongBreakCycle: Boolean = true,
   val sessionsBeforeLongBreak: Int = 4,
   val whiteNoiseMode: WhiteNoiseMode = WhiteNoiseMode.OFF,
+  val whiteNoiseVolume: Float = 0.28f,
+  val boundTaskCompletedPomodoros: Int = 0,
   val dndReminderEnabled: Boolean = false,
+  val keepScreenOn: Boolean = true,
+  val strictFocusEnabled: Boolean = false,
 ) {
   val progress: Float
     get() =
@@ -143,6 +148,12 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
             dailyGoalMinutes = prefs.dailyFocusGoalMinutes,
             weeklyGoalMinutes = prefs.weeklyFocusGoalMinutes,
           )
+        val completedForBound =
+          if (matchedTask != null) {
+            allSessions.count { it.mode == PomodoroMode.FOCUS && it.taskId == matchedTask.id }
+          } else {
+            0
+          }
         PomodoroUiState(
           mode = snapshot.mode,
           focusDurationMinutes = snapshot.focusDurationMinutes,
@@ -173,7 +184,11 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
           whiteNoiseMode =
             runCatching { WhiteNoiseMode.valueOf(prefs.pomodoroWhiteNoiseMode) }
               .getOrDefault(WhiteNoiseMode.OFF),
+          whiteNoiseVolume = prefs.pomodoroWhiteNoiseVolume.coerceIn(0.05f, 1f),
+          boundTaskCompletedPomodoros = completedForBound,
           dndReminderEnabled = prefs.pomodoroDndReminderEnabled,
+          keepScreenOn = prefs.pomodoroKeepScreenOn,
+          strictFocusEnabled = prefs.pomodoroStrictFocusEnabled,
         )
       }
       .stateIn(
@@ -194,12 +209,40 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
     controller.setWhiteNoiseMode(mode)
   }
 
+  fun setWhiteNoiseVolume(volume: Float) {
+    controller.setWhiteNoiseVolume(volume)
+  }
+
+  fun toggleBoundTaskChecklistItem(itemIndex: Int) {
+    val task = uiState.value.boundTask ?: return
+    val updatedNotes = NotesChecklistCodec.toggleItemAt(task.notes, itemIndex)
+    if (updatedNotes != task.notes) {
+      viewModelScope.launch {
+        repository.saveTask(task.copy(notes = updatedNotes))
+      }
+    }
+  }
+
   fun setCycleSettings(autoCycle: Boolean, sessionsCount: Int) {
     controller.setCycleSettings(autoCycle, sessionsCount)
   }
 
   fun setDndReminderEnabled(enabled: Boolean) {
     controller.setDndReminderEnabled(enabled)
+  }
+
+  fun setKeepScreenOn(enabled: Boolean) {
+    viewModelScope.launch { repository.setPomodoroKeepScreenOn(enabled) }
+  }
+
+  fun setStrictFocusEnabled(enabled: Boolean) {
+    viewModelScope.launch { repository.setPomodoroStrictFocusEnabled(enabled) }
+  }
+
+  fun pauseForStrictFocusIfNeeded() {
+    if (uiState.value.strictFocusEnabled) {
+      controller.pauseForStrictFocus()
+    }
   }
 
   fun updateDurations(focusMinutes: Int, shortBreakMinutes: Int, longBreakMinutes: Int) {

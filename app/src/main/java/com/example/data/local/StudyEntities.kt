@@ -9,6 +9,7 @@ import androidx.room.TypeConverter
 import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
+import com.example.data.model.TaskRecurrence
 
 @Immutable
 @Entity(
@@ -94,6 +95,8 @@ data class StudyTaskEntity(
   val lastSyncedAtMillis: Long? = null,
   val lastSyncedHash: String? = null,
   val reminderMinutesBefore: Int? = null,
+  val recurrenceRule: TaskRecurrence = TaskRecurrence.NONE,
+  val estimatedPomodoros: Int = 0,
 ) {
   fun calendarTitle(categoriesByKey: Map<String, TaskCategoryEntity> = emptyMap()): String {
     val prefix = TaskCategoryEntity.resolveTagPrefix(categoryKey, categoriesByKey)
@@ -130,6 +133,10 @@ data class CourseScheduleEntity(
   val instructor: String = "",
   val colorIndex: Int = 0,
   val createdAtMillis: Long = System.currentTimeMillis(),
+  val credits: Float = 0f,
+  val absenceCount: Int = 0,
+  val maxAbsenceLimit: Int = 0,
+  val targetScore: String = "",
 )
 
 @Immutable
@@ -168,4 +175,11 @@ class StudyTypeConverters {
   @TypeConverter
   fun toPomodoroMode(value: String): PomodoroMode =
     runCatching { PomodoroMode.valueOf(value) }.getOrDefault(PomodoroMode.FOCUS)
+
+  @TypeConverter
+  fun fromRecurrence(value: TaskRecurrence): String = value.name
+
+  @TypeConverter
+  fun toRecurrence(value: String): TaskRecurrence =
+    runCatching { TaskRecurrence.valueOf(value) }.getOrDefault(TaskRecurrence.NONE)
 }

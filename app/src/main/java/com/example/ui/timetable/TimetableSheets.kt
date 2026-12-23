@@ -13,14 +13,31 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddTask
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -43,9 +60,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.CourseScheduleEntity
+import com.example.data.local.StudyTaskEntity
 import com.example.domain.CsvParseResult
 import com.example.domain.CsvTimetableParser
 import com.example.domain.TaskConflictDetector
+import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.util.StudyFormatters
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -229,9 +248,331 @@ internal fun CsvImportBottomSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+internal fun CourseDetailBottomSheet(
+  course: CourseScheduleEntity,
+  focusMinutes: Int,
+  unfinishedTasks: List<StudyTaskEntity>,
+  onAdjustAbsence: (Int) -> Unit = {},
+  onEditCourse: () -> Unit,
+  onDeleteCourse: () -> Unit,
+  onCreateTaskForCourse: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 20.dp, vertical = 8.dp)
+          .testTag("course_detail_sheet"),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = course.courseName,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.ExtraBold,
+          )
+          Text(
+            text =
+              "${course.semester} · ${StudyFormatters.dayOfWeekLabel(course.dayOfWeek)} ${StudyFormatters.formatMinuteOfDay(course.startMinuteOfDay)}–${StudyFormatters.formatMinuteOfDay(course.endMinuteOfDay)}",
+            style = MonoBadgeTextStyle,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+        IconButton(
+          onClick = onDeleteCourse,
+          modifier = Modifier.testTag("course_detail_delete_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Default.DeleteOutline,
+            contentDescription = "刪除課程",
+            tint = MaterialTheme.colorScheme.error,
+          )
+        }
+      }
+
+      if (course.classroom.isNotBlank() || course.instructor.isNotBlank()) {
+        Surface(
+          shape = MaterialTheme.shapes.medium,
+          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            if (course.classroom.isNotBlank()) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.LocationOn,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text("上課教室：${course.classroom}", style = MaterialTheme.typography.bodyMedium)
+              }
+            }
+            if (course.instructor.isNotBlank()) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Person,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text("授課教師：${course.instructor}", style = MaterialTheme.typography.bodyMedium)
+              }
+            }
+          }
+        }
+      }
+
+      if (course.credits > 0f || course.targetScore.isNotBlank()) {
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          if (course.credits > 0f) {
+            val creditStr =
+              if (course.credits % 1f == 0f) "${course.credits.toInt()}" else "%.1f".format(course.credits)
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.School,
+                  contentDescription = null,
+                  modifier = Modifier.size(14.dp),
+                  tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                  text = "$creditStr 學分",
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+              }
+            }
+          }
+          if (course.targetScore.isNotBlank()) {
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = MaterialTheme.colorScheme.tertiaryContainer,
+            ) {
+              Text(
+                text = "目標成績：${course.targetScore}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+              )
+            }
+          }
+        }
+      }
+
+      Surface(
+        shape = MaterialTheme.shapes.medium,
+        color =
+          if (course.maxAbsenceLimit > 0 && course.absenceCount >= course.maxAbsenceLimit)
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
+          else MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().testTag("course_absence_card"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Default.EventBusy,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint =
+                  if (course.maxAbsenceLimit > 0 && course.absenceCount >= course.maxAbsenceLimit)
+                    MaterialTheme.colorScheme.error
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Text(
+                text = "缺課紀錄：${course.absenceCount} 次",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+            val limitHint =
+              if (course.maxAbsenceLimit > 0) {
+                val remain = course.maxAbsenceLimit - course.absenceCount
+                if (remain <= 0) "已達／超過缺課上限 ${course.maxAbsenceLimit} 次"
+                else "上限 ${course.maxAbsenceLimit} 次 · 還可請假 $remain 次"
+              } else {
+                "尚未設定扣考／缺課上限（可在編輯課程設定）"
+              }
+            Text(
+              text = limitHint,
+              style = MaterialTheme.typography.labelSmall,
+              color =
+                if (course.maxAbsenceLimit > 0 && course.absenceCount >= course.maxAbsenceLimit)
+                  MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+              onClick = { onAdjustAbsence(-1) },
+              enabled = course.absenceCount > 0,
+              modifier = Modifier.testTag("course_absence_dec_button"),
+            ) {
+              Icon(imageVector = Icons.Default.Remove, contentDescription = "減少缺課次數")
+            }
+            IconButton(
+              onClick = { onAdjustAbsence(1) },
+              modifier = Modifier.testTag("course_absence_inc_button"),
+            ) {
+              Icon(imageVector = Icons.Default.Add, contentDescription = "增加一次缺課")
+            }
+          }
+        }
+      }
+
+      Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(14.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Default.Timer,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+            )
+            Text("本科累計專注", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+          }
+          Text(
+            text = if (focusMinutes > 0) "${focusMinutes} 分鐘" else "尚無紀錄",
+            style = MonoBadgeTextStyle,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+          )
+        }
+      }
+
+      Text(
+        text = "相關待辦排程（${unfinishedTasks.size} 項未完成）",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+      )
+      if (unfinishedTasks.isEmpty()) {
+        Text(
+          text = "目前沒有未完成的作業或考試，點下方即可快速建立。",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      } else {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          unfinishedTasks.take(4).forEach { task ->
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = MaterialTheme.colorScheme.surfaceContainer,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = task.title,
+                  style = MaterialTheme.typography.bodyMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier = Modifier.weight(1f),
+                )
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Schedule,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  Text(
+                    text = StudyFormatters.formatDateTime(task.dueTimeMillis),
+                    style = MonoBadgeTextStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      HorizontalDivider()
+
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        OutlinedButton(
+          onClick = onEditCourse,
+          modifier = Modifier.weight(1f).testTag("course_detail_edit_button"),
+        ) {
+          Icon(imageVector = Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("編輯課程")
+        }
+        FilledTonalButton(
+          onClick = { onCreateTaskForCourse(course.courseName) },
+          modifier = Modifier.weight(1f).testTag("course_detail_add_task_button"),
+        ) {
+          Icon(imageVector = Icons.Default.AddTask, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("新增作業")
+        }
+      }
+    }
+  }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 internal fun AddCourseBottomSheet(
   selectedSemester: String,
   initialDay: Int,
+  existingCourse: CourseScheduleEntity? = null,
   existingSemesterCourses: List<CourseScheduleEntity> = emptyList(),
   onDismiss: () -> Unit,
   onSave: (
@@ -241,27 +582,54 @@ internal fun AddCourseBottomSheet(
     endMinute: Int,
     classroom: String,
     instructor: String,
+    credits: Float,
+    maxAbsenceLimit: Int,
+    targetScore: String,
   ) -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-  var courseName by remember { mutableStateOf("") }
-  var dayOfWeek by remember { mutableIntStateOf(initialDay) }
-  var startTimeText by remember { mutableStateOf("09:10") }
-  var endTimeText by remember { mutableStateOf("11:00") }
-  var classroom by remember { mutableStateOf("") }
-  var instructor by remember { mutableStateOf("") }
+  var courseName by remember(existingCourse) { mutableStateOf(existingCourse?.courseName ?: "") }
+  var dayOfWeek by remember(existingCourse, initialDay) {
+    mutableIntStateOf(existingCourse?.dayOfWeek ?: initialDay)
+  }
+  var startTimeText by remember(existingCourse) {
+    mutableStateOf(
+      existingCourse?.let { StudyFormatters.formatMinuteOfDay(it.startMinuteOfDay) } ?: "09:10"
+    )
+  }
+  var endTimeText by remember(existingCourse) {
+    mutableStateOf(
+      existingCourse?.let { StudyFormatters.formatMinuteOfDay(it.endMinuteOfDay) } ?: "11:00"
+    )
+  }
+  var classroom by remember(existingCourse) { mutableStateOf(existingCourse?.classroom ?: "") }
+  var instructor by remember(existingCourse) { mutableStateOf(existingCourse?.instructor ?: "") }
+  var creditsText by remember(existingCourse) {
+    mutableStateOf(
+      existingCourse?.takeIf { it.credits > 0f }?.let {
+        if (it.credits % 1f == 0f) it.credits.toInt().toString() else it.credits.toString()
+      } ?: ""
+    )
+  }
+  var maxAbsenceText by remember(existingCourse) {
+    mutableStateOf(
+      existingCourse?.takeIf { it.maxAbsenceLimit > 0 }?.maxAbsenceLimit?.toString() ?: ""
+    )
+  }
+  var targetScore by remember(existingCourse) { mutableStateOf(existingCourse?.targetScore ?: "") }
 
   val startMin = CsvTimetableParser.parseTimeToMinutes(startTimeText)
   val endMin = CsvTimetableParser.parseTimeToMinutes(endTimeText)
   val isValid = courseName.isNotBlank() && startMin != null && endMin != null && endMin > startMin
   val conflicts =
-    remember(selectedSemester, dayOfWeek, startMin, endMin, existingSemesterCourses) {
+    remember(selectedSemester, dayOfWeek, startMin, endMin, existingCourse, existingSemesterCourses) {
       if (startMin != null && endMin != null && endMin > startMin) {
         TaskConflictDetector.findCourseConflictsForCandidate(
           semester = selectedSemester,
           dayOfWeek = dayOfWeek,
           startMinuteOfDay = startMin,
           endMinuteOfDay = endMin,
+          excludeCourseId = existingCourse?.id,
           existingCourses = existingSemesterCourses,
         )
       } else {
@@ -278,7 +646,9 @@ internal fun AddCourseBottomSheet(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Text(
-        text = "新增課程 ($selectedSemester)",
+        text =
+          if (existingCourse == null) "新增課程 ($selectedSemester)"
+          else "編輯課程 ($selectedSemester)",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )
@@ -363,6 +733,34 @@ internal fun AddCourseBottomSheet(
           modifier = Modifier.weight(1f),
         )
       }
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+          value = creditsText,
+          onValueChange = { creditsText = it },
+          label = { Text("學分") },
+          placeholder = { Text("如 3") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+          modifier = Modifier.weight(1f).testTag("course_credits_input"),
+        )
+        OutlinedTextField(
+          value = maxAbsenceText,
+          onValueChange = { maxAbsenceText = it.filter { ch -> ch.isDigit() } },
+          label = { Text("缺課上限") },
+          placeholder = { Text("如 4") },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          modifier = Modifier.weight(1f).testTag("course_max_absence_input"),
+        )
+        OutlinedTextField(
+          value = targetScore,
+          onValueChange = { targetScore = it },
+          label = { Text("目標成績") },
+          placeholder = { Text("如 A+") },
+          singleLine = true,
+          modifier = Modifier.weight(1f).testTag("course_target_score_input"),
+        )
+      }
       Row(
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -373,7 +771,17 @@ internal fun AddCourseBottomSheet(
         Button(
           onClick = {
             if (isValid && startMin != null && endMin != null) {
-              onSave(courseName, dayOfWeek, startMin, endMin, classroom, instructor)
+              onSave(
+                courseName,
+                dayOfWeek,
+                startMin,
+                endMin,
+                classroom,
+                instructor,
+                creditsText.trim().toFloatOrNull()?.coerceAtLeast(0f) ?: 0f,
+                maxAbsenceText.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                targetScore.trim(),
+              )
             }
           },
           enabled = isValid,

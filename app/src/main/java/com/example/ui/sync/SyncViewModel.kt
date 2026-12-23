@@ -202,6 +202,60 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun setPomodoroKeepScreenOn(enabled: Boolean) {
+    viewModelScope.launch {
+      repository.setPomodoroKeepScreenOn(enabled)
+    }
+  }
+
+  fun setPomodoroStrictFocusEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      repository.setPomodoroStrictFocusEnabled(enabled)
+    }
+  }
+
+  fun applyOnboardingSetup(
+    semester: String,
+    semesterStartMillis: Long?,
+    importSampleCourses: Boolean,
+    focusMinutes: Int,
+    dailyGoalMinutes: Int,
+    reminderMinutesBefore: Int?,
+  ) {
+    viewModelScope.launch {
+      val cleanSem = semester.trim().ifEmpty { "114-2" }
+      repository.addSavedSemester(cleanSem)
+      if (semesterStartMillis != null) {
+        repository.setSemesterStartDateMillis(semesterStartMillis)
+      }
+      if (importSampleCourses) {
+        val parsed = com.example.domain.CsvTimetableParser.parse(com.example.domain.CsvTimetableParser.SAMPLE_CSV, cleanSem)
+        if (parsed.courses.isNotEmpty()) {
+          val existing = repository.getAllCourses()
+          val existingSigs =
+            existing
+              .map { listOf(it.semester, it.courseName.trim(), it.dayOfWeek, it.startMinuteOfDay) }
+              .toSet()
+          val newCourses =
+            parsed.courses
+              .map { it.copy(semester = cleanSem) }
+              .filter {
+                listOf(it.semester, it.courseName.trim(), it.dayOfWeek, it.startMinuteOfDay) !in
+                  existingSigs
+              }
+          if (newCourses.isNotEmpty()) {
+            repository.importCourses(newCourses, overwrite = false)
+          }
+        }
+      }
+      repository.setPomodoroFocusMinutes(focusMinutes)
+      repository.setFocusGoals(dailyGoalMinutes, (dailyGoalMinutes * 5).coerceIn(60, 3000))
+      repository.setDefaultReminderMinutesBefore(reminderMinutesBefore)
+      repository.setHasCompletedOnboarding(true)
+      backupStatusMessage.value = "已套用快速設定精靈結果"
+    }
+  }
+
   fun setFocusGoals(dailyMinutes: Int, weeklyMinutes: Int) {
     viewModelScope.launch {
       repository.setFocusGoals(dailyMinutes, weeklyMinutes)

@@ -9,9 +9,9 @@
 ## 1. Project Snapshot & Commands
 
 - **Package / Namespace**: `com.example` (`applicationId = "com.aistudio.studyplanner.krmvtz"`)
-- **Stack**: Kotlin + Jetpack Compose + Material 3 (`composeBom = 2026.12.00`) + Navigation Compose + Room (`version = 5`, KSP) + DataStore Preferences + WorkManager + Coroutines/Flow.
+- **Stack**: Kotlin + Jetpack Compose + Material 3 (`composeBom = 2026.12.00`) + Navigation Compose + Room (`version = 8`, KSP) + DataStore Preferences + WorkManager + Coroutines/Flow.
 - **SDK**: `compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 24`.
-- **Tests**: Robolectric 4.16.1 `@Config(sdk = [36])` in `app/src/test/java/com/example/StudyPlannerTest.kt`.
+- **Tests**: Robolectric 4.16.1 `@Config(sdk = [36])` in `app/src/test/java/com/example/StudyPlannerTest.kt` and `StudyPlannerEnhancementsTest.kt`.
 
 ### Fast Build & Test Commands
 - **Compile**: use `compile_applet` (or `./gradlew :app:assembleDebug`).
@@ -38,55 +38,59 @@
 | Activity & Intent routing | `MainActivity.kt` | Edge-to-edge, orientation lock from DataStore, `EXTRA_INITIAL_TAB`, `EXTRA_POMODORO_TASK_ID`. |
 | Bottom Bar / Nav Rail | `ui/StudyPlannerApp.kt` | `NAV_TABS`, `ROUTE_SCHEDULE/POMODORO/TIMETABLE/ANALYTICS/SETTINGS`, shared VMs, adaptive `ShortNavigationBar` vs expandable `WideNavigationRail` (`>= 600.dp`, `nav_rail_toggle`). |
 
-### Schedule Tab (時程：清單 / 月曆 / 甘特圖 / 分類 / 篩選)
+### Schedule Tab (時程：今日時間軸 / 清單 / 月曆 / 甘特圖 / 智慧空檔排程)
 | Feature | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
-| Screen & List pagination | `ui/schedule/ScheduleScreen.kt` | `ScheduleScreen`, `SplitButtonLayout` (`add_task_fab` + `add_task_split_menu_button`), contextual selection `TopAppBar` + `PredictiveBackHandler`, bottom `batch_action_bar`, Undo Snackbar (`"復原"`), `ExpressiveSegmentedSwipeItem` left-swipe delete, `ExpressiveLoadMoreFooter`. |
-| State, Filters & Undo | `ui/schedule/ScheduleViewModel.kt`, `ScheduleCalendarDelegate.kt`, `ScheduleBatchImportDelegate.kt` | `SCHEDULE_PAGE_SIZE = 6`, `ScheduleViewMode`, `ScheduleUiState`, pagination, multi-select batch edit/delete/undo, category CRUD; delegates calendar/Gantt navigation & CSV/JSON batch import. |
+| Screen & List pagination | `ui/schedule/ScheduleScreen.kt`, `ScheduleListComponents.kt`, `ScheduleUiModels.kt` | `ScheduleScreen`, `SplitButtonLayout` (`add_task_fab` + `add_task_split_menu_button`), contextual selection `TopAppBar` + `PredictiveBackHandler`, bottom `batch_action_bar`, Undo Snackbar (`"復原"`), `ExpressiveSegmentedSwipeItem` left-swipe delete, `ExpressiveLoadMoreFooter`, onboarding banner, cross-module today card (`TodayCrossModuleCard`). |
+| State, Filters & Undo | `ui/schedule/ScheduleViewModel.kt`, `ScheduleCalendarDelegate.kt`, `ScheduleBatchImportDelegate.kt` | `SCHEDULE_PAGE_SIZE = 6`, `ScheduleViewMode` (`TODAY/LIST/CALENDAR/GANTT`), `ScheduleUiState`, pagination, multi-select batch edit/delete/undo, category CRUD, smart gap suggestions, spaced repetition expansion, onboarding setup; delegates calendar/Gantt navigation & CSV/JSON batch import. |
+| Today Unified Timeline | `ui/schedule/TodayTimelineSection.kt` | `todayTimelineItems`: chronologically merges today's courses, timed tasks, and free-gap suggestion cards (`>= 20m` between 07:00–23:00) with `smart_gap_open_button` and `today_gap_add_button_<startMin>`. |
+| Smart Gap Scheduling | `ui/schedule/SmartGapScheduleBottomSheet.kt` | `SmartGapScheduleBottomSheet` (`smart_gap_sheet`, `apply_smart_gap_button`) for picking & auto-scheduling unfinished tasks into free slots. |
 | Pure Filter/Sort logic | `ui/schedule/ScheduleFilterModels.kt` | `ScheduleFilterState`, `filterAndSortTasks(...)` (search, multi-category, priority, status, due date, course, sync, sort). |
 | Filter Bar & Sheet | `ui/schedule/TaskFilterBottomSheet.kt` | `ScheduleSearchAndFilterBar`, `TaskFilterBottomSheet`. |
-| Add / Edit Task + Batch Import | `ui/schedule/TaskEditorBottomSheet.kt` | `TaskEditorBottomSheet` (single task + checklist + reminder + delete button `onDelete`, CSV/JSON batch tab). |
+| Add / Edit Task + Batch Import | `ui/schedule/TaskEditorBottomSheet.kt` | `TaskEditorBottomSheet` (single task + checklist + reminder + recurrence + estimated Pomodoros + Ebbinghaus spaced repetition presets + delete button `onDelete`, CSV/JSON batch tab). |
 | Batch Edit Sheet | `ui/schedule/BatchEditTasksBottomSheet.kt` | `BatchEditTasksBottomSheet` (opt-in multi-task edit for category, priority, course name, completion status, local calendar sync). |
 | Custom Categories CRUD | `ui/schedule/CategoryManagerBottomSheet.kt` | `CategoryManagerBottomSheet` (create/edit/delete default & custom categories; deleted categories reassign tasks to `OTHER`). |
 | Monthly Calendar View | `ui/schedule/CalendarViewSection.kt` | `CALENDAR_DAY_PAGE_SIZE = 6`, `calendarViewItems` (supports `onTaskLongClick`), `MonthlyCalendarCard`, `LocalCalendarEventCard`, `CalendarTaskAgendaCard` (swipeable + multi-select), `CalendarVisibilityFilterSheet`. |
 | Gantt Timeline View | `ui/schedule/GanttViewSection.kt` | `ganttViewItems` (zoom ranges, day headers, task bars). |
 
-### Pomodoro Tab (番茄鐘：記憶體＋持久化倒數 / Live Updates 通知)
+### Pomodoro Tab (番茄鐘：記憶體＋持久化倒數 / Live Updates 通知 / 自動勿擾與嚴格專注)
 | Feature | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
-| Pomodoro UI | `ui/pomodoro/PomodoroScreen.kt`, `ui/pomodoro/PomodoroOverlayComponents.kt` | `POMODORO_SESSION_PAGE_SIZE = 5`, wide 2-pane vs compact layout, extracted fullscreen/banner/pill overlays (`PomodoroFullScreenOverlay`, `PomodoroLiveNotificationPill`, `PomodoroOvertimeWarningBanner`, `PomodoroCompletedBanner`). |
-| ViewModel | `ui/pomodoro/PomodoroViewModel.kt` | Delegates countdown to `app.pomodoroController`, binds tasks, combines `todaySessions` / `todayBreakSessions` / `PomodoroUiState`. |
-| Core Timer Engine | `ui/pomodoro/PomodoroTimerController.kt` | Process-scoped singleton. Target timestamp math (`SystemClock.elapsedRealtime()`), modes (`FOCUS/SHORT_BREAK/LONG_BREAK`), overtime tracking, test hooks (`disposeForTest`, `hasPendingPersistence`). |
+| Pomodoro UI | `ui/pomodoro/PomodoroScreen.kt`, `PomodoroControlsAndDialogs.kt`, `PomodoroOverlayComponents.kt`, `PomodoroTimerComponents.kt`, `PomodoroEnhancementsCard.kt` | `POMODORO_SESSION_PAGE_SIZE = 5`, wide 2-pane vs compact layout, `PomodoroBoundChecklistCard` (`complete_bound_task_button`), daily goal achievement banner/badge, `keepScreenOn` toggle effect, strict focus `ON_STOP` lifecycle observer, fullscreen/banner/pill overlays (`PomodoroFullScreenOverlay`, `PomodoroLiveNotificationPill`, `PomodoroOvertimeWarningBanner`, `PomodoroCompletedBanner`). |
+| ViewModel | `ui/pomodoro/PomodoroViewModel.kt` | Delegates countdown to `app.pomodoroController`, binds tasks, toggles bound task & checklist completion, tracks daily focus goal & strict focus mode, combines `todaySessions` / `todayBreakSessions` / `PomodoroUiState`. |
+| Core Timer Engine | `ui/pomodoro/PomodoroTimerController.kt` | Process-scoped singleton. Target timestamp math (`SystemClock.elapsedRealtime()`), modes (`FOCUS/SHORT_BREAK/LONG_BREAK`), overtime tracking, DND automation trigger via `PomodoroDndHelper`, test hooks (`disposeForTest`, `hasPendingPersistence`). |
+| DND Automation | `ui/pomodoro/PomodoroDndHelper.kt` | Automatic Do Not Disturb (`INTERRUPTION_FILTER_PRIORITY`) toggle during active focus & restore on finish/pause/reset when permission granted. |
 | Disk Persistence | `ui/pomodoro/PomodoroTimerStateStore.kt` | DataStore (`pomodoro_timer_state.preferences_pb`). Persists `PersistedPomodoroState` (`RUNNING/PAUSED/IDLE`, target elapsed & epoch timestamps) and `resolveForRestore(...)` (survives APK update + reboot wall-clock rebase). |
 | Foreground Service | `ui/pomodoro/PomodoroTimerService.kt` | `START_STICKY` FGS (`specialUse`), hosts ongoing countdown notification & actions (pause/resume/finish/reset). |
 | Android 16 Live Updates | `ui/pomodoro/PomodoroNotificationHelper.kt` | `PomodoroLiveState` (`RUNNING`, `ENDING_SOON`, `ENDED`, `OVERTIME`), `setShortCriticalText` status chip, progress segments, `Notification.ProgressStyle`, `canPostPromotedNotifications`. |
 | Exact/Wakeup Alarm | `ui/pomodoro/PomodoroAlarmScheduler.kt` | `AlarmManager.ELAPSED_REALTIME_WAKEUP` for `ACTION_TIMER_TARGET_REACHED`. |
 | Reboot / Update Recovery | `ui/pomodoro/PomodoroRecoveryReceiver.kt` | Handles `MY_PACKAGE_REPLACED`, `BOOT_COMPLETED`, `ACTION_TIMER_TARGET_REACHED` (`goAsync()` + `restoreAndResumeIfNeeded`). |
 
-### Timetable Tab (課表)
+### Timetable Tab (課表：學分 / 缺席警示 / 空堂排程 / ICS & PNG 匯出)
 | Feature | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
-| Timetable UI & Sheets | `ui/timetable/TimetableScreen.kt`, `ui/timetable/TimetableSheets.kt` | Weekly grid & day-list view, semester chips, `SemesterManagerDialog`, delete-entire-semester confirmation, conflict badges, extracted `CsvImportBottomSheet` & `AddCourseBottomSheet`. |
-| Timetable State | `ui/timetable/TimetableViewModel.kt` | `selectedSemester`, `conflictingCourseIds`, course add/edit/delete, `deleteAllCoursesInSemester`, CSV import (merge/overwrite) with conflict summaries. |
+| Timetable UI & Sheets | `ui/timetable/TimetableScreen.kt`, `TimetableComponents.kt`, `TimetableSheets.kt` | Weekly grid (`weekly_timeline_grid`) & day-list view, semester chips + total credits, gap divider quick scheduling (`timetable_gap_schedule_button_<idx>`), `SemesterManagerBottomSheet` (ICS & PNG export/share), `CourseDetailBottomSheet` (credits, target score, `course_absence_card` `+/-` stepper), conflict badges, `CsvImportBottomSheet` & `AddCourseBottomSheet` (credits/maxAbsence/targetScore). |
+| Timetable State | `ui/timetable/TimetableViewModel.kt` | `selectedSemester`, `totalSemesterCredits`, `conflictingCourseIds`, course add/edit/delete, `adjustCourseAbsence`, `exportSemesterIcs`, `exportSemesterPngToUri`, `shareSemesterPng`, `deleteAllCoursesInSemester`, CSV import (merge/overwrite). |
 
-### Analytics Tab (統計)
+### Analytics Tab (統計：雙欄自適應 / 學分專注統計 / 手動補登 / Digest & CSV)
 | Feature | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
-| Analytics Screen | `ui/analytics/AnalyticsScreen.kt` | Sections (`專注分析` / `任務與課表`), `ExpressiveHeroAnalyticsCard` (daily/weekly goals + streaks), `FocusGoalEditDialog`, wide 2-col layout (`widthIn(max = 1040.dp)`). |
-| Charts & Deviation Lists | `ui/analytics/AnalyticsCharts.kt` | `RECENT_DEVIATION_PREVIEW_COUNT = 3`, `DailyFocusBarChartCard`, `FocusDeviationCard`, `CollapsibleDeviationSessionGroup` (segmented + 3-item fold/expand), `CategoryDonutChartCard`, `CategoryCompletionChartCard`, `WeeklyCourseLoadChartCard`. |
-| Aggregation VM | `ui/analytics/AnalyticsViewModel.kt` | `AnalyticsRange` (7/14/30d), `FocusSessionDeviationItem`, `CategoryStat`, `WeekdayCourseStat`, full in-range recent focus/break lists. |
+| Analytics Screen | `ui/analytics/AnalyticsScreen.kt`, `AnalyticsHeroSection.kt`, `AnalyticsFiltersAndDialogs.kt`, `ManualFocusSessionDialog.kt` | Sections (`專注分析` / `任務與課表`), wide 2-pane layouts (`maxWidth >= 600.dp`) on overview/category/weekly pages, `ExpressiveHeroAnalyticsCard`, `FocusGoalEditDialog`, `ManualFocusSessionDialog`. |
+| Charts & Deviation Lists | `ui/analytics/AnalyticsCharts.kt`, `AnalyticsInsightCharts.kt`, `AnalyticsDeviationComponents.kt` | `RECENT_DEVIATION_PREVIEW_COUNT = 3`, `DailyFocusBarChartCard`, `FocusDeviationCard`, `SubjectErrorRateCard`, `FocusHeatmapCard`, `StudyDigestCard` (text digest share & CSV export), `SubjectFocusDistributionCard`, `CourseCreditFocusCard` (`analytics_course_credit_card`), `WeeklyCourseLoadChartCard`. |
+| Aggregation VM | `ui/analytics/AnalyticsViewModel.kt` | `AnalyticsRange` (7/14/30d), `FocusSessionDeviationItem`, `CategoryStat`, `WeekdayCourseStat`, `CourseCreditFocusStat`, `totalFilteredCredits`, full in-range recent focus/break lists. |
 
-### Settings / Sync / Backup Tab (設定)
+### Settings / Sync / Backup Tab (設定與引導)
 | Feature | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
-| Settings & Backup UI | `ui/sync/SyncScreen.kt`, `SyncAppearanceSection.kt`, `SyncCalendarSection.kt`, `SyncPomodoroAndBackupSection.kt`, `SyncDialogs.kt` | Modularized settings cards (appearance/palette/orientation, calendar permissions & sync, live updates, pomodoro/goals/reminders, JSON/auto backup) and dialogs. |
-| Settings VM | `ui/sync/SyncViewModel.kt` | Handles backup JSON encoding/decoding, calendar selection, sync triggers, preference writes. |
+| Settings & Backup UI | `ui/sync/SyncScreen.kt`, `SyncAppearanceSection.kt`, `SyncCalendarSection.kt`, `SyncPomodoroAndBackupSection.kt`, `SyncDialogs.kt` | Modularized settings cards (appearance/palette/orientation, calendar permissions & sync, live updates, pomodoro DND automation/`keepScreenOn`/`strictFocus`, reopen onboarding wizard, JSON/auto backup) and dialogs. |
+| Settings VM | `ui/sync/SyncViewModel.kt` | Handles backup JSON encoding/decoding, calendar selection, sync triggers, preference writes (`setPomodoroKeepScreenOn`, `setPomodoroStrictFocusEnabled`, `applyOnboardingSetup`). |
 
 ### Shared UI Components & Theme
 | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|
 | `ui/components/ExpressiveListComponents.kt` | `rememberExpressiveSegmentedShape` (`20.dp` outer / `4.dp` inner), `ExpressiveSegmentedSwipeItem` (`EndToStart` left-swipe remove + optional `enableSwipe` / `border` + error lerp + haptic + TalkBack action), `ExpressiveSegmentedSurface`, `ExpressiveLoadMoreFooter`. |
 | `ui/components/ExpressiveComponents.kt` | `ExpressiveConnectedSegmentedRow`, `ExpressiveDropdownField`, `ExpressiveSectionCard`, `ExpressivePillButton`, `ExpressiveWavyProgressBar`, `ExpressiveMorphingLoader`, `ExpressiveFloatingToolbar`. |
+| `ui/components/OnboardingWizard.kt` | Non-blocking `OnboardingQuickBannerCard` + 3-step `OnboardingWizardBottomSheet` (semester & sample timetable, daily/weekly goals, live focus tips). |
 | `ui/components/ReassignSessionTaskSheet.kt` | `ReassignSessionTaskSheet` (used by both Pomodoro & Analytics session rows). |
 | `ui/theme/Theme.kt`, `Color.kt`, `Type.kt`, `SharedTransitionLocals.kt` | `StudyPlannerTheme`, `ExpressiveMotion` springs, `StudySemanticColors`, `GoogleSansFlexFamily` + `LocaleList("zh-Hant-TW")`, `MonoTimerTextStyle`, `studySharedBounds` (`SharedTransitionLayout` locals). |
 
@@ -94,33 +98,32 @@
 | Layer | File (`app/src/main/java/com/example/...`) | Key Symbols / Responsibility |
 |---|---|---|
 | Repository (SSOT) | `data/repository/StudyRepository.kt` | Coordinates DAOs, Calendar sync, `deduplicateSyncedCalendarEventsDetailed`/`deduplicateSyncedCalendarEvents`, `deduplicateDedicatedCalendarEvents`, `removeExactDuplicateTasks`, `batchUpdateTasks`/`batchDeleteTasks`/`restoreTasks`, reminders, category CRUD, `restoreTask`, `deleteSemester`, backup export/import, and `StudyPlannerWidgetUpdater.requestUpdate`. |
-| Room Schema (v5) | `data/local/StudyDatabase.kt` | Entities: `StudyTaskEntity`, `CourseScheduleEntity`, `PomodoroSessionEntity`, `TaskCategoryEntity`. Migrations `1_2`, `2_3`, `3_4`, `4_5`. |
-| Room Entities | `data/local/StudyEntities.kt` | Table definitions, `TaskCategoryEntity.resolveName(...)`, `PomodoroSessionEntity.inferredPlannedSeconds()`. |
+| Room Schema (v8) | `data/local/StudyDatabase.kt` | Entities: `StudyTaskEntity`, `CourseScheduleEntity`, `PomodoroSessionEntity`, `TaskCategoryEntity`. Migrations `1_2`..`7_8`. |
+| Room Entities | `data/local/StudyEntities.kt` | Table definitions (`CourseScheduleEntity` credits/absences/targetScore; `StudyTaskEntity` recurrence/estimatedPomodoros), `TaskCategoryEntity.resolveName(...)`, `PomodoroSessionEntity.inferredPlannedSeconds()`. |
 | Room DAOs | `data/local/StudyDaos.kt` | `StudyTaskDao` (soft-delete when `calendarEventId != null`), `CourseScheduleDao`, `PomodoroSessionDao` (incl. `getTodayFocusSessions`), `TaskCategoryDao.deleteCategoryWithReassignment`. |
-| Models / Enums | `data/model/StudyModels.kt` | `TaskCategory` (default keys + `KEY_OTHER`), `TaskPriority`, `PomodoroMode`, `ThemeMode`, `ThemePalette`, `ScreenOrientationMode`, `SyncPreferencesState`. |
-| App Preferences | `data/preferences/SyncPreferencesRepository.kt` | DataStore (`sync_preferences`): theme, orientation, selected/hidden calendars, pomodoro durations, focus goals, saved semesters. |
+| Models / Enums | `data/model/StudyModels.kt` | `TaskCategory` (default keys + `KEY_OTHER`), `TaskPriority`, `PomodoroMode`, `ThemeMode`, `ThemePalette`, `ScreenOrientationMode`, `SyncPreferencesState` (onboarding, `pomodoroKeepScreenOn`, `pomodoroStrictFocusEnabled`). |
+| App Preferences | `data/preferences/SyncPreferencesRepository.kt` | DataStore (`sync_preferences`): theme, orientation, selected/hidden calendars, pomodoro durations & focus behavior, focus goals, saved semesters, onboarding flag. |
 | Calendar Sync | `data/calendar/CalendarSyncManager.kt`, `CalendarProviderDataSource.kt`, `CalendarSyncWorker.kt` | Two-way local `CalendarContract` sync; links matching unlinked events instead of inserting duplicates; attempts duplicate cleanup on all synced/visible calendars (`CalendarDedupResult` / `deduplicateCalendarEventsDetailed`) and reports OS-refused deletions transparently (`系統限制未刪 N 筆`). |
 | Auto Backup | `data/backup/AutoBackupWorker.kt` | `AutoBackupRetention` (same-day overwrite + keep newest 7 managed JSON files), `AutoBackupScheduler` (WorkManager). |
-| Glance Widget | `widget/StudyPlannerWidget.kt` | `StudyPlannerWidgetUpdater.requestUpdate(context)` + `getTodayFocusSessions(dateKey)` optimized snapshot query. |
+| Glance Widgets & FileProvider | `widget/StudyPlannerWidget.kt`, `widget/TimetableWidget.kt`, `res/xml/file_paths.xml`, `res/xml/shortcuts.xml` | Interactive task check-off & Pomodoro toggle in `StudyPlannerWidget`, `TimetableWidget` (`StudyPlannerWidgetUpdater.requestUpdate`), App Shortcuts, `FileProvider` for ICS/PNG sharing. |
 | Task Reminders | `data/reminder/TaskReminderScheduler.kt`, `TaskReminderWorker.kt`, `TaskReminderActionReceiver.kt` | WorkManager due-time notifications + mark-complete notification action. |
-| Domain Logic | `domain/CsvTimetableParser.kt`, `ScheduleBatchParser.kt`, `NotesChecklistCodec.kt`, `FocusGoalCalculator.kt`, `SessionDeviationStats.kt`, `StudyBackupCodec.kt`, `TaskConflictDetector.kt` | Pure Kotlin parsers/codecs/calculators + task/course/task-course overlap & exact task/calendar-event duplicate detection. |
+| Domain Logic | `domain/CsvTimetableParser.kt`, `ScheduleBatchParser.kt`, `NotesChecklistCodec.kt`, `FocusGoalCalculator.kt`, `SessionDeviationStats.kt`, `StudyBackupCodec.kt`, `TaskConflictDetector.kt`, `SmartGapScheduler.kt`, `SpacedRepetitionHelper.kt`, `TimetablePngExporter.kt`, `IcsCalendarExporter.kt`, `RecurringTaskHelper.kt`, `StudyDigestCalculator.kt` | Pure Kotlin parsers/codecs/calculators + smart gap slot finder, Ebbinghaus spaced repetition offsets, weekly timetable Bitmap PNG renderer, ICS exporter, recurring tasks, study digest/CSV export, and conflict/duplicate detection. |
 | Formatters | `util/StudyFormatters.kt` | Date/time/duration/deviation/weekday formatting. |
 
 ---
 
 ## 3. High-Frequency `testTag` Reference
 
-- **Bottom Nav / Rail**: `nav_tab_schedule`, `nav_tab_pomodoro`, `nav_tab_timetable`, `nav_tab_analytics`, `nav_tab_settings`
-- **Schedule**: `schedule_lazy_column`, `schedule_view_list`, `schedule_view_calendar`, `schedule_view_gantt`, `schedule_search_input`, `clear_schedule_search_button`, `open_schedule_filter_button`, `scan_duplicate_tasks_button`, `add_task_fab`, `add_task_split_menu_button`, `split_menu_batch_import`, `split_menu_categories`, `empty_add_task_button`, `task_swipe_<id>`, `task_card_<id>`, `task_check_<id>`, `task_select_<id>`, `task_focus_<id>`, `task_conflict_badge_<id>`, `load_more_tasks_button`, `collapse_tasks_button`, `editor_delete_task_button`
+- **Bottom Nav / Rail**: `nav_tab_schedule`, `nav_tab_pomodoro`, `nav_tab_timetable`, `nav_tab_analytics`, `nav_tab_settings`, `nav_rail_toggle`, `nav_rail_fab`
+- **Onboarding**: `onboarding_banner_card`, `onboarding_start_button`, `onboarding_dismiss_button`, `onboarding_wizard_sheet`, `onboarding_step_1`, `onboarding_step_2`, `onboarding_step_3`, `onboarding_semester_input`, `onboarding_sample_timetable_switch`, `onboarding_prev_button`, `onboarding_next_button`, `onboarding_finish_button`
+- **Schedule**: `schedule_lazy_column`, `schedule_view_today`, `schedule_view_list`, `schedule_view_calendar`, `schedule_view_gantt`, `today_cross_module_card`, `cross_module_smart_gap_button`, `today_timeline_header_card`, `smart_gap_open_button`, `today_timeline_empty_card`, `today_empty_add_button`, `today_course_<id>`, `today_task_<id>`, `today_task_check_<id>`, `today_task_focus_<id>`, `today_gap_card_<min>`, `today_gap_add_button_<min>`, `smart_gap_sheet`, `smart_gap_suggestion_<idx>`, `apply_smart_gap_button`, `schedule_search_input`, `clear_schedule_search_button`, `open_schedule_filter_button`, `scan_duplicate_tasks_button`, `add_task_fab`, `add_task_split_menu_button`, `split_menu_batch_import`, `split_menu_categories`, `empty_add_task_button`, `task_swipe_<id>`, `task_card_<id>`, `task_check_<id>`, `task_select_<id>`, `task_focus_<id>`, `task_conflict_badge_<id>`, `task_recurrence_badge_<id>`, `task_pomodoro_badge_<id>`, `task_spaced_rep_none`, `task_spaced_rep_<preset>`, `load_more_tasks_button`, `collapse_tasks_button`, `editor_delete_task_button`
 - **Schedule Batch Edit / Multi-Select**: `selection_count_text`, `exit_selection_mode_button`, `toggle_select_all_button`, `batch_action_bar`, `batch_edit_button`, `batch_complete_button`, `batch_delete_button`, `confirm_batch_delete_button`, `batch_edit_sheet`, `batch_category_unchanged`, `batch_category_<key>`, `batch_priority_unchanged`, `batch_priority_<name>`, `batch_course_checkbox`, `batch_course_input`, `batch_status_unchanged/unfinished/completed`, `batch_sync_unchanged/enabled/disabled`, `apply_batch_edit_button`
 - **Calendar View**: `monthly_calendar_card`, `open_calendar_filter_button`, `cal_load_more_button`, `cal_collapse_button`, `cal_task_swipe_<id>`, `cal_task_conflict_badge_<id>`
 - **Gantt View**: `gantt_controls_card`, `gantt_chart_board`, `gantt_conflict_icon_<id>`
-- **Pomodoro**: `pomodoro_lazy_column`, `pomodoro_timer_text`, `pomodoro_fullscreen_button`, `bind_task_card`, `pomodoro_load_more_focus_button`, `pomodoro_collapse_focus_button`, `pomodoro_load_more_break_button`, `pomodoro_collapse_break_button`
-- **Timetable**: `open_csv_import_button`, `add_course_button`, `open_semester_manager_button`, `delete_current_semester_button`, `semester_chip_<sem>`, `manage_semesters_button`, `course_conflict_badge_<id>`, `course_import_conflict_notice`, `course_conflict_warning_card`
-- **Analytics**: `analytics_lazy_column`, `analytics_hero_card`, `analytics_range_0/1/2`, `analytics_custom_span_button`, `clear_custom_span_button`, `daily_focus_chart_card`, `focus_deviation_card`, `focus_recent_toggle_button`, `break_recent_toggle_button`, `analytics_session_row_<id>`, `category_donut_chart_card`, `category_completion_chart_card`, `weekly_course_chart_card`
-- **Settings**: `settings_screen_title`, `export_backup_button`, `import_backup_button`, `auto_backup_switch`, `select_auto_backup_folder_button`
-- **Analytics (Insights)**: `analytics_subject_error_card`, `analytics_focus_heatmap_card`
-- **Pomodoro (Enhancements)**: `pomodoro_enhancements_card`, `pomodoro_auto_cycle_switch`, `pomodoro_dnd_switch`
+- **Pomodoro**: `pomodoro_lazy_column`, `pomodoro_timer_text`, `pomodoro_fullscreen_button`, `bind_task_card`, `pomodoro_bound_checklist_card`, `complete_bound_task_button`, `pomodoro_goal_achieved_badge`, `pomodoro_goal_achieved_banner`, `pomodoro_enhancements_card`, `pomodoro_auto_cycle_switch`, `pomodoro_dnd_switch`, `pomodoro_load_more_focus_button`, `pomodoro_collapse_focus_button`, `pomodoro_load_more_break_button`, `pomodoro_collapse_break_button`
+- **Timetable**: `toggle_timetable_view_button`, `open_csv_import_button`, `add_course_button`, `open_semester_manager_button`, `delete_current_semester_button`, `semester_chip_<sem>`, `manage_semesters_button`, `export_ics_button`, `export_png_button`, `share_png_button`, `weekly_mode_compact`, `weekly_mode_timeline`, `weekly_export_png_button`, `weekly_share_png_button`, `weekly_timeline_grid`, `timetable_gap_schedule_button_<idx>`, `course_card_<id>`, `course_conflict_badge_<id>`, `course_absence_badge_<id>`, `course_detail_sheet`, `course_absence_card`, `course_absence_dec_button`, `course_absence_inc_button`, `course_credits_input`, `course_max_absence_input`, `course_target_score_input`, `course_import_conflict_notice`, `course_conflict_warning_card`
+- **Analytics**: `analytics_lazy_column`, `analytics_hero_card`, `analytics_range_0/1/2`, `analytics_custom_span_button`, `clear_custom_span_button`, `daily_focus_chart_card`, `focus_deviation_card`, `focus_recent_toggle_button`, `break_recent_toggle_button`, `analytics_session_row_<id>`, `category_donut_chart_card`, `category_completion_chart_card`, `weekly_course_chart_card`, `analytics_subject_error_card`, `analytics_focus_heatmap_card`, `analytics_digest_card`, `add_manual_focus_button`, `share_study_digest_button`, `export_analytics_csv_button`, `analytics_subject_focus_card`, `analytics_course_credit_card`, `manual_focus_dialog`
+- **Settings**: `settings_screen_title`, `export_backup_button`, `import_backup_button`, `auto_backup_switch`, `select_auto_backup_folder_button`, `settings_pomodoro_auto_cycle_switch`, `settings_pomodoro_dnd_switch`, `settings_keep_screen_on_switch`, `settings_strict_focus_switch`, `reopen_onboarding_button`
 
 ---
 
@@ -225,6 +228,12 @@
   - **大型檔案拆分**：將 `SyncSections.kt` 拆為 `SyncAppearanceSection.kt`、`SyncCalendarSection.kt`、`SyncPomodoroAndBackupSection.kt`；將 `ScheduleViewModel.kt` 批次匯入與日曆／甘特圖邏輯抽至 `ScheduleBatchImportDelegate.kt` 與 `ScheduleCalendarDelegate.kt`。
   - **系統備份規則與 ProGuard**：補齊 `res/xml/data_extraction_rules.xml` 與 `backup_rules.xml`（以白名單 `<include>` 僅納入 `study_planner.db` 與 `study_planner_prefs.preferences_pb`，自動排除過期的 `pomodoro_timer_state.preferences_pb` 並通過 `FullBackupContent` Lint 檢查），並於 `proguard-rules.pro` 補齊 Worker／Receiver／Service／Widget keep 規則。
   - **新增測試**：新增 `app/src/test/java/com/example/StudyPlannerEnhancementsTest.kt` 驗證 Widget Intent、Tile Service、AutoBackupScheduler、SplitButton、SharedTransition 與 48dp 觸控目標。
+- **全面 UI/UX 與核心功能擴充（2026-12，不含 AI 助理）**：
+  - **Room Schema 升級至 v8 (`MIGRATION_5_6`..`MIGRATION_7_8`)**：`StudyTaskEntity` 支援重複規則 (`recurrenceRule`)、預估番茄數 (`estimatedPomodoros`) 與父週期編號；`CourseScheduleEntity` 新增學分 (`credits`)、缺席次數 (`absenceCount`)、缺席上限 (`maxAbsenceLimit`) 與目標分數 (`targetScore`)；`SyncPreferencesState` 新增引導狀態與番茄鐘螢幕常亮／嚴格專注設定。
+  - **今日時間軸、智慧空檔排程與間隔複習**：新增 `ScheduleViewMode.TODAY`（`TodayTimelineSection` 整合今日課表、任務與空檔插槽）、`SmartGapScheduler` + `SmartGapScheduleBottomSheet`（自動為空檔配對最佳待辦），以及編輯器「艾賓浩斯間隔複習」一鍵建立複習任務（`SpacedRepetitionHelper`）。
+  - **番茄鐘自動化與專注品質升級**：`PomodoroDndHelper` 支援開始專注自動開啟勿擾並於結束／暫停還原；新增綁定任務 48dp 快速完成鈕、螢幕常亮與嚴格專注模式（切換背景自動暫停提示），以及每日目標達標即時徽章／橫幅。
+  - **課表實用強化與桌面小工具互動**：支援學分統計、缺席加減警示、目標分數、空堂一鍵排入學習、ICS 行事曆匯出、`TimetablePngExporter` 週課表長圖匯出／分享、`TimetableWidget` 課表小工具，以及 `StudyPlannerWidget` 直接勾選完成任務與切換專注開關。
+  - **統計雙欄化、學分專注與新手引導**：寬螢幕（`>= 600.dp`）統計頁面採用雙欄排版；新增「課程學分與專注時數」卡、`StudyDigestCalculator` 週報匯出／CSV、`ManualFocusSessionDialog` 手動補登，以及非侵入式三步驟新手引導（`OnboardingWizard` + 設定頁重開入口）。
 
 ## 待處理後續事項
 1. **實體機／Release 混淆實測**：於正式環境測試 `./gradlew :app:assembleRelease`（含 R8 與上傳金鑰）驗證通知、WorkManager 與桌面小工具實際行為。

@@ -21,4 +21,21 @@
     <string name="label_course_conflict">衝堂 %1$d</string>
     <string name="label_task_conflict">衝突 %1$d</string>
     <string name="label_task_course_conflict">撞課 %1$d</string>
+    <string name="timetable_widget_label">今日課表</string>
+    <string name="timetable_widget_description">顯示今日課程時段與下堂課提醒，點擊直接查看週課表</string>
+    <string name="shortcut_pomodoro_short">開啟番茄鐘</string>
+    <string name="shortcut_pomodoro_long">立即開啟番茄鐘專注計時</string>
+    <string name="shortcut_add_task_short">新增任務</string>
+    <string name="shortcut_add_task_long">快速建立學習任務</string>
+    <string name="shortcut_timetable_short">查看課表</string>
+    <string name="shortcut_timetable_long">前往週課表與課程列表</string>
+    <string name="schedule_view_today">今日</string>
+    <string name="action_smart_gap_schedule">空堂排程</string>
+    <string name="label_spaced_repetition">遺忘曲線複習排程</string>
+    <string name="action_export_timetable_png">匯出週課表圖片</string>
+    <string name="action_share_timetable_png">分享週課表圖片</string>
+    <string name="label_course_absence">缺課紀錄</string>
+    <string name="label_pomodoro_strict_focus">嚴格專注模式</string>
+    <string name="label_pomodoro_keep_screen_on">全螢幕保持恆亮</string>
+    <string name="action_open_onboarding">重新開啟快速設定精靈</string>
 </resources>

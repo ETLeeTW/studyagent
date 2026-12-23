@@ -96,10 +96,20 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.material3.HorizontalDivider
 import com.example.ui.components.ExpressiveSegmentedSwipeItem
 
+import android.Manifest
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.rememberDatePickerState
+import com.example.domain.SmartGapScheduler
+import java.util.Calendar
+import java.util.TimeZone
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TimetableScreen(
   viewModel: TimetableViewModel,
+  onCreateTaskForCourse: (String) -> Unit = {},
+  onScheduleTaskInWindow: (Long, Long) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -108,7 +118,10 @@ fun TimetableScreen(
 
   var showCsvImportSheet by remember { mutableStateOf(false) }
   var showAddCourseSheet by remember { mutableStateOf(false) }
+  var editingCourse by remember { mutableStateOf<CourseScheduleEntity?>(null) }
+  var selectedCourseForDetail by remember { mutableStateOf<CourseScheduleEntity?>(null) }
   var showSemesterManagerSheet by remember { mutableStateOf(false) }
+  var showSemesterStartDatePicker by remember { mutableStateOf(false) }
   var showDeleteCurrentSemesterDialog by remember { mutableStateOf(false) }
   var pendingDeleteCourse by remember { mutableStateOf<CourseScheduleEntity?>(null) }
 
@@ -116,6 +129,29 @@ fun TimetableScreen(
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
       if (uri != null) {
         viewModel.readCsvFromUri(context, uri)
+      }
+    }
+
+  val icsExportLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/calendar")) { uri ->
+      if (uri != null) {
+        viewModel.writeSemesterIcsToUri(context, uri)
+      }
+    }
+
+  val pngExportLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+      if (uri != null) {
+        viewModel.exportSemesterPngToUri(context, uri)
+      }
+    }
+
+  val calendarPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+      if (result[Manifest.permission.READ_CALENDAR] == true &&
+          result[Manifest.permission.WRITE_CALENDAR] == true
+      ) {
+        viewModel.syncSemesterCoursesToCalendar()
       }
     }
 
@@ -149,8 +185,16 @@ fun TimetableScreen(
           )
         },
         subtitle = {
+          val weekSuffix = uiState.semesterWeekNumber?.let { " · 第 $it 週" } ?: ""
+          val creditSuffix =
+            if (uiState.totalSemesterCredits > 0f) {
+              val cr =
+                if (uiState.totalSemesterCredits % 1f == 0f) "${uiState.totalSemesterCredits.toInt()}"
+                else "%.1f".format(uiState.totalSemesterCredits)
+              " · $cr 學分"
+            } else ""
           Text(
-            text = "${uiState.selectedSemester} · ${uiState.courses.size} 堂",
+            text = "${uiState.selectedSemester}$weekSuffix · ${uiState.courses.size} 堂$creditSuffix",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         },
@@ -183,7 +227,10 @@ fun TimetableScreen(
             )
           }
           IconButton(
-            onClick = { showAddCourseSheet = true },
+            onClick = {
+              editingCourse = null
+              showAddCourseSheet = true
+            },
             modifier = Modifier.testTag("add_course_button"),
           ) {
             Icon(
@@ -285,6 +332,30 @@ fun TimetableScreen(
                           modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                         )
                       }
+                      Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier =
+                          Modifier.clip(CircleShape)
+                            .clickable {
+                              val (startMs, dueMs) =
+                                SmartGapScheduler.nextOccurrenceWindowForGap(
+                                  dayOfWeek = uiState.selectedDayOfWeek,
+                                  startMinuteOfDay = prev.endMinuteOfDay,
+                                  endMinuteOfDay = course.startMinuteOfDay,
+                                )
+                              onScheduleTaskInWindow(startMs, dueMs)
+                            }
+                            .testTag("timetable_gap_schedule_button_$idx"),
+                      ) {
+                        Text(
+                          text = "+ 排入學習",
+                          style = MaterialTheme.typography.labelSmall,
+                          fontWeight = FontWeight.SemiBold,
+                          color = MaterialTheme.colorScheme.onPrimaryContainer,
+                          modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                      }
                       HorizontalDivider(
                         modifier = Modifier.weight(1f),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -307,6 +378,7 @@ fun TimetableScreen(
                   CourseCard(
                     course = course,
                     conflictCount = uiState.conflictingCourseIds[course.id]?.size ?: 0,
+                    onClick = { selectedCourseForDetail = course },
                     onRequestDelete = { pendingDeleteCourse = course },
                   )
                 }
@@ -317,10 +389,17 @@ fun TimetableScreen(
       } else {
         WeeklyGridOverview(
           courses = uiState.courses,
+          timelineMode = uiState.weeklyTimelineMode,
+          onToggleTimelineMode = viewModel::setWeeklyTimelineMode,
+          onExportPng = {
+            pngExportLauncher.launch("週課表_${uiState.selectedSemester}.png")
+          },
+          onSharePng = { viewModel.shareSemesterPng(context) },
           onSelectDay = { day ->
             viewModel.selectDay(day)
             viewModel.setDisplayMode(TimetableDisplayMode.DAILY)
           },
+          onCourseClick = { course -> selectedCourseForDetail = course },
         )
       }
     }
@@ -390,11 +469,83 @@ fun TimetableScreen(
       allSemesters = uiState.allSemesters,
       selectedSemester = uiState.selectedSemester,
       courseCountBySemester = courseCountBySemester,
+      semesterWeekNumber = uiState.semesterWeekNumber,
+      semesterStartDateMillis = uiState.semesterStartDateMillis,
       onSelectSemester = viewModel::selectSemester,
+      onPickSemesterStartDate = { showSemesterStartDatePicker = true },
+      onClearSemesterStartDate = { viewModel.setSemesterStartDateMillis(null) },
+      onExportIcs = {
+        icsExportLauncher.launch("課表_${uiState.selectedSemester}.ics")
+      },
+      onExportPng = {
+        pngExportLauncher.launch("週課表_${uiState.selectedSemester}.png")
+      },
+      onSharePng = {
+        viewModel.shareSemesterPng(context)
+      },
+      onSyncCoursesToCalendar = {
+        if ((context as? android.content.Context)?.let {
+              androidx.core.content.ContextCompat.checkSelfPermission(
+                it,
+                Manifest.permission.WRITE_CALENDAR,
+              ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            } == true
+        ) {
+          viewModel.syncSemesterCoursesToCalendar()
+        } else {
+          calendarPermissionLauncher.launch(
+            arrayOf(
+              Manifest.permission.READ_CALENDAR,
+              Manifest.permission.WRITE_CALENDAR,
+            )
+          )
+        }
+      },
       onClearCurrentSemesterCourses = viewModel::clearAllCoursesForCurrentSemester,
       onDeleteSemester = viewModel::deleteEntireSemester,
       onDismiss = { showSemesterManagerSheet = false },
     )
+  }
+
+  if (showSemesterStartDatePicker) {
+    val datePickerState =
+      rememberDatePickerState(
+        initialSelectedDateMillis = uiState.semesterStartDateMillis ?: System.currentTimeMillis()
+      )
+    DatePickerDialog(
+      onDismissRequest = { showSemesterStartDatePicker = false },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            val utcSelected = datePickerState.selectedDateMillis
+            if (utcSelected != null) {
+              val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                timeInMillis = utcSelected
+              }
+              val localCal =
+                Calendar.getInstance().apply {
+                  set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+                  set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+                  set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+                  set(Calendar.HOUR_OF_DAY, 0)
+                  set(Calendar.MINUTE, 0)
+                  set(Calendar.SECOND, 0)
+                  set(Calendar.MILLISECOND, 0)
+                }
+              viewModel.setSemesterStartDateMillis(localCal.timeInMillis)
+            }
+            showSemesterStartDatePicker = false
+          }
+        ) {
+          Text("確定")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showSemesterStartDatePicker = false }) { Text("取消") }
+      },
+    ) {
+      DatePicker(state = datePickerState)
+    }
   }
 
   if (showCsvImportSheet) {
@@ -425,12 +576,48 @@ fun TimetableScreen(
     AddCourseBottomSheet(
       selectedSemester = uiState.selectedSemester,
       initialDay = uiState.selectedDayOfWeek,
+      existingCourse = editingCourse,
       existingSemesterCourses = uiState.courses,
-      onDismiss = { showAddCourseSheet = false },
-      onSave = { name, day, startMin, endMin, room, teacher ->
-        viewModel.addCourse(name, day, startMin, endMin, room, teacher)
+      onDismiss = {
         showAddCourseSheet = false
+        editingCourse = null
       },
+      onSave = { name, day, startMin, endMin, room, teacher, credits, maxAbs, target ->
+        val existing = editingCourse
+        if (existing != null) {
+          viewModel.updateCourse(existing, name, day, startMin, endMin, room, teacher, credits, maxAbs, target)
+        } else {
+          viewModel.addCourse(name, day, startMin, endMin, room, teacher, credits, maxAbs, target)
+        }
+        showAddCourseSheet = false
+        editingCourse = null
+      },
+    )
+  }
+
+  val detailCourse =
+    selectedCourseForDetail?.let { sel -> uiState.courses.firstOrNull { it.id == sel.id } ?: sel }
+  if (detailCourse != null) {
+    val cleanName = detailCourse.courseName.trim()
+    CourseDetailBottomSheet(
+      course = detailCourse,
+      focusMinutes = uiState.focusMinutesByCourseName[cleanName] ?: 0,
+      unfinishedTasks = uiState.unfinishedTasksByCourseName[cleanName].orEmpty(),
+      onAdjustAbsence = { delta -> viewModel.adjustCourseAbsence(detailCourse, delta) },
+      onEditCourse = {
+        selectedCourseForDetail = null
+        editingCourse = detailCourse
+        showAddCourseSheet = true
+      },
+      onDeleteCourse = {
+        selectedCourseForDetail = null
+        pendingDeleteCourse = detailCourse
+      },
+      onCreateTaskForCourse = { courseName ->
+        selectedCourseForDetail = null
+        onCreateTaskForCourse(courseName)
+      },
+      onDismiss = { selectedCourseForDetail = null },
     )
   }
 }

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_pomodoro"
+        android:enabled="true"
+        android:icon="@drawable/ic_timer_notification"
+        android:shortcutShortLabel="@string/shortcut_pomodoro_short"
+        android:shortcutLongLabel="@string/shortcut_pomodoro_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.studyplanner.krmvtz"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="extra_initial_tab" android:value="pomodoro" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_add_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add_task"
+        android:shortcutShortLabel="@string/shortcut_add_task_short"
+        android:shortcutLongLabel="@string/shortcut_add_task_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.studyplanner.krmvtz"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="extra_initial_tab" android:value="schedule" />
+            <extra android:name="extra_open_add_task" android:value="true" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_timetable"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_timetable"
+        android:shortcutShortLabel="@string/shortcut_timetable_short"
+        android:shortcutLongLabel="@string/shortcut_timetable_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.studyplanner.krmvtz"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="extra_initial_tab" android:value="timetable" />
+        </intent>
+    </shortcut>
+</shortcuts>

@@ -55,6 +55,10 @@ import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -137,6 +141,7 @@ private val NAV_TABS =
 fun StudyPlannerApp(
   requestedTab: String? = null,
   requestedPomodoroTaskId: Long? = null,
+  requestedOpenAddTask: Boolean = false,
   onRequestedTabConsumed: () -> Unit = {},
 ) {
   val navController = rememberNavController()
@@ -149,6 +154,11 @@ fun StudyPlannerApp(
   val analyticsViewModel: AnalyticsViewModel = viewModel()
   val syncViewModel: SyncViewModel = viewModel()
 
+  var pendingAddTaskCourse by remember { mutableStateOf<String?>(null) }
+  var pendingAddTaskStartMillis by remember { mutableStateOf<Long?>(null) }
+  var pendingAddTaskDueMillis by remember { mutableStateOf<Long?>(null) }
+  var openAddTaskSignal by remember { mutableIntStateOf(0) }
+
   fun navigateToTab(route: String) {
     navController.navigate(route) {
       popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -157,13 +167,20 @@ fun StudyPlannerApp(
     }
   }
 
-  LaunchedEffect(requestedTab, requestedPomodoroTaskId) {
+  LaunchedEffect(requestedTab, requestedPomodoroTaskId, requestedOpenAddTask) {
     val target = requestedTab
     val targetTaskId = requestedPomodoroTaskId
     if (targetTaskId != null && targetTaskId > 0L) {
       pomodoroViewModel.bindTaskById(targetTaskId)
     }
-    if (target != null && NAV_TABS.any { it.route == target }) {
+    if (requestedOpenAddTask) {
+      pendingAddTaskCourse = null
+      pendingAddTaskStartMillis = null
+      pendingAddTaskDueMillis = null
+      openAddTaskSignal += 1
+      navigateToTab(ROUTE_SCHEDULE)
+      onRequestedTabConsumed()
+    } else if (target != null && NAV_TABS.any { it.route == target }) {
       navigateToTab(target)
       onRequestedTabConsumed()
     } else if (targetTaskId != null && targetTaskId > 0L) {
@@ -200,7 +217,13 @@ fun StudyPlannerApp(
               }
               Spacer(modifier = Modifier.height(8.dp))
               FloatingActionButton(
-                onClick = { navigateToTab(ROUTE_SCHEDULE) },
+                onClick = {
+                  pendingAddTaskCourse = null
+                  pendingAddTaskStartMillis = null
+                  pendingAddTaskDueMillis = null
+                  openAddTaskSignal += 1
+                  navigateToTab(ROUTE_SCHEDULE)
+                },
                 elevation = FloatingActionButtonDefaults.bottomAppBarFabElevation(),
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -246,6 +269,30 @@ fun StudyPlannerApp(
             timetableViewModel = timetableViewModel,
             analyticsViewModel = analyticsViewModel,
             syncViewModel = syncViewModel,
+            pendingAddTaskCourse = pendingAddTaskCourse,
+            pendingAddTaskStartMillis = pendingAddTaskStartMillis,
+            pendingAddTaskDueMillis = pendingAddTaskDueMillis,
+            openAddTaskSignal = openAddTaskSignal,
+            onConsumeAddTaskRequest = {
+              pendingAddTaskCourse = null
+              pendingAddTaskStartMillis = null
+              pendingAddTaskDueMillis = null
+              openAddTaskSignal = 0
+            },
+            onCreateTaskForCourse = { courseName ->
+              pendingAddTaskCourse = courseName
+              pendingAddTaskStartMillis = null
+              pendingAddTaskDueMillis = null
+              openAddTaskSignal += 1
+              navigateToTab(ROUTE_SCHEDULE)
+            },
+            onScheduleTaskInWindow = { startMs, dueMs ->
+              pendingAddTaskCourse = null
+              pendingAddTaskStartMillis = startMs
+              pendingAddTaskDueMillis = dueMs
+              openAddTaskSignal += 1
+              navigateToTab(ROUTE_SCHEDULE)
+            },
             onNavigateToTab = ::navigateToTab,
             modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize(),
           )
@@ -284,6 +331,30 @@ fun StudyPlannerApp(
           timetableViewModel = timetableViewModel,
           analyticsViewModel = analyticsViewModel,
           syncViewModel = syncViewModel,
+          pendingAddTaskCourse = pendingAddTaskCourse,
+          pendingAddTaskStartMillis = pendingAddTaskStartMillis,
+          pendingAddTaskDueMillis = pendingAddTaskDueMillis,
+          openAddTaskSignal = openAddTaskSignal,
+          onConsumeAddTaskRequest = {
+            pendingAddTaskCourse = null
+            pendingAddTaskStartMillis = null
+            pendingAddTaskDueMillis = null
+            openAddTaskSignal = 0
+          },
+          onCreateTaskForCourse = { courseName ->
+            pendingAddTaskCourse = courseName
+            pendingAddTaskStartMillis = null
+            pendingAddTaskDueMillis = null
+            openAddTaskSignal += 1
+            navigateToTab(ROUTE_SCHEDULE)
+          },
+          onScheduleTaskInWindow = { startMs, dueMs ->
+            pendingAddTaskCourse = null
+            pendingAddTaskStartMillis = startMs
+            pendingAddTaskDueMillis = dueMs
+            openAddTaskSignal += 1
+            navigateToTab(ROUTE_SCHEDULE)
+          },
           onNavigateToTab = ::navigateToTab,
           modifier = Modifier.fillMaxSize().padding(innerPadding),
         )
@@ -301,6 +372,13 @@ private fun StudyNavHost(
   timetableViewModel: TimetableViewModel,
   analyticsViewModel: AnalyticsViewModel,
   syncViewModel: SyncViewModel,
+  pendingAddTaskCourse: String?,
+  pendingAddTaskStartMillis: Long?,
+  pendingAddTaskDueMillis: Long?,
+  openAddTaskSignal: Int,
+  onConsumeAddTaskRequest: () -> Unit,
+  onCreateTaskForCourse: (String) -> Unit,
+  onScheduleTaskInWindow: (Long, Long) -> Unit,
   onNavigateToTab: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -338,6 +416,12 @@ private fun StudyNavHost(
               },
               onNavigateToSync = { onNavigateToTab(ROUTE_SETTINGS) },
               onNavigateToAnalytics = { onNavigateToTab(ROUTE_ANALYTICS) },
+              onNavigateToTimetable = { onNavigateToTab(ROUTE_TIMETABLE) },
+              pendingAddTaskCourse = pendingAddTaskCourse,
+              pendingAddTaskStartMillis = pendingAddTaskStartMillis,
+              pendingAddTaskDueMillis = pendingAddTaskDueMillis,
+              openAddTaskSignal = openAddTaskSignal,
+              onConsumeAddTaskRequest = onConsumeAddTaskRequest,
             )
           }
         }
@@ -348,7 +432,11 @@ private fun StudyNavHost(
         }
         composable(ROUTE_TIMETABLE) {
           CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-            TimetableScreen(viewModel = timetableViewModel)
+            TimetableScreen(
+              viewModel = timetableViewModel,
+              onCreateTaskForCourse = onCreateTaskForCourse,
+              onScheduleTaskInWindow = onScheduleTaskInWindow,
+            )
           }
         }
         composable(ROUTE_ANALYTICS) {

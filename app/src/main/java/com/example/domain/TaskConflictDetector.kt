@@ -5,6 +5,7 @@ import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.TaskPriority
+import com.example.data.model.TaskRecurrence
 import com.example.util.StudyFormatters
 import java.util.Calendar
 
@@ -30,6 +31,8 @@ data class TaskContentSignature(
   val isCompleted: Boolean,
   val syncEnabled: Boolean,
   val reminderMinutesBefore: Int?,
+  val recurrenceRule: TaskRecurrence = TaskRecurrence.NONE,
+  val estimatedPomodoros: Int = 0,
 )
 
 @Immutable
@@ -67,6 +70,8 @@ object TaskConflictDetector {
       isCompleted = task.isCompleted,
       syncEnabled = task.syncEnabled,
       reminderMinutesBefore = task.reminderMinutesBefore,
+      recurrenceRule = task.recurrenceRule,
+      estimatedPomodoros = task.estimatedPomodoros,
     )
 
   /**

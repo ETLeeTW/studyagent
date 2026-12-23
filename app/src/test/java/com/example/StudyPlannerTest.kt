@@ -454,6 +454,8 @@ class StudyPlannerTest {
           StudyDatabase.MIGRATION_3_4,
           StudyDatabase.MIGRATION_4_5,
           StudyDatabase.MIGRATION_5_6,
+          StudyDatabase.MIGRATION_6_7,
+          StudyDatabase.MIGRATION_7_8,
         )
         .allowMainThreadQueries()
         .build()
@@ -1110,7 +1112,12 @@ class StudyPlannerTest {
 
     val migratedDb =
       Room.databaseBuilder(context, StudyDatabase::class.java, dbName)
-        .addMigrations(StudyDatabase.MIGRATION_4_5, StudyDatabase.MIGRATION_5_6)
+        .addMigrations(
+          StudyDatabase.MIGRATION_4_5,
+          StudyDatabase.MIGRATION_5_6,
+          StudyDatabase.MIGRATION_6_7,
+          StudyDatabase.MIGRATION_7_8,
+        )
         .allowMainThreadQueries()
         .build()
 
@@ -2508,7 +2515,11 @@ class StudyPlannerTest {
 
     val migratedDb =
       Room.databaseBuilder(context, StudyDatabase::class.java, dbName)
-        .addMigrations(StudyDatabase.MIGRATION_5_6)
+        .addMigrations(
+          StudyDatabase.MIGRATION_5_6,
+          StudyDatabase.MIGRATION_6_7,
+          StudyDatabase.MIGRATION_7_8,
+        )
         .allowMainThreadQueries()
         .build()
 
