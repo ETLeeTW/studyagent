@@ -3,28 +3,17 @@ package com.example.ui.schedule
 import android.app.Application
 import android.content.Context
 import android.net.Uri
-import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.StudyPlannerApplication
+import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
-import com.example.data.model.DeviceCalendarInfo
-import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.TaskPriority
 import com.example.domain.NotesChecklistCodec
-import com.example.domain.ScheduleBatchParseResult
-import com.example.domain.ScheduleBatchParser
 import com.example.domain.ScheduleImportFormat
 import com.example.domain.TaskConflictDetector
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.nio.charset.StandardCharsets
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,91 +24,14 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-enum class ScheduleViewMode(val label: String) {
-  LIST("清單"),
-  CALENDAR("日曆"),
-  GANTT("甘特圖"),
-}
-
-enum class GanttZoomRange(val days: Int, val label: String) {
-  WEEK(7, "7 天"),
-  TWO_WEEKS(14, "14 天"),
-  MONTH(30, "30 天"),
-}
-
-const val SCHEDULE_PAGE_SIZE = 6
-
-@Immutable
-data class ScheduleUiState(
-  val viewMode: ScheduleViewMode = ScheduleViewMode.LIST,
-  val tasks: List<StudyTaskEntity> = emptyList(),
-  val displayedTasks: List<StudyTaskEntity> = emptyList(),
-  val remainingTaskCount: Int = 0,
-  val pageSize: Int = SCHEDULE_PAGE_SIZE,
-  val allActiveTasks: List<StudyTaskEntity> = emptyList(),
-  val categories: List<TaskCategoryEntity> = TaskCategoryEntity.defaults(),
-  val categoriesByKey: Map<String, TaskCategoryEntity> =
-    TaskCategoryEntity.defaults().associateBy { it.categoryKey },
-  val filterState: ScheduleFilterState = ScheduleFilterState(),
-  val selectedCategoryKey: String? = null,
-  val showCompleted: Boolean = true,
-  val courseSuggestions: List<String> = emptyList(),
-  val availableCourseFilters: List<String> = emptyList(),
-  val syncPreferences: SyncPreferencesState = SyncPreferencesState(),
-  val hasCalendarPermissions: Boolean = false,
-  val hasReadCalendarPermission: Boolean = false,
-  val isSyncing: Boolean = false,
-  val unfinishedCount: Int = 0,
-  val completedCount: Int = 0,
-  val overdueCount: Int = 0,
-  val displayedYear: Int = Calendar.getInstance().get(Calendar.YEAR),
-  val displayedMonth: Int = Calendar.getInstance().get(Calendar.MONTH),
-  val selectedDateKey: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
-  val allDeviceCalendars: List<DeviceCalendarInfo> = emptyList(),
-  val calendarEvents: List<LocalCalendarEvent> = emptyList(),
-  val isLoadingCalendarEvents: Boolean = false,
-  val ganttWindowStartMillis: Long = defaultGanttStartMillis(),
-  val ganttZoomRange: GanttZoomRange = GanttZoomRange.TWO_WEEKS,
-  val conflictingTaskIds: Map<Long, List<Long>> = emptyMap(),
-  val selectedTaskIds: Set<Long> = emptySet(),
-) {
-  val isSelectionMode: Boolean
-    get() = selectedTaskIds.isNotEmpty()
-}
-
-@Immutable
-data class ScheduleImportUiState(
-  val rawInput: String = "",
-  val selectedFormat: ScheduleImportFormat = ScheduleImportFormat.AUTO,
-  val syncEnabled: Boolean = true,
-  val preview: ScheduleBatchParseResult? = null,
-  val fileMessage: String? = null,
-)
 
 class ScheduleViewModel(application: Application) : AndroidViewModel(application) {
   private val repository = (application as StudyPlannerApplication).repository
 
-  private val viewMode = MutableStateFlow(ScheduleViewMode.LIST)
   private val filterState = MutableStateFlow(ScheduleFilterState())
   private val visibleTaskLimit = MutableStateFlow(SCHEDULE_PAGE_SIZE)
   private val isSyncing = MutableStateFlow(false)
   private val permissionRefreshTrigger = MutableStateFlow(0)
-
-  private val todayCal = Calendar.getInstance()
-  private val displayedYearMonth =
-    MutableStateFlow(todayCal.get(Calendar.YEAR) to todayCal.get(Calendar.MONTH))
-  private val selectedDateKey =
-    MutableStateFlow(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(todayCal.time))
-  private val allDeviceCalendars = MutableStateFlow<List<DeviceCalendarInfo>>(emptyList())
-  private val calendarEvents = MutableStateFlow<List<LocalCalendarEvent>>(emptyList())
-  private val isLoadingCalendarEvents = MutableStateFlow(false)
-  private val ganttWindowStartMillis = MutableStateFlow(defaultGanttStartMillis())
-  private val ganttZoomRange = MutableStateFlow(GanttZoomRange.TWO_WEEKS)
-
-  private val _importState = MutableStateFlow(ScheduleImportUiState())
-  val importState: StateFlow<ScheduleImportUiState> = _importState.asStateFlow()
 
   private val _snackbarMessage = MutableStateFlow<String?>(null)
   val snackbarMessage: StateFlow<String?> = _snackbarMessage
@@ -129,59 +41,75 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   private val _lastDeletedTask = MutableStateFlow<StudyTaskEntity?>(null)
   val lastDeletedTask: StateFlow<StudyTaskEntity?> = _lastDeletedTask.asStateFlow()
 
-  private val calendarDisplayStateFlow =
+  private val calendarDelegate =
+    ScheduleCalendarDelegate(
+      repository = repository,
+      scope = viewModelScope,
+    )
+
+  private val importDelegate =
+    ScheduleBatchImportDelegate(
+      repository = repository,
+      scope = viewModelScope,
+      categoriesProvider = { uiState.value.categories },
+      activeTasksProvider = { uiState.value.allActiveTasks },
+      onImportCompleted = { calendarDelegate.refreshCalendarViewData() },
+      onMessage = { message -> _snackbarMessage.value = message },
+    )
+
+  val importState: StateFlow<ScheduleImportUiState> = importDelegate.importState
+
+  private data class ScheduleSourceSnapshot(
+    val tasks: List<StudyTaskEntity>,
+    val categories: List<TaskCategoryEntity>,
+    val courses: List<CourseScheduleEntity>,
+    val prefs: SyncPreferencesState,
+  )
+
+  private data class ScheduleMetaSnapshot(
+    val filters: ScheduleFilterState,
+    val isSyncing: Boolean,
+    val permissionRefresh: Int,
+    val visibleLimit: Int,
+    val selectedIds: Set<Long>,
+  )
+
+  private val scheduleSourceFlow =
     combine(
-      viewMode,
-      displayedYearMonth,
-      selectedDateKey,
-      allDeviceCalendars,
-      calendarEvents,
-      isLoadingCalendarEvents,
-      ganttWindowStartMillis,
-      ganttZoomRange,
-    ) { values ->
-      val mode = values[0] as ScheduleViewMode
-      @Suppress("UNCHECKED_CAST")
-      val ym = values[1] as Pair<Int, Int>
-      val selDate = values[2] as String
-      @Suppress("UNCHECKED_CAST")
-      val cals = values[3] as List<DeviceCalendarInfo>
-      @Suppress("UNCHECKED_CAST")
-      val events = values[4] as List<LocalCalendarEvent>
-      val loading = values[5] as Boolean
-      val ganttStart = values[6] as Long
-      val ganttRange = values[7] as GanttZoomRange
-      CalendarDisplayState(mode, ym.first, ym.second, selDate, cals, events, loading, ganttStart, ganttRange)
+      repository.activeTasks,
+      repository.allCategories,
+      repository.allCourses,
+      repository.syncPreferences,
+    ) { allTasks, rawCategories, courses, prefs ->
+      ScheduleSourceSnapshot(allTasks, rawCategories, courses, prefs)
+    }
+
+  private val scheduleMetaFlow =
+    combine(
+      filterState,
+      isSyncing,
+      permissionRefreshTrigger,
+      visibleTaskLimit,
+      _selectedTaskIds,
+    ) { filters, syncing, permTrigger, limit, selectedIds ->
+      ScheduleMetaSnapshot(filters, syncing, permTrigger, limit, selectedIds)
     }
 
   val uiState: StateFlow<ScheduleUiState> =
     combine(
-        repository.activeTasks,
-        repository.allCategories,
-        repository.allCourses,
-        repository.syncPreferences,
-        filterState,
-        isSyncing,
-        permissionRefreshTrigger,
-        calendarDisplayStateFlow,
-        visibleTaskLimit,
-        _selectedTaskIds,
-      ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val allTasks = values[0] as List<StudyTaskEntity>
-        @Suppress("UNCHECKED_CAST")
-        val rawCategories = values[1] as List<TaskCategoryEntity>
-        @Suppress("UNCHECKED_CAST")
-        val courses = values[2] as List<com.example.data.local.CourseScheduleEntity>
-        val prefs = values[3] as SyncPreferencesState
-        val filters = values[4] as ScheduleFilterState
-        val syncing = values[5] as Boolean
-        val calState = values[7] as CalendarDisplayState
-        val limit = (values[8] as Int).coerceAtLeast(SCHEDULE_PAGE_SIZE)
-        @Suppress("UNCHECKED_CAST")
-        val rawSelectedIds = values[9] as Set<Long>
+        scheduleSourceFlow,
+        scheduleMetaFlow,
+        calendarDelegate.displayStateFlow,
+      ) { source, meta, calState ->
+        val allTasks = source.tasks
+        val rawCategories = source.categories
+        val courses = source.courses
+        val prefs = source.prefs
+        val filters = meta.filters
+        val syncing = meta.isSyncing
+        val limit = meta.visibleLimit.coerceAtLeast(SCHEDULE_PAGE_SIZE)
         val validActiveIds = allTasks.map { it.id }.toSet()
-        val selectedIds = rawSelectedIds.intersect(validActiveIds)
+        val selectedIds = meta.selectedIds.intersect(validActiveIds)
 
         val categories = rawCategories.ifEmpty { TaskCategoryEntity.defaults() }
         val categoriesByKey = categories.associateBy { it.categoryKey }
@@ -253,7 +181,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           buildDuplicateCleanupMessage(removedDuplicates, calResult.deletedIds.size, calResult.blockedCount)
       }
     }
-    refreshCalendarViewData()
+    calendarDelegate.refreshCalendarViewData()
   }
 
   fun scanAndCleanDuplicateTasks() {
@@ -267,7 +195,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           "目前沒有完全重複的排程或日曆事件"
         }
       if (calResult.deletedIds.isNotEmpty()) {
-        refreshCalendarViewData()
+        calendarDelegate.refreshCalendarViewData()
       }
     }
   }
@@ -310,6 +238,22 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     _selectedTaskIds.value = emptySet()
   }
 
+  internal fun applyBatchEdit(request: BatchEditRequest) {
+    applyBatchEdit(
+      categoryKey = request.categoryKey,
+      priority = request.priority,
+      updateCourseName = request.updateCourseName,
+      courseName = request.courseName,
+      isCompleted = request.isCompleted,
+      syncEnabled = request.syncEnabled,
+      shiftDays = request.shiftDays,
+      fixedStartTimeMillis = request.fixedStartTimeMillis,
+      fixedDueTimeMillis = request.fixedDueTimeMillis,
+      updateReminder = request.updateReminder,
+      reminderMinutesBefore = request.reminderMinutesBefore,
+    )
+  }
+
   fun applyBatchEdit(
     categoryKey: String?,
     priority: TaskPriority?,
@@ -317,6 +261,11 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     courseName: String,
     isCompleted: Boolean?,
     syncEnabled: Boolean?,
+    shiftDays: Int? = null,
+    fixedStartTimeMillis: Long? = null,
+    fixedDueTimeMillis: Long? = null,
+    updateReminder: Boolean = false,
+    reminderMinutesBefore: Int? = null,
   ) {
     val targets = _selectedTaskIds.value
     if (targets.isEmpty()) return
@@ -330,9 +279,14 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           courseName = courseName,
           isCompleted = isCompleted,
           syncEnabled = syncEnabled,
+          shiftDays = shiftDays,
+          fixedStartTimeMillis = fixedStartTimeMillis,
+          fixedDueTimeMillis = fixedDueTimeMillis,
+          updateReminder = updateReminder,
+          reminderMinutesBefore = reminderMinutesBefore,
         )
       clearSelection()
-      refreshCalendarViewData()
+      calendarDelegate.refreshCalendarViewData()
       val dupSuffix =
         if (result.removedDuplicatesCount > 0) "，並清理 ${result.removedDuplicatesCount} 筆重複"
         else ""
@@ -363,7 +317,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch {
       val deleted = repository.batchDeleteTasks(targets)
       clearSelection()
-      refreshCalendarViewData()
+      calendarDelegate.refreshCalendarViewData()
       if (deleted.isNotEmpty()) {
         _lastDeletedTasks.value = deleted
         _lastDeletedTask.value = deleted.first()
@@ -372,79 +326,28 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  fun setViewMode(mode: ScheduleViewMode) {
-    viewMode.value = mode
-    if (mode == ScheduleViewMode.CALENDAR) {
-      refreshCalendarViewData()
-    }
-  }
+  fun setViewMode(mode: ScheduleViewMode) = calendarDelegate.setViewMode(mode)
 
-  fun previousMonth() {
-    val (y, m) = displayedYearMonth.value
-    val cal = Calendar.getInstance().apply { set(y, m, 1) }
-    cal.add(Calendar.MONTH, -1)
-    displayedYearMonth.value = cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
-    refreshCalendarViewData()
-  }
+  fun previousMonth() = calendarDelegate.previousMonth()
 
-  fun nextMonth() {
-    val (y, m) = displayedYearMonth.value
-    val cal = Calendar.getInstance().apply { set(y, m, 1) }
-    cal.add(Calendar.MONTH, 1)
-    displayedYearMonth.value = cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
-    refreshCalendarViewData()
-  }
+  fun nextMonth() = calendarDelegate.nextMonth()
 
-  fun jumpToToday() {
-    val now = Calendar.getInstance()
-    displayedYearMonth.value = now.get(Calendar.YEAR) to now.get(Calendar.MONTH)
-    selectedDateKey.value = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now.time)
-    refreshCalendarViewData()
-  }
+  fun jumpToToday() = calendarDelegate.jumpToToday()
 
-  fun selectDate(dateKey: String) {
-    selectedDateKey.value = dateKey
-  }
+  fun selectDate(dateKey: String) = calendarDelegate.selectDate(dateKey)
 
-  fun setCalendarVisible(calendarId: Long, visible: Boolean) {
-    viewModelScope.launch {
-      repository.setCalendarVisible(calendarId, visible)
-      loadEventsForDisplayedMonth()
-    }
-  }
+  fun setCalendarVisible(calendarId: Long, visible: Boolean) =
+    calendarDelegate.setCalendarVisible(calendarId, visible)
 
-  fun showAllCalendars() {
-    viewModelScope.launch {
-      repository.showAllCalendars()
-      loadEventsForDisplayedMonth()
-    }
-  }
+  fun showAllCalendars() = calendarDelegate.showAllCalendars()
 
-  fun setGanttZoomRange(range: GanttZoomRange) {
-    ganttZoomRange.value = range
-  }
+  fun setGanttZoomRange(range: GanttZoomRange) = calendarDelegate.setGanttZoomRange(range)
 
-  fun shiftGanttWindow(deltaDays: Int) {
-    val cal =
-      Calendar.getInstance().apply {
-        timeInMillis = ganttWindowStartMillis.value
-        add(Calendar.DAY_OF_YEAR, deltaDays)
-      }
-    ganttWindowStartMillis.value = startOfDayMillis(cal.timeInMillis)
-  }
+  fun shiftGanttWindow(deltaDays: Int) = calendarDelegate.shiftGanttWindow(deltaDays)
 
-  fun jumpGanttToToday() {
-    ganttWindowStartMillis.value = defaultGanttStartMillis()
-  }
+  fun jumpGanttToToday() = calendarDelegate.jumpGanttToToday()
 
-  fun jumpGanttToTask(task: StudyTaskEntity) {
-    val cal =
-      Calendar.getInstance().apply {
-        timeInMillis = task.startTimeMillis
-        add(Calendar.DAY_OF_YEAR, -1)
-      }
-    ganttWindowStartMillis.value = startOfDayMillis(cal.timeInMillis)
-  }
+  fun jumpGanttToTask(task: StudyTaskEntity) = calendarDelegate.jumpGanttToTask(task)
 
   fun loadMoreTasks() {
     visibleTaskLimit.update { it + SCHEDULE_PAGE_SIZE }
@@ -539,62 +442,10 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
 
   fun refreshPermissions() {
     permissionRefreshTrigger.value++
-    refreshCalendarViewData()
+    calendarDelegate.refreshCalendarViewData()
   }
 
-  fun refreshCalendarViewData() {
-    if (!repository.hasReadCalendarPermission()) {
-      allDeviceCalendars.value = emptyList()
-      calendarEvents.value = emptyList()
-      return
-    }
-    viewModelScope.launch {
-      if (repository.hasCalendarPermissions()) {
-        repository.ensureDedicatedCalendar()
-      }
-      val cals = repository.loadAllCalendars()
-      allDeviceCalendars.value = cals
-      loadEventsForDisplayedMonth(cals)
-    }
-  }
-
-  private suspend fun loadEventsForDisplayedMonth(
-    cals: List<DeviceCalendarInfo> = allDeviceCalendars.value
-  ) {
-    if (!repository.hasReadCalendarPermission() || cals.isEmpty()) {
-      calendarEvents.value = emptyList()
-      return
-    }
-    isLoadingCalendarEvents.value = true
-    val hiddenIds = repository.getPreferencesSnapshot().hiddenCalendarIds
-    val visibleCals = cals.filter { it.id.toString() !in hiddenIds }
-    val visibleIds = visibleCals.map { it.id }.toSet()
-    val calendarsById = visibleCals.associateBy { it.id }
-
-    val (year, month) = displayedYearMonth.value
-    val startCal =
-      Calendar.getInstance().apply {
-        set(year, month, 1, 0, 0, 0)
-        set(Calendar.MILLISECOND, 0)
-        add(Calendar.DAY_OF_MONTH, -7)
-      }
-    val endCal =
-      Calendar.getInstance().apply {
-        set(year, month, 1, 23, 59, 59)
-        set(Calendar.MILLISECOND, 999)
-        set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
-        add(Calendar.DAY_OF_MONTH, 7)
-      }
-
-    calendarEvents.value =
-      repository.loadCalendarInstances(
-        visibleCalendarIds = visibleIds,
-        calendarsById = calendarsById,
-        windowStartMillis = startCal.timeInMillis,
-        windowEndMillis = endCal.timeInMillis,
-      )
-    isLoadingCalendarEvents.value = false
-  }
+  fun refreshCalendarViewData() = calendarDelegate.refreshCalendarViewData()
 
   fun saveTask(
     existingTask: StudyTaskEntity?,
@@ -653,7 +504,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           excludeTaskId = existingTask?.id ?: savedId,
           existingTasks = activeTasks,
         ).size
-      refreshCalendarViewData()
+      calendarDelegate.refreshCalendarViewData()
       val conflictSuffix =
         if (timeConflictCount > 0) "（與 $timeConflictCount 項排程時段衝突）" else ""
       val dedupSuffix =
@@ -722,7 +573,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   fun deleteTask(task: StudyTaskEntity) {
     viewModelScope.launch {
       repository.deleteTask(task.id)
-      refreshCalendarViewData()
+      calendarDelegate.refreshCalendarViewData()
       _lastDeletedTasks.value = listOf(task)
       _lastDeletedTask.value = task
       _snackbarMessage.value = "已移除「${task.title}」"
@@ -736,7 +587,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     _lastDeletedTask.value = null
     viewModelScope.launch {
       repository.restoreTasks(tasks)
-      refreshCalendarViewData()
+      calendarDelegate.refreshCalendarViewData()
       _snackbarMessage.value =
         if (tasks.size == 1) "已復原「${tasks.first().title}」"
         else "已復原 ${tasks.size} 項排程"
@@ -749,7 +600,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
       isSyncing.value = true
       val result = repository.syncWithLocalCalendar()
       isSyncing.value = false
-      refreshCalendarViewData()
+      calendarDelegate.refreshCalendarViewData()
       _lastDeletedTasks.value = emptyList()
       _lastDeletedTask.value = null
       _snackbarMessage.value = result.message
@@ -762,191 +613,18 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     _lastDeletedTask.value = null
   }
 
-  fun updateImportInput(text: String) {
-    val liveCategories = uiState.value.categories
-    _importState.update { current ->
-      current.copy(
-        rawInput = text,
-        fileMessage = null,
-        preview =
-          if (text.isBlank()) null
-          else ScheduleBatchParser.parse(text, current.selectedFormat, current.syncEnabled, liveCategories),
-      )
-    }
-  }
+  fun updateImportInput(text: String) = importDelegate.updateImportInput(text)
 
-  fun selectImportFormat(format: ScheduleImportFormat) {
-    val liveCategories = uiState.value.categories
-    _importState.update { current ->
-      current.copy(
-        selectedFormat = format,
-        preview =
-          if (current.rawInput.isBlank()) null
-          else ScheduleBatchParser.parse(current.rawInput, format, current.syncEnabled, liveCategories),
-      )
-    }
-  }
+  fun selectImportFormat(format: ScheduleImportFormat) = importDelegate.selectImportFormat(format)
 
-  fun setImportSyncEnabled(enabled: Boolean) {
-    val liveCategories = uiState.value.categories
-    _importState.update { current ->
-      current.copy(
-        syncEnabled = enabled,
-        preview =
-          if (current.rawInput.isBlank()) null
-          else ScheduleBatchParser.parse(current.rawInput, current.selectedFormat, enabled, liveCategories),
-      )
-    }
-  }
+  fun setImportSyncEnabled(enabled: Boolean) = importDelegate.setImportSyncEnabled(enabled)
 
-  fun loadSampleCsvImport() {
-    val sample = ScheduleBatchParser.sampleCsv()
-    val liveCategories = uiState.value.categories
-    _importState.update { current ->
-      current.copy(
-        rawInput = sample,
-        selectedFormat = ScheduleImportFormat.CSV,
-        fileMessage = "已填入 CSV 排程範例",
-        preview = ScheduleBatchParser.parse(sample, ScheduleImportFormat.CSV, current.syncEnabled, liveCategories),
-      )
-    }
-  }
+  fun loadSampleCsvImport() = importDelegate.loadSampleCsvImport()
 
-  fun loadSampleJsonImport() {
-    val sample = ScheduleBatchParser.sampleJson()
-    val liveCategories = uiState.value.categories
-    _importState.update { current ->
-      current.copy(
-        rawInput = sample,
-        selectedFormat = ScheduleImportFormat.JSON,
-        fileMessage = "已填入 JSON 排程範例",
-        preview = ScheduleBatchParser.parse(sample, ScheduleImportFormat.JSON, current.syncEnabled, liveCategories),
-      )
-    }
-  }
+  fun loadSampleJsonImport() = importDelegate.loadSampleJsonImport()
 
-  fun readScheduleFileFromUri(context: Context, uri: Uri) {
-    viewModelScope.launch {
-      val readResult =
-        withContext(Dispatchers.IO) {
-          runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-              BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).readText()
-            } ?: ""
-          }
-        }
+  fun readScheduleFileFromUri(context: Context, uri: Uri) =
+    importDelegate.readScheduleFileFromUri(context, uri)
 
-      readResult
-        .onSuccess { content ->
-          if (content.isBlank()) {
-            _importState.update {
-              it.copy(fileMessage = "選擇的檔案沒有內容，請確認為 UTF-8 CSV 或 JSON 檔案。")
-            }
-          } else {
-            val trimmed = content.removePrefix("\uFEFF").trim()
-            val guessedFormat =
-              if (trimmed.startsWith("{") || trimmed.startsWith("[")) ScheduleImportFormat.JSON
-              else ScheduleImportFormat.CSV
-            val liveCategories = uiState.value.categories
-            _importState.update { current ->
-              current.copy(
-                rawInput = content,
-                selectedFormat = guessedFormat,
-                fileMessage = "已載入檔案（偵測為 ${guessedFormat.label}）",
-                preview = ScheduleBatchParser.parse(content, guessedFormat, current.syncEnabled, liveCategories),
-              )
-            }
-          }
-        }
-        .onFailure { err ->
-          _importState.update {
-            it.copy(fileMessage = "讀取檔案失敗：${err.localizedMessage ?: "未知錯誤"}")
-          }
-        }
-    }
-  }
-
-  fun confirmBatchImport(): Boolean {
-    val current = _importState.value
-    val tasksToImport =
-      current.preview?.tasks.orEmpty().map { it.copy(syncEnabled = current.syncEnabled) }
-    if (tasksToImport.isEmpty()) {
-      _importState.update { it.copy(fileMessage = "沒有可匯入的有效排程資料") }
-      return false
-    }
-
-    val precheckAnalysis =
-      TaskConflictDetector.analyzeBatchImport(
-        candidates = tasksToImport,
-        existingTasks = uiState.value.allActiveTasks,
-      )
-    if (precheckAnalysis.uniqueTasks.isEmpty()) {
-      _importState.update {
-        it.copy(
-          fileMessage = "這 ${precheckAnalysis.duplicateCount} 筆排程皆已完全重複，已略過匯入"
-        )
-      }
-      return false
-    }
-
-    viewModelScope.launch {
-      val latestActive = repository.getActiveTasksOnce()
-      val analysis =
-        TaskConflictDetector.analyzeBatchImport(
-          candidates = tasksToImport,
-          existingTasks = latestActive,
-        )
-      analysis.uniqueTasks.forEach { task ->
-        repository.saveTask(task)
-      }
-      val extraRemoved = repository.removeExactDuplicateTasks()
-      refreshCalendarViewData()
-      _importState.value = ScheduleImportUiState(syncEnabled = current.syncEnabled)
-      val skippedTotal = analysis.duplicateCount + extraRemoved
-      val importedCount = analysis.uniqueTasks.size
-      val baseMessage =
-        if (current.syncEnabled && repository.hasCalendarPermissions()) {
-          "已批次匯入 $importedCount 筆排程並同步至本機日曆"
-        } else {
-          "已批次匯入 $importedCount 筆學習排程"
-        }
-      val details = buildList {
-        if (skippedTotal > 0) add("已略過 $skippedTotal 筆重複")
-        if (analysis.conflictCount > 0) add("${analysis.conflictCount} 筆時段衝突")
-      }
-      _snackbarMessage.value =
-        if (details.isEmpty()) baseMessage else "$baseMessage（${details.joinToString("、")}）"
-    }
-    return true
-  }
-
-  private data class CalendarDisplayState(
-    val viewMode: ScheduleViewMode,
-    val year: Int,
-    val month: Int,
-    val selectedDateKey: String,
-    val calendars: List<DeviceCalendarInfo>,
-    val events: List<LocalCalendarEvent>,
-    val isLoading: Boolean,
-    val ganttStartMillis: Long,
-    val ganttZoomRange: GanttZoomRange,
-  )
-}
-
-private fun defaultGanttStartMillis(): Long {
-  val cal = Calendar.getInstance()
-  cal.add(Calendar.DAY_OF_YEAR, -1)
-  return startOfDayMillis(cal.timeInMillis)
-}
-
-private fun startOfDayMillis(millis: Long): Long {
-  val cal =
-    Calendar.getInstance().apply {
-      timeInMillis = millis
-      set(Calendar.HOUR_OF_DAY, 0)
-      set(Calendar.MINUTE, 0)
-      set(Calendar.SECOND, 0)
-      set(Calendar.MILLISECOND, 0)
-    }
-  return cal.timeInMillis
+  fun confirmBatchImport(): Boolean = importDelegate.confirmBatchImport()
 }

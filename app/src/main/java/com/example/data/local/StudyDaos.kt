@@ -238,6 +238,12 @@ interface PomodoroSessionDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertAll(sessions: List<PomodoroSessionEntity>)
 
+  @Query("SELECT * FROM pomodoro_sessions WHERE id = :id LIMIT 1")
+  suspend fun getById(id: Long): PomodoroSessionEntity?
+
+  @Query("DELETE FROM pomodoro_sessions WHERE id = :id")
+  suspend fun deleteById(id: Long)
+
   @Query("DELETE FROM pomodoro_sessions")
   suspend fun deleteAll()
 

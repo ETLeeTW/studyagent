@@ -70,7 +70,13 @@ data class TaskCategoryEntity(
 }
 
 @Immutable
-@Entity(tableName = "study_tasks")
+@Entity(
+  tableName = "study_tasks",
+  indices = [
+    Index(value = ["isDeleted", "dueTimeMillis"]),
+    Index(value = ["calendarEventId"]),
+  ],
+)
 data class StudyTaskEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
   val title: String,
@@ -109,7 +115,10 @@ data class StudyTaskEntity(
 }
 
 @Immutable
-@Entity(tableName = "course_schedules")
+@Entity(
+  tableName = "course_schedules",
+  indices = [Index(value = ["semester", "dayOfWeek"])],
+)
 data class CourseScheduleEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
   val courseName: String,
@@ -124,7 +133,10 @@ data class CourseScheduleEntity(
 )
 
 @Immutable
-@Entity(tableName = "pomodoro_sessions")
+@Entity(
+  tableName = "pomodoro_sessions",
+  indices = [Index(value = ["dateKey", "completedAtMillis"])],
+)
 data class PomodoroSessionEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
   val taskId: Long? = null,

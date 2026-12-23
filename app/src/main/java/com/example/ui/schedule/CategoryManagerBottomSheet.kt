@@ -229,7 +229,7 @@ fun CategoryManagerBottomSheet(
       HorizontalDivider()
 
       LazyColumn(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).testTag("category_list_lazy_column"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         items(categories, key = { it.categoryKey }) { category ->

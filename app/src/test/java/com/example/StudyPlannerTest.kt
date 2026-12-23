@@ -1,7 +1,9 @@
 package com.example
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
@@ -42,6 +45,8 @@ import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 import com.example.data.preferences.SyncPreferencesRepository
+import com.example.data.reminder.TaskReminderAlarmReceiver
+import com.example.data.reminder.TaskReminderNotificationHelper
 import com.example.data.reminder.TaskReminderScheduler
 import com.example.data.repository.StudyRepository
 import com.example.domain.ChecklistItem
@@ -448,6 +453,7 @@ class StudyPlannerTest {
           StudyDatabase.MIGRATION_2_3,
           StudyDatabase.MIGRATION_3_4,
           StudyDatabase.MIGRATION_4_5,
+          StudyDatabase.MIGRATION_5_6,
         )
         .allowMainThreadQueries()
         .build()
@@ -1104,7 +1110,7 @@ class StudyPlannerTest {
 
     val migratedDb =
       Room.databaseBuilder(context, StudyDatabase::class.java, dbName)
-        .addMigrations(StudyDatabase.MIGRATION_4_5)
+        .addMigrations(StudyDatabase.MIGRATION_4_5, StudyDatabase.MIGRATION_5_6)
         .allowMainThreadQueries()
         .build()
 
@@ -1311,6 +1317,7 @@ class StudyPlannerTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val app = context.applicationContext as StudyPlannerApplication
     val repo = app.repository
+    repo.activeTasks.first().forEach { repo.deleteTask(it.id) }
 
     val customCat = repo.createCategory("實驗專案", 0xFF7B1FA2)
     val now = System.currentTimeMillis()
@@ -2401,5 +2408,597 @@ class StudyPlannerTest {
     }
     assertEquals(2, updatedTasks.size)
     assertTrue(updatedTasks.all { it.categoryKey == TaskCategory.KEY_EXAM })
+  }
+
+  @Test
+  fun `database migration from v5 to v6 creates performance indexes and preserves data`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dbName = "test_migration_v5_v6.db"
+    context.deleteDatabase(dbName)
+
+    val helper =
+      FrameworkSQLiteOpenHelperFactory()
+        .create(
+          SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(
+              object : SupportSQLiteOpenHelper.Callback(5) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `study_tasks` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `title` TEXT NOT NULL,
+                      `courseName` TEXT NOT NULL,
+                      `category` TEXT NOT NULL,
+                      `priority` TEXT NOT NULL,
+                      `notes` TEXT NOT NULL,
+                      `startTimeMillis` INTEGER NOT NULL,
+                      `dueTimeMillis` INTEGER NOT NULL,
+                      `isCompleted` INTEGER NOT NULL,
+                      `calendarEventId` INTEGER,
+                      `syncEnabled` INTEGER NOT NULL,
+                      `isDeleted` INTEGER NOT NULL,
+                      `updatedAtMillis` INTEGER NOT NULL,
+                      `lastSyncedAtMillis` INTEGER,
+                      `lastSyncedHash` TEXT,
+                      `reminderMinutesBefore` INTEGER
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_schedules` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `courseName` TEXT NOT NULL,
+                      `semester` TEXT NOT NULL,
+                      `dayOfWeek` INTEGER NOT NULL,
+                      `startMinuteOfDay` INTEGER NOT NULL,
+                      `endMinuteOfDay` INTEGER NOT NULL,
+                      `classroom` TEXT NOT NULL,
+                      `instructor` TEXT NOT NULL,
+                      `colorIndex` INTEGER NOT NULL,
+                      `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `pomodoro_sessions` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `taskId` INTEGER,
+                      `taskTitleSnapshot` TEXT,
+                      `mode` TEXT NOT NULL,
+                      `durationMinutes` INTEGER NOT NULL,
+                      `actualElapsedSeconds` INTEGER NOT NULL DEFAULT 0,
+                      `deviationSeconds` INTEGER NOT NULL DEFAULT 0,
+                      `completedAtMillis` INTEGER NOT NULL,
+                      `dateKey` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `task_categories` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `categoryKey` TEXT NOT NULL,
+                      `name` TEXT NOT NULL,
+                      `colorHex` INTEGER NOT NULL,
+                      `sortOrder` INTEGER NOT NULL,
+                      `isSystemFallback` INTEGER NOT NULL,
+                      `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_task_categories_categoryKey` ON `task_categories` (`categoryKey`)"
+                  )
+                  StudyDatabase.seedDefaultCategories(db)
+                  db.execSQL(
+                    "INSERT INTO `study_tasks` VALUES (1, 'v5 索引任務', 'AI', 'HOMEWORK', 'HIGH', '', 1000, 2000, 0, NULL, 1, 0, 1000, NULL, NULL, 15)"
+                  )
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+              }
+            )
+            .build()
+        )
+    helper.writableDatabase.close()
+
+    val migratedDb =
+      Room.databaseBuilder(context, StudyDatabase::class.java, dbName)
+        .addMigrations(StudyDatabase.MIGRATION_5_6)
+        .allowMainThreadQueries()
+        .build()
+
+    try {
+      val indexNames = mutableSetOf<String>()
+      migratedDb.openHelper.writableDatabase
+        .query("SELECT name FROM sqlite_master WHERE type = 'index'")
+        .use { cursor ->
+          while (cursor.moveToNext()) {
+            indexNames.add(cursor.getString(0))
+          }
+        }
+      assertTrue(indexNames.contains("index_study_tasks_isDeleted_dueTimeMillis"))
+      assertTrue(indexNames.contains("index_study_tasks_calendarEventId"))
+      assertTrue(indexNames.contains("index_course_schedules_semester_dayOfWeek"))
+      assertTrue(indexNames.contains("index_pomodoro_sessions_dateKey_completedAtMillis"))
+
+      val tasks = migratedDb.studyTaskDao().getActiveTasksOnce()
+      assertEquals(1, tasks.size)
+      assertEquals("v5 索引任務", tasks.first().title)
+    } finally {
+      migratedDb.close()
+      context.deleteDatabase(dbName)
+    }
+  }
+
+  @Test
+  fun `task reminder scheduler schedules alarm and receiver notifies and reschedules`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+    TaskReminderNotificationHelper.clearDeduplicationStateForTest()
+
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    val shadowAlarmManager = Shadows.shadowOf(alarmManager)
+    val notificationManager =
+      context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    val shadowNotificationManager = Shadows.shadowOf(notificationManager)
+
+    val now = System.currentTimeMillis()
+    val taskId =
+      app.repository.saveTask(
+        StudyTaskEntity(
+          title = "AlarmManager 提醒驗證",
+          courseName = "計算機結構",
+          categoryKey = TaskCategory.KEY_HOMEWORK,
+          startTimeMillis = now + 600_000L,
+          dueTimeMillis = now + 3_600_000L,
+          reminderMinutesBefore = 15,
+        )
+      )
+
+    try {
+      assertTrue(shadowAlarmManager.scheduledAlarms.isNotEmpty())
+
+      TaskReminderScheduler.cancel(context, taskId)
+      val countAfterCancel = shadowAlarmManager.scheduledAlarms.size
+
+      val receiver = TaskReminderAlarmReceiver()
+      receiver.onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+      awaitMainCondition(timeoutMs = 5_000L) {
+        shadowAlarmManager.scheduledAlarms.size > countAfterCancel
+      }
+
+      val notifId = TaskReminderScheduler.notificationIdForTask(taskId)
+      val fireIntent =
+        Intent(context, TaskReminderAlarmReceiver::class.java).apply {
+          action = TaskReminderScheduler.ACTION_SHOW_TASK_REMINDER
+          putExtra(TaskReminderScheduler.EXTRA_TASK_ID, taskId)
+        }
+      receiver.onReceive(context, fireIntent)
+      awaitMainCondition(timeoutMs = 5_000L) {
+        shadowNotificationManager.getNotification(notifId) != null
+      }
+      val notification = shadowNotificationManager.getNotification(notifId)!!
+      assertEquals(
+        "排程截止提醒",
+        notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+      )
+    } finally {
+      TaskReminderScheduler.cancel(context, taskId)
+      TaskReminderNotificationHelper.clearDeduplicationStateForTest()
+      app.repository.deleteTask(taskId)
+    }
+  }
+
+  @Test
+  fun `batch update shifts dates applies fixed times and gantt long press batch edits`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val now = System.currentTimeMillis()
+
+    val (id1, id2) = runBlocking {
+      val existing = app.repository.activeTasks.first()
+      existing.forEach { app.repository.deleteTask(it.id) }
+      val t1 =
+        app.repository.saveTask(
+          StudyTaskEntity(
+            title = "甘特批量測試_1",
+            categoryKey = TaskCategory.KEY_HOMEWORK,
+            startTimeMillis = now,
+            dueTimeMillis = now + 3_600_000L,
+          )
+        )
+      val t2 =
+        app.repository.saveTask(
+          StudyTaskEntity(
+            title = "甘特批量測試_2",
+            categoryKey = TaskCategory.KEY_PRESENTATION,
+            startTimeMillis = now + 7_200_000L,
+            dueTimeMillis = now + 10_800_000L,
+          )
+        )
+      t1 to t2
+    }
+
+    // Repository-level verification for fixed timestamps + shiftDays + reminderMinutesBefore
+    runBlocking {
+      val fixedStart = now + 86_400_000L
+      val fixedDue = now + 90_000_000L
+      app.repository.batchUpdateTasks(
+        taskIds = setOf(id2),
+        fixedStartTimeMillis = fixedStart,
+        fixedDueTimeMillis = fixedDue,
+        updateReminder = true,
+        reminderMinutesBefore = 30,
+      )
+      val updated2 = app.repository.getActiveTasksOnce().first { it.id == id2 }
+      assertEquals(fixedStart, updated2.startTimeMillis)
+      assertEquals(fixedDue, updated2.dueTimeMillis)
+      assertEquals(30, updated2.reminderMinutesBefore)
+    }
+
+    val dueBeforeUiShift = runBlocking {
+      app.repository.getActiveTasksOnce().first { it.id == id1 }.dueTimeMillis
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("schedule_view_gantt").performClick()
+    waitForTagDisplayed("gantt_controls_card")
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("gantt_empty_card").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("gantt_chart_board"))
+    waitForTagDisplayed("gantt_chart_board")
+    composeTestRule.onNodeWithTag("gantt_task_row_$id1").performScrollTo()
+
+    composeTestRule.onNodeWithTag("gantt_task_row_$id1").performTouchInput { longClick() }
+    waitForTagDisplayed("batch_action_bar")
+    composeTestRule.onNodeWithText("已選取 1 項").assertIsDisplayed()
+
+    composeTestRule
+      .onNodeWithTag("batch_edit_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    waitForTagDisplayed("batch_edit_sheet")
+
+    composeTestRule
+      .onNodeWithTag("batch_time_shift_1")
+      .performScrollTo()
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule
+      .onNodeWithTag("batch_reminder_15")
+      .performScrollTo()
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule
+      .onNodeWithTag("apply_batch_edit_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("batch_edit_sheet").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule.waitUntil(timeoutMillis = 10_000L) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      composeTestRule.onAllNodesWithTag("batch_action_bar").fetchSemanticsNodes().isEmpty()
+    }
+
+    val afterUiEdit = runBlocking {
+      app.repository.getActiveTasksOnce().first { it.id == id1 }
+    }
+    assertTrue(afterUiEdit.dueTimeMillis > dueBeforeUiShift)
+    assertEquals(15, afterUiEdit.reminderMinutesBefore)
+
+    runBlocking {
+      app.repository.deleteTask(id1)
+      app.repository.deleteTask(id2)
+    }
+  }
+
+  @Test
+  fun `batch delete tasks via ui and undo restores all deleted tasks`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val now = System.currentTimeMillis()
+
+    val (id1, id2) = runBlocking {
+      val existing = app.repository.activeTasks.first()
+      existing.forEach { app.repository.deleteTask(it.id) }
+      val t1 =
+        app.repository.saveTask(
+          StudyTaskEntity(
+            title = "批量刪除復原_1",
+            categoryKey = TaskCategory.KEY_HOMEWORK,
+            startTimeMillis = now,
+            dueTimeMillis = now + 3_600_000L,
+          )
+        )
+      val t2 =
+        app.repository.saveTask(
+          StudyTaskEntity(
+            title = "批量刪除復原_2",
+            categoryKey = TaskCategory.KEY_PROJECT,
+            startTimeMillis = now + 3_600_000L,
+            dueTimeMillis = now + 7_200_000L,
+          )
+        )
+      t1 to t2
+    }
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("empty_add_task_button").fetchSemanticsNodes().isEmpty()
+    }
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("task_card_$id1"))
+    composeTestRule.onNodeWithTag("task_card_$id1").performTouchInput { longClick() }
+    waitForTagDisplayed("batch_action_bar")
+
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("task_card_$id2"))
+    composeTestRule
+      .onNodeWithTag("task_card_$id2")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+
+    composeTestRule
+      .onNodeWithTag("batch_delete_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    waitForTagDisplayed("confirm_batch_delete_button")
+    composeTestRule
+      .onNodeWithTag("confirm_batch_delete_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithText("復原").fetchSemanticsNodes().isNotEmpty()
+    }
+    assertTrue(runBlocking { app.repository.getActiveTasksOnce() }.isEmpty())
+
+    composeTestRule
+      .onNodeWithText("復原")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      runBlocking { app.repository.getActiveTasksOnce() }.size == 2
+    }
+    val restoredIds = runBlocking { app.repository.getActiveTasksOnce().map { it.id }.toSet() }
+    assertEquals(setOf(id1, id2), restoredIds)
+  }
+
+  @Test
+  fun `timetable single course delete and semester delete support undo`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val sem = "115-1"
+    val todayDow = StudyFormatters.todayDayOfWeek()
+
+    runBlocking {
+      app.repository.clearCourses()
+      app.repository.addCourse(
+        CourseScheduleEntity(
+          courseName = "計算理論",
+          semester = sem,
+          dayOfWeek = todayDow,
+          startMinuteOfDay = 540,
+          endMinuteOfDay = 660,
+          classroom = "資電101",
+          instructor = "林教授",
+          colorIndex = 0,
+        )
+      )
+      app.repository.addCourse(
+        CourseScheduleEntity(
+          courseName = "編譯器設計",
+          semester = sem,
+          dayOfWeek = todayDow,
+          startMinuteOfDay = 780,
+          endMinuteOfDay = 900,
+          classroom = "資電202",
+          instructor = "吳教授",
+          colorIndex = 1,
+        )
+      )
+    }
+
+    val courses = runBlocking { app.repository.getAllCourses().filter { it.semester == sem } }
+    val firstCourseId = courses.first().id
+
+    composeTestRule.onNodeWithTag("nav_tab_timetable").performClick()
+    waitForTagDisplayed("semester_chip_$sem")
+    composeTestRule.onNodeWithTag("semester_chip_$sem").performClick()
+    waitForTagDisplayed("course_card_$firstCourseId")
+
+    // Long click single course -> confirm delete -> Undo
+    composeTestRule.onNodeWithTag("course_card_$firstCourseId").performTouchInput { longClick() }
+    waitForTagDisplayed("confirm_delete_course_$firstCourseId")
+    composeTestRule.onNodeWithTag("confirm_delete_course_$firstCourseId").performClick()
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithText("復原").fetchSemanticsNodes().isNotEmpty()
+    }
+    assertEquals(1, runBlocking { app.repository.getAllCourses().count { it.semester == sem } })
+
+    composeTestRule
+      .onNodeWithText("復原")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      runBlocking { app.repository.getAllCourses().count { it.semester == sem } } == 2
+    }
+
+    // Delete entire semester via Semester Manager sheet -> Undo
+    composeTestRule.onNodeWithTag("manage_semesters_button").performClick()
+    waitForTagDisplayed("delete_semester_$sem")
+    composeTestRule.onNodeWithTag("delete_semester_$sem").performClick()
+    waitForTagDisplayed("confirm_delete_semester_$sem")
+    composeTestRule.onNodeWithTag("confirm_delete_semester_$sem").performClick()
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithText("復原").fetchSemanticsNodes().isNotEmpty()
+    }
+    assertEquals(0, runBlocking { app.repository.getAllCourses().count { it.semester == sem } })
+
+    composeTestRule
+      .onNodeWithText("復原")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      runBlocking { app.repository.getAllCourses().count { it.semester == sem } } == 2
+    }
+  }
+
+  @Test
+  fun `analytics session delete via ui and undo restores pomodoro session`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+
+    val sessionId = runBlocking {
+      app.repository.recordPomodoroSession(
+        taskId = null,
+        taskTitleSnapshot = "可復原專注紀錄",
+        mode = PomodoroMode.FOCUS,
+        durationMinutes = 25,
+        actualElapsedSeconds = 1500,
+        deviationSeconds = 0,
+      )
+      app.repository.allPomodoroSessions.first()
+        .first { it.taskTitleSnapshot == "可復原專注紀錄" }
+        .id
+    }
+
+    composeTestRule.onNodeWithTag("nav_tab_analytics").performClick()
+    waitForTagDisplayed("analytics_hero_card")
+    composeTestRule.onNodeWithTag("analytics_page_tab_2").performClick()
+    waitForTagExists("analytics_delete_session_$sessionId")
+
+    composeTestRule
+      .onNodeWithTag("analytics_delete_session_$sessionId")
+      .performScrollTo()
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithText("復原").fetchSemanticsNodes().isNotEmpty()
+    }
+    assertTrue(runBlocking { app.repository.allPomodoroSessions.first().none { it.id == sessionId } })
+
+    composeTestRule
+      .onNodeWithText("復原")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      runBlocking { app.repository.allPomodoroSessions.first().any { it.id == sessionId } }
+    }
+  }
+
+  @Test
+  fun `task editor shows duplicate and conflict warnings and category manager supports crud`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val now = System.currentTimeMillis()
+
+    runBlocking {
+      val existing = app.repository.activeTasks.first()
+      existing.forEach { app.repository.deleteTask(it.id) }
+      app.repository.saveTask(
+        StudyTaskEntity(
+          title = "完全重複任務",
+          courseName = "計組",
+          categoryKey = TaskCategory.KEY_HOMEWORK,
+          startTimeMillis = now + 3_600_000L,
+          dueTimeMillis = now + 7_200_000L,
+        )
+      )
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("add_task_fab").performClick()
+    waitForTagDisplayed("task_title_input")
+
+    // Default new-task window overlaps [now+1h, now+2h], triggering time conflict warning
+    composeTestRule.onNodeWithTag("task_title_input").performTextInput("完全重複任務")
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("task_conflict_warning_card").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("task_conflict_warning_card").performScrollTo().assertIsDisplayed()
+
+    // Open Category Manager and create, edit, and delete a custom category
+    composeTestRule
+      .onNodeWithTag("editor_manage_categories_button")
+      .performScrollTo()
+      .performClick()
+    waitForTagDisplayed("category_manager_sheet")
+
+    composeTestRule.onNodeWithTag("category_name_input").performTextInput("實驗實作")
+    composeTestRule.waitForIdle()
+    composeTestRule
+      .onNodeWithTag("category_color_swatch_2")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule
+      .onNodeWithTag("category_save_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+
+    composeTestRule.waitForIdle()
+    awaitMainCondition {
+      runBlocking { app.repository.getAllCategories().any { it.name == "實驗實作" } }
+    }
+    val customCat = runBlocking {
+      app.repository.getAllCategories().first { it.name == "實驗實作" }
+    }
+    val customKey = customCat.categoryKey
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("category_list_lazy_column").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule
+      .onNodeWithTag("category_list_lazy_column")
+      .performScrollToNode(hasTestTag("category_row_$customKey"))
+    composeTestRule
+      .onNodeWithTag("edit_category_$customKey")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule.onNodeWithTag("category_name_input").performTextReplacement("實驗實作II")
+    composeTestRule.waitForIdle()
+    composeTestRule
+      .onNodeWithTag("category_save_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+
+    composeTestRule.waitForIdle()
+    awaitMainCondition {
+      runBlocking { app.repository.getAllCategories().any { it.categoryKey == customKey && it.name == "實驗實作II" } }
+    }
+    composeTestRule
+      .onNodeWithTag("category_list_lazy_column")
+      .performScrollToNode(hasTestTag("category_row_$customKey"))
+    composeTestRule
+      .onNodeWithTag("delete_category_$customKey")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    waitForTagExists("confirm_delete_category_$customKey")
+    composeTestRule
+      .onNodeWithTag("confirm_delete_category_$customKey")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+
+    composeTestRule.waitForIdle()
+    awaitMainCondition {
+      runBlocking { app.repository.getAllCategories().none { it.categoryKey == customKey } }
+    }
+    composeTestRule
+      .onNodeWithTag("close_category_manager_button")
+      .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+  }
+
+  @Test
+  @Config(qualifiers = "w840dp-h800dp")
+  fun `wide screen layout renders expandable wide navigation rail`() {
+    composeTestRule.waitForIdle()
+    waitForTagDisplayed("nav_rail_toggle")
+    waitForTagDisplayed("nav_rail_fab")
+
+    composeTestRule.onNodeWithTag("nav_rail_toggle").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("nav_tab_analytics").assertIsDisplayed().performClick()
+    waitForTagDisplayed("analytics_hero_card")
   }
 }

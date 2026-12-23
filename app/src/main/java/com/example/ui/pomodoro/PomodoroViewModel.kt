@@ -104,25 +104,28 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
   private val repository = app.repository
   private val controller = app.pomodoroController
 
+  private val taskCatalogFlow =
+    combine(repository.activeTasks, repository.allCategories) { activeTasks, categories ->
+      activeTasks to categories
+    }
+
+  private val sessionCatalogFlow =
+    combine(
+      repository.observeTodayAllSessions(StudyRepository.todayDateKey()),
+      repository.allPomodoroSessions,
+    ) { allTodaySessions, allSessions ->
+      allTodaySessions to allSessions
+    }
+
   val uiState: StateFlow<PomodoroUiState> =
     combine(
         controller.state,
-        repository.activeTasks,
-        repository.allCategories,
-        repository.observeTodayAllSessions(StudyRepository.todayDateKey()),
-        repository.allPomodoroSessions,
+        taskCatalogFlow,
+        sessionCatalogFlow,
         repository.syncPreferences,
-      ) { values ->
-        val snapshot = values[0] as PomodoroTimerSnapshot
-        @Suppress("UNCHECKED_CAST")
-        val allActiveTasks = values[1] as List<StudyTaskEntity>
-        @Suppress("UNCHECKED_CAST")
-        val categories = values[2] as List<TaskCategoryEntity>
-        @Suppress("UNCHECKED_CAST")
-        val allTodaySessions = values[3] as List<PomodoroSessionEntity>
-        @Suppress("UNCHECKED_CAST")
-        val allSessions = values[4] as List<PomodoroSessionEntity>
-        val prefs = values[5] as SyncPreferencesState
+      ) { snapshot, taskCatalog, sessionCatalog, prefs ->
+        val (allActiveTasks, categories) = taskCatalog
+        val (allTodaySessions, allSessions) = sessionCatalog
 
         val unfinished = allActiveTasks.filter { !it.isCompleted }
         val matchedTask = unfinished.firstOrNull { it.id == snapshot.boundTaskId }

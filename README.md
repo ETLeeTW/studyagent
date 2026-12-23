@@ -151,20 +151,13 @@ app/src/main/java/com/example/
   - 清理重複日曆事件時會嘗試處理所有專屬、已選取與可見的本機日曆（不再預先略過標記為唯讀的日曆）；若部分外部／訂閱日曆遭 Android 系統權限限制無法刪除，會安全保留並於同步／掃描提示中明確顯示「系統限制未刪 N 筆」。
   - 時程清單與月曆視圖皆新增**長按多選模式**（含震動回饋、頂部已選取數量與全選／取消全選列、支援返回鍵退出），底部操作列可一鍵開啟**批量編輯**（彈性修改類型、優先順序、課程名稱、完成狀態、本機日曆同步，未勾選欄位維持原狀並自動去重）、批量切換完成狀態，或確認刪除並支援多筆「復原」。
 
-- **全同步日曆重複清理嘗試與長按多選批量編輯排程（2026-12）**：
-  - 清理重複日曆事件時會嘗試處理所有專屬、已選取與可見的本機日曆（不再預先略過標記為唯讀的日曆）；若部分外部／訂閱日曆遭 Android 系統權限限制無法刪除，會安全保留並於同步／掃描提示中明確顯示「系統限制未刪 N 筆」。
-  - 時程清單與月曆視圖皆新增**長按多選模式**（含震動回饋、頂部已選取數量與全選／取消全選列、支援返回鍵退出），底部操作列可一鍵開啟**批量編輯**（彈性修改類型、優先順序、課程名稱、完成狀態、本機日曆同步，未勾選欄位維持原狀並自動去重）、批量切換完成狀態，或確認刪除並支援多筆「復原」。
+- **架構模組化、互動整合與上架整備（2026-12）**：
+  - **無障礙 48dp 觸控補齊**：為統計頁自訂時間跨距清除鈕與課表學期／星期膠囊補齊最小 `48.dp` 觸控範圍。
+  - **小工具與快捷圖塊互動升級**：桌面小工具的每筆待辦現在可直接點擊開啟並綁定該任務的番茄鐘；系統快捷圖塊（Quick Settings Tile）支援直接切換計時開始／暫停並顯示剩餘時間與狀態。
+  - **M3 Expressive 分割按鈕與共享轉場**：時程右下角「新增排程」升級為 `SplitButtonLayout`（一鍵展開批次匯入與類型管理），並以 `SharedTransitionLayout` 串接任務專注按鈕與番茄鐘關聯任務的視覺轉場。
+  - **大型檔案拆分與系統備份規則**：拆細設定頁區塊（`SyncAppearanceSection`、`SyncCalendarSection`、`SyncPomodoroAndBackupSection`）與 `ScheduleViewModel` 委託類別（`ScheduleBatchImportDelegate`、`ScheduleCalendarDelegate`）；完善 `data_extraction_rules.xml`、`backup_rules.xml`（自動排除過期計時暫存）與 `proguard-rules.pro`。
+  - **測試補強**：新增 `StudyPlannerEnhancementsTest.kt` 驗證小工具 Intent、快捷圖塊直接控制、自動備份排程、分割按鈕、共享轉場與 48dp 觸控目標。
 
-1. **字體資源補齊（已完成 Google Sans Flex + 系統 Noto Sans CJK TC 配對；若未來需完整內嵌繁中字重可改用自備子集化 TTF）**
-2. **套件名稱重構與未使用依賴清理（中優先）**
-   - 正式發布前將預設 `namespace = "com.example"` 重構為正式套件名（同步更新 Manifest 與測試）。
-   - 清理 `app/build.gradle.kts` 內註解掉且未使用的依賴（Firebase、CameraX、Retrofit、Moshi），但務必保留 `signingConfigs` / `signingConfig`。
-3. **番茄鐘計時環與浮動控制列（中優先）**
-   - 將 `PomodoroScreen.kt` 內手刻的 `Canvas` 倒數環評估替換為官方 `CircularWavyProgressIndicator`，並導入已備好的 `ExpressiveFloatingToolbar`（`HorizontalFloatingToolbar`）作為底部快捷控制列。
-4. **互動與版型進階優化（中低優先）**
-   - `SharedTransitionLayout` 串接「時程任務卡片 → 番茄鐘專注畫面」的連續形變轉場。
-   - 評估將成對主次動作（例如匯出／匯入、新增／批次匯入）升級為官方 `SplitButtonLayout`。
-   - 為 `WideNavigationRail` 頂部加上新增任務 FAB，提升平板單手操作效率。
-5. **驗證與測試補強（高優先）**
-   - 於本機 Android SDK 或 GitHub Actions 執行 `./gradlew :app:testDebugUnitTest`，確認升級後的官方 M3E API（`MaterialExpressiveTheme`、`ShortNavigationBar`、`WideNavigationRail`、`MediumFlexibleTopAppBar`）編譯與 Robolectric 測試全數通過。
-   - 補上深／淺色模式與 `MediumFlexibleTopAppBar` 捲動收折行為的 UI 測試。
+## 待處理後續事項
+1. **Release 混淆實測**：於正式環境執行 `./gradlew :app:assembleRelease`（含 R8 與簽章金鑰）進行實機驗證。
+2. **多語系與套件命名空間（依需求選做）**：若未來規劃多語系或對外發布，可再視需求抽離介面字串至 `strings.xml` 及重構 `com.example` 套件路徑。

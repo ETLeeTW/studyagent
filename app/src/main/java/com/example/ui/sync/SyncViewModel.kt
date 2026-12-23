@@ -53,39 +53,66 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
   private val backupStatusMessage = MutableStateFlow<String?>(null)
   private val isBackupBusy = MutableStateFlow(false)
 
+  private data class SyncCalendarMeta(
+    val hasPermissions: Boolean,
+    val calendars: List<DeviceCalendarInfo>,
+    val isLoadingCalendars: Boolean,
+    val isSyncing: Boolean,
+    val lastSyncResult: SyncResult?,
+  )
+
+  private data class SyncBackupMeta(
+    val preview: StudyBackupPreview?,
+    val statusMessage: String?,
+    val isBusy: Boolean,
+  )
+
+  private val calendarMetaFlow =
+    combine(
+      hasPermissions,
+      calendars,
+      isLoadingCalendars,
+      isSyncing,
+      lastSyncResult,
+    ) { perms, cals, loading, syncing, result ->
+      SyncCalendarMeta(
+        hasPermissions = perms,
+        calendars = cals,
+        isLoadingCalendars = loading,
+        isSyncing = syncing,
+        lastSyncResult = result,
+      )
+    }
+
+  private val backupMetaFlow =
+    combine(
+      backupPreview,
+      backupStatusMessage,
+      isBackupBusy,
+    ) { preview, msg, busy ->
+      SyncBackupMeta(
+        preview = preview,
+        statusMessage = msg,
+        isBusy = busy,
+      )
+    }
+
   val uiState: StateFlow<SyncUiState> =
     combine(
-        hasPermissions,
-        calendars,
+        calendarMetaFlow,
         repository.syncPreferences,
-        isLoadingCalendars,
-        isSyncing,
-        lastSyncResult,
-        backupPreview,
-        backupStatusMessage,
-        isBackupBusy,
-      ) { values ->
-        val perms = values[0] as Boolean
-        @Suppress("UNCHECKED_CAST")
-        val cals = values[1] as List<DeviceCalendarInfo>
-        val prefs = values[2] as SyncPreferencesState
-        val loading = values[3] as Boolean
-        val syncing = values[4] as Boolean
-        val result = values[5] as SyncResult?
-        val preview = values[6] as StudyBackupPreview?
-        val backupMsg = values[7] as String?
-        val busy = values[8] as Boolean
-
+        backupMetaFlow,
+      ) { calMeta, prefs, backupMeta ->
         SyncUiState(
-          hasPermissions = perms,
-          calendars = cals,
+          hasPermissions = calMeta.hasPermissions,
+          calendars = calMeta.calendars,
           preferences = prefs,
-          isLoadingCalendars = loading,
-          isSyncing = syncing,
-          lastSyncResult = result,
-          backupPreview = preview,
-          backupStatusMessage = backupMsg,
-          isBackupBusy = busy,
+          isLoadingCalendars = calMeta.isLoadingCalendars,
+          isSyncing = calMeta.isSyncing,
+          lastSyncResult = calMeta.lastSyncResult,
+          backupPreview = backupMeta.preview,
+          backupStatusMessage = backupMeta.statusMessage,
+          isBackupBusy = backupMeta.isBusy,
         )
       }
       .stateIn(

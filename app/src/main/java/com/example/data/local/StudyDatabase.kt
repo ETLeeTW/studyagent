@@ -16,8 +16,8 @@ import com.example.data.model.TaskCategory
     PomodoroSessionEntity::class,
     TaskCategoryEntity::class,
   ],
-  version = 5,
-  exportSchema = false,
+  version = 6,
+  exportSchema = true,
 )
 @TypeConverters(StudyTypeConverters::class)
 abstract class StudyDatabase : RoomDatabase() {
@@ -167,6 +167,24 @@ abstract class StudyDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_5_6: Migration =
+      object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_study_tasks_isDeleted_dueTimeMillis` ON `study_tasks` (`isDeleted`, `dueTimeMillis`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_study_tasks_calendarEventId` ON `study_tasks` (`calendarEventId`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_course_schedules_semester_dayOfWeek` ON `course_schedules` (`semester`, `dayOfWeek`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_pomodoro_sessions_dateKey_completedAtMillis` ON `pomodoro_sessions` (`dateKey`, `completedAtMillis`)"
+          )
+        }
+      }
+
     fun getInstance(context: Context): StudyDatabase {
       return INSTANCE
         ?: synchronized(this) {
@@ -176,7 +194,7 @@ abstract class StudyDatabase : RoomDatabase() {
                 StudyDatabase::class.java,
                 "study_planner.db",
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
               .addCallback(DEFAULT_CALLBACK)
               .build()
               .also { INSTANCE = it }

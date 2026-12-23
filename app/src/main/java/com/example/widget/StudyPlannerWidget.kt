@@ -2,6 +2,7 @@ package com.example.widget
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -15,6 +16,7 @@ import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -33,25 +35,33 @@ import com.example.MainActivity
 import com.example.data.local.StudyDatabase
 import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.repository.StudyRepository
-import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 object StudyPlannerWidgetUpdater {
   private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  @Volatile private var pendingJob: Job? = null
 
   fun requestUpdate(context: Context) {
     val appContext = context.applicationContext
-    updateScope.launch {
-      runCatching { StudyPlannerWidget().updateAll(appContext) }
+    synchronized(this) {
+      pendingJob?.cancel()
+      pendingJob =
+        updateScope.launch {
+          delay(250L)
+          runCatching { StudyPlannerWidget().updateAll(appContext) }
+        }
     }
   }
 }
 
 data class WidgetTaskPreview(
+  val taskId: Long,
   val title: String,
   val courseName: String,
   val priorityLabel: String,
@@ -64,51 +74,70 @@ data class StudyWidgetSnapshot(
   val totalPendingCount: Int,
 )
 
+internal fun buildLaunchScheduleIntent(context: Context): Intent =
+  Intent(context, MainActivity::class.java).apply {
+    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    data = Uri.parse("studyplanner://widget/schedule")
+    putExtra(MainActivity.EXTRA_INITIAL_TAB, "schedule")
+  }
+
+internal fun buildLaunchPomodoroIntent(
+  context: Context,
+  taskId: Long? = null,
+): Intent =
+  Intent(context, MainActivity::class.java).apply {
+    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    val safeId = taskId?.takeIf { it > 0L }
+    data = Uri.parse("studyplanner://widget/pomodoro/${safeId ?: 0L}")
+    putExtra(MainActivity.EXTRA_INITIAL_TAB, "pomodoro")
+    if (safeId != null) {
+      putExtra(MainActivity.EXTRA_POMODORO_TASK_ID, safeId)
+    }
+  }
+
+internal suspend fun loadStudyWidgetSnapshot(context: Context): StudyWidgetSnapshot {
+  return runCatching {
+    val db = StudyDatabase.getInstance(context)
+    val prefs = SyncPreferencesRepository(context).getSnapshot()
+    val todayKey = StudyRepository.todayDateKey()
+    val allTasks = db.studyTaskDao().getActiveTasksOnce()
+    val pending = allTasks.filter { !it.isCompleted }.sortedBy { it.dueTimeMillis }
+    val todayFocusSec =
+      db.pomodoroSessionDao()
+        .getTodayFocusSessions(todayKey)
+        .sumOf { it.effectiveActualSeconds() }
+    StudyWidgetSnapshot(
+      todayFocusMinutes = todayFocusSec / 60,
+      dailyGoalMinutes = prefs.dailyFocusGoalMinutes.coerceAtLeast(10),
+      pendingTasks =
+        pending.take(3).map { task ->
+          WidgetTaskPreview(
+            taskId = task.id,
+            title = task.title,
+            courseName = task.courseName,
+            priorityLabel = task.priority.label,
+          )
+        },
+      totalPendingCount = pending.size,
+    )
+  }.getOrElse {
+    StudyWidgetSnapshot(
+      todayFocusMinutes = 0,
+      dailyGoalMinutes = 90,
+      pendingTasks = emptyList(),
+      totalPendingCount = 0,
+    )
+  }
+}
+
 class StudyPlannerWidget : GlanceAppWidget() {
 
   override suspend fun provideGlance(context: Context, id: GlanceId) {
-    val snapshot =
-      withContext(Dispatchers.IO) {
-        loadSnapshot(context)
-      }
+    val snapshot = withContext(Dispatchers.IO) { loadStudyWidgetSnapshot(context) }
     provideContent {
       GlanceTheme {
         StudyPlannerWidgetContent(context = context, snapshot = snapshot)
       }
-    }
-  }
-
-  private suspend fun loadSnapshot(context: Context): StudyWidgetSnapshot {
-    return runCatching {
-      val db = StudyDatabase.getInstance(context)
-      val prefs = SyncPreferencesRepository(context).getSnapshot()
-      val todayKey = StudyRepository.todayDateKey()
-      val allTasks = db.studyTaskDao().getActiveTasksOnce()
-      val pending = allTasks.filter { !it.isCompleted }.sortedBy { it.dueTimeMillis }
-      val todayFocusSec =
-        db.pomodoroSessionDao()
-          .getTodayFocusSessions(todayKey)
-          .sumOf { it.effectiveActualSeconds() }
-      StudyWidgetSnapshot(
-        todayFocusMinutes = todayFocusSec / 60,
-        dailyGoalMinutes = prefs.dailyFocusGoalMinutes.coerceAtLeast(10),
-        pendingTasks =
-          pending.take(3).map { task ->
-            WidgetTaskPreview(
-              title = task.title,
-              courseName = task.courseName,
-              priorityLabel = task.priority.label,
-            )
-          },
-        totalPendingCount = pending.size,
-      )
-    }.getOrElse {
-      StudyWidgetSnapshot(
-        todayFocusMinutes = 0,
-        dailyGoalMinutes = 90,
-        pendingTasks = emptyList(),
-        totalPendingCount = 0,
-      )
     }
   }
 }
@@ -118,16 +147,8 @@ private fun StudyPlannerWidgetContent(
   context: Context,
   snapshot: StudyWidgetSnapshot,
 ) {
-  val openScheduleIntent =
-    Intent(context, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-      putExtra(MainActivity.EXTRA_INITIAL_TAB, "schedule")
-    }
-  val openPomodoroIntent =
-    Intent(context, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-      putExtra(MainActivity.EXTRA_INITIAL_TAB, "pomodoro")
-    }
+  val openScheduleIntent = buildLaunchScheduleIntent(context)
+  val openPomodoroIntent = buildLaunchPomodoroIntent(context, taskId = null)
   val progress = (snapshot.todayFocusMinutes.toFloat() / snapshot.dailyGoalMinutes).coerceIn(0f, 1f)
 
   Column(
@@ -204,8 +225,13 @@ private fun StudyPlannerWidgetContent(
       )
     } else {
       snapshot.pendingTasks.forEach { task ->
+        val taskFocusIntent = buildLaunchPomodoroIntent(context, taskId = task.taskId)
         Row(
-          modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp),
+          modifier =
+            GlanceModifier.fillMaxWidth()
+              .cornerRadius(10.dp)
+              .padding(vertical = 4.dp, horizontal = 2.dp)
+              .clickable(actionStartActivity(taskFocusIntent)),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
@@ -227,6 +253,16 @@ private fun StudyPlannerWidgetContent(
                 fontSize = 12.sp,
               ),
             modifier = GlanceModifier.defaultWeight(),
+          )
+          Spacer(modifier = GlanceModifier.width(6.dp))
+          Text(
+            text = "專注",
+            style =
+              TextStyle(
+                color = GlanceTheme.colors.primary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+              ),
           )
         }
       }

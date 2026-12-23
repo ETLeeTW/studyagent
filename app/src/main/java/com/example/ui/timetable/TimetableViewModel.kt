@@ -45,7 +45,28 @@ data class TimetableUiState(
   val parsePreview: CsvParseResult? = null,
   val overwriteExisting: Boolean = true,
   val statusMessage: String? = null,
+  val canUndoDelete: Boolean = false,
   val conflictingCourseIds: Map<Long, List<Long>> = emptyMap(),
+)
+
+private data class TimetableControlsSnapshot(
+  val selectedSemester: String,
+  val selectedDay: Int,
+  val displayMode: TimetableDisplayMode,
+  val csvInput: String,
+  val parsePreview: CsvParseResult?,
+)
+
+private data class TimetableStatusSnapshot(
+  val overwriteExisting: Boolean,
+  val statusMessage: String?,
+  val canUndoDelete: Boolean,
+)
+
+private data class DeletedCourseUndo(
+  val courses: List<CourseScheduleEntity>,
+  val restoredSemester: String? = null,
+  val label: String,
 )
 
 class TimetableViewModel(application: Application) : AndroidViewModel(application) {
@@ -58,6 +79,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
   private val parsePreview = MutableStateFlow<CsvParseResult?>(null)
   private val overwriteExisting = MutableStateFlow(true)
   private val statusMessage = MutableStateFlow<String?>(null)
+  private val lastDeletedUndo = MutableStateFlow<DeletedCourseUndo?>(null)
 
   @OptIn(ExperimentalCoroutinesApi::class)
   private val coursesForSemester: StateFlow<List<CourseScheduleEntity>> =
@@ -65,43 +87,41 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
       .flatMapLatest { sem -> repository.observeCoursesBySemester(sem) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+  private val controlsFlow =
+    combine(selectedSemester, selectedDay, displayMode, csvInput, parsePreview) {
+      semester,
+      day,
+      mode,
+      csv,
+      preview ->
+      TimetableControlsSnapshot(semester, day, mode, csv, preview)
+    }
+
+  private val statusFlow =
+    combine(overwriteExisting, statusMessage, lastDeletedUndo) { overwrite, msg, undo ->
+      TimetableStatusSnapshot(overwrite, msg, undo != null)
+    }
+
+  private val semesterMetaFlow =
+    combine(repository.allCourses, coursesForSemester, repository.allSemesters, repository.syncPreferences) {
+      allCourses,
+      courses,
+      semestersFromDb,
+      prefs ->
+      val semesters =
+        (semestersFromDb + allCourses.map { it.semester } + prefs.savedSemesters)
+          .filter { it.isNotBlank() }
+          .distinct()
+          .sortedDescending()
+          .ifEmpty { listOf("114-2") }
+      Triple(allCourses, courses, semesters)
+    }
+
   val uiState: StateFlow<TimetableUiState> =
-    combine(
-        repository.allCourses,
-        coursesForSemester,
-        repository.allSemesters,
-        selectedSemester,
-        selectedDay,
-        displayMode,
-        csvInput,
-        parsePreview,
-        overwriteExisting,
-        statusMessage,
-        repository.syncPreferences,
-      ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val allCourses = values[0] as List<CourseScheduleEntity>
-        @Suppress("UNCHECKED_CAST")
-        val courses = values[1] as List<CourseScheduleEntity>
-        @Suppress("UNCHECKED_CAST")
-        val semestersFromDb = values[2] as List<String>
-        val semester = values[3] as String
-        val day = values[4] as Int
-        val mode = values[5] as TimetableDisplayMode
-        val csv = values[6] as String
-        val preview = values[7] as CsvParseResult?
-        val overwrite = values[8] as Boolean
-        val msg = values[9] as String?
-        val prefs = values[10] as SyncPreferencesState
-
-        val semesters =
-          (semestersFromDb + allCourses.map { it.semester } + prefs.savedSemesters)
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sortedDescending()
-            .ifEmpty { listOf("114-2") }
-
-        val activeSemester = if (semester in semesters) semester else semesters.first()
+    combine(semesterMetaFlow, controlsFlow, statusFlow) { meta, controls, status ->
+        val (allCourses, courses, semesters) = meta
+        val activeSemester =
+          if (controls.selectedSemester in semesters) controls.selectedSemester else semesters.first()
         val courseConflicts = TaskConflictDetector.computeCourseConflicts(courses)
 
         TimetableUiState(
@@ -109,12 +129,13 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
           courses = courses,
           allSemesters = semesters,
           selectedSemester = activeSemester,
-          selectedDayOfWeek = day,
-          displayMode = mode,
-          csvInput = csv,
-          parsePreview = preview,
-          overwriteExisting = overwrite,
-          statusMessage = msg,
+          selectedDayOfWeek = controls.selectedDay,
+          displayMode = controls.displayMode,
+          csvInput = controls.csvInput,
+          parsePreview = controls.parsePreview,
+          overwriteExisting = status.overwriteExisting,
+          statusMessage = status.statusMessage,
+          canUndoDelete = status.canUndoDelete,
           conflictingCourseIds = courseConflicts,
         )
       }
@@ -168,12 +189,14 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
       readResult
         .onSuccess { content ->
           if (content.isBlank()) {
+            lastDeletedUndo.value = null
             statusMessage.value = "選擇的檔案沒有內容，請確認為 UTF-8 CSV 檔案。"
           } else {
             updateCsvInput(content)
           }
         }
         .onFailure { err ->
+          lastDeletedUndo.value = null
           statusMessage.value = "讀取檔案失敗：${err.localizedMessage ?: "未知錯誤"}"
         }
     }
@@ -182,6 +205,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
   fun confirmCsvImport(): Boolean {
     val preview = parsePreview.value ?: return false
     if (preview.courses.isEmpty()) {
+      lastDeletedUndo.value = null
       statusMessage.value = "沒有可匯入的有效課程資料"
       return false
     }
@@ -211,6 +235,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
       val conflictCount =
         TaskConflictDetector.computeCourseConflicts(allAfter.mapIndexed { idx, c -> if (c.id > 0L) c else c.copy(id = (idx + 1).toLong()) }).size
       val conflictSuffix = if (conflictCount > 0) "（偵測到 $conflictCount 堂衝堂）" else ""
+      lastDeletedUndo.value = null
       statusMessage.value =
         if (overwrite) {
           "已覆蓋 [$currentSemester] 並匯入 ${coursesToImport.size} 堂課程$conflictSuffix"
@@ -256,6 +281,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         )
       )
       selectedDay.value = dayOfWeek
+      lastDeletedUndo.value = null
       statusMessage.value =
         if (overlaps.isNotEmpty()) {
           "已新增「$trimmed」（與「${overlaps.first().courseName}」等 ${overlaps.size} 堂衝堂）"
@@ -268,6 +294,11 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
   fun deleteCourse(course: CourseScheduleEntity) {
     viewModelScope.launch {
       repository.deleteCourse(course.id)
+      lastDeletedUndo.value =
+        DeletedCourseUndo(
+          courses = listOf(course),
+          label = "「${course.courseName}」",
+        )
       statusMessage.value = "已刪除課程「${course.courseName}」"
     }
   }
@@ -276,8 +307,19 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     viewModelScope.launch {
       val all = repository.getAllCourses()
       val sem = uiState.value.selectedSemester
+      val toRemove = all.filter { it.semester == sem }
       val others = all.filter { it.semester != sem }
       repository.importCourses(others, overwrite = true)
+      lastDeletedUndo.value =
+        if (toRemove.isNotEmpty()) {
+          DeletedCourseUndo(
+            courses = toRemove,
+            restoredSemester = sem,
+            label = "[$sem] ${toRemove.size} 堂課程",
+          )
+        } else {
+          null
+        }
       statusMessage.value = "已清空 [$sem] 所有課表"
     }
   }
@@ -287,11 +329,18 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     if (clean.isBlank()) return
     viewModelScope.launch {
       val currentSemesters = uiState.value.allSemesters
+      val semCourses = repository.getAllCourses().filter { it.semester == clean }
       val deletedCoursesCount = repository.deleteEntireSemester(clean)
       val remaining = currentSemesters.filter { it != clean }
       if (selectedSemester.value == clean) {
         selectedSemester.value = remaining.firstOrNull() ?: "114-2"
       }
+      lastDeletedUndo.value =
+        DeletedCourseUndo(
+          courses = semCourses,
+          restoredSemester = clean,
+          label = "學期 [$clean]",
+        )
       statusMessage.value =
         if (deletedCoursesCount > 0) {
           "已刪除學期 [$clean] 與 $deletedCoursesCount 堂課程"
@@ -301,7 +350,20 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
+  fun undoLastDelete() {
+    val undo = lastDeletedUndo.value ?: return
+    lastDeletedUndo.value = null
+    viewModelScope.launch {
+      repository.restoreCourses(undo.courses, undo.restoredSemester)
+      if (!undo.restoredSemester.isNullOrBlank()) {
+        selectedSemester.value = undo.restoredSemester
+      }
+      statusMessage.value = "已復原${undo.label}"
+    }
+  }
+
   fun clearStatusMessage() {
     statusMessage.value = null
+    lastDeletedUndo.value = null
   }
 }

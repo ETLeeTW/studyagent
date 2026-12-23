@@ -1,8 +1,11 @@
 package com.example.ui
 
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -71,6 +74,8 @@ import com.example.ui.schedule.ScheduleScreen
 import com.example.ui.schedule.ScheduleViewModel
 import com.example.ui.sync.SyncScreen
 import com.example.ui.sync.SyncViewModel
+import com.example.ui.theme.LocalAnimatedVisibilityScope
+import com.example.ui.theme.LocalSharedTransitionScope
 import com.example.ui.timetable.TimetableScreen
 import com.example.ui.timetable.TimetableViewModel
 
@@ -287,7 +292,7 @@ fun StudyPlannerApp(
   }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
 private fun StudyNavHost(
   navController: androidx.navigation.NavHostController,
@@ -300,49 +305,63 @@ private fun StudyNavHost(
   modifier: Modifier = Modifier,
 ) {
   val expressiveMotion = MotionScheme.expressive()
-  NavHost(
-    navController = navController,
-    startDestination = ROUTE_SCHEDULE,
-    modifier = modifier,
-    enterTransition = {
-      fadeIn(animationSpec = expressiveMotion.defaultEffectsSpec()) +
-        scaleIn(
-          initialScale = 0.96f,
-          animationSpec = expressiveMotion.defaultSpatialSpec(),
-        )
-    },
-    exitTransition = { fadeOut(animationSpec = expressiveMotion.fastEffectsSpec()) },
-    popEnterTransition = {
-      fadeIn(animationSpec = expressiveMotion.defaultEffectsSpec()) +
-        scaleIn(
-          initialScale = 0.96f,
-          animationSpec = expressiveMotion.defaultSpatialSpec(),
-        )
-    },
-    popExitTransition = { fadeOut(animationSpec = expressiveMotion.fastEffectsSpec()) },
-  ) {
-    composable(ROUTE_SCHEDULE) {
-      ScheduleScreen(
-        viewModel = scheduleViewModel,
-        onStartPomodoroForTask = { taskId ->
-          pomodoroViewModel.bindTaskById(taskId)
-          onNavigateToTab(ROUTE_POMODORO)
+  SharedTransitionLayout(modifier = modifier) {
+    CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+      NavHost(
+        navController = navController,
+        startDestination = ROUTE_SCHEDULE,
+        modifier = Modifier.fillMaxSize(),
+        enterTransition = {
+          fadeIn(animationSpec = expressiveMotion.defaultEffectsSpec()) +
+            scaleIn(
+              initialScale = 0.96f,
+              animationSpec = expressiveMotion.defaultSpatialSpec(),
+            )
         },
-        onNavigateToSync = { onNavigateToTab(ROUTE_SETTINGS) },
-        onNavigateToAnalytics = { onNavigateToTab(ROUTE_ANALYTICS) },
-      )
-    }
-    composable(ROUTE_POMODORO) {
-      PomodoroScreen(viewModel = pomodoroViewModel)
-    }
-    composable(ROUTE_TIMETABLE) {
-      TimetableScreen(viewModel = timetableViewModel)
-    }
-    composable(ROUTE_ANALYTICS) {
-      AnalyticsScreen(viewModel = analyticsViewModel)
-    }
-    composable(ROUTE_SETTINGS) {
-      SyncScreen(viewModel = syncViewModel)
+        exitTransition = { fadeOut(animationSpec = expressiveMotion.fastEffectsSpec()) },
+        popEnterTransition = {
+          fadeIn(animationSpec = expressiveMotion.defaultEffectsSpec()) +
+            scaleIn(
+              initialScale = 0.96f,
+              animationSpec = expressiveMotion.defaultSpatialSpec(),
+            )
+        },
+        popExitTransition = { fadeOut(animationSpec = expressiveMotion.fastEffectsSpec()) },
+      ) {
+        composable(ROUTE_SCHEDULE) {
+          CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+            ScheduleScreen(
+              viewModel = scheduleViewModel,
+              onStartPomodoroForTask = { taskId ->
+                pomodoroViewModel.bindTaskById(taskId)
+                onNavigateToTab(ROUTE_POMODORO)
+              },
+              onNavigateToSync = { onNavigateToTab(ROUTE_SETTINGS) },
+              onNavigateToAnalytics = { onNavigateToTab(ROUTE_ANALYTICS) },
+            )
+          }
+        }
+        composable(ROUTE_POMODORO) {
+          CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+            PomodoroScreen(viewModel = pomodoroViewModel)
+          }
+        }
+        composable(ROUTE_TIMETABLE) {
+          CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+            TimetableScreen(viewModel = timetableViewModel)
+          }
+        }
+        composable(ROUTE_ANALYTICS) {
+          CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+            AnalyticsScreen(viewModel = analyticsViewModel)
+          }
+        }
+        composable(ROUTE_SETTINGS) {
+          CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+            SyncScreen(viewModel = syncViewModel)
+          }
+        }
+      }
     }
   }
 }

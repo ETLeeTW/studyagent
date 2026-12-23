@@ -425,8 +425,6 @@ fun ExpressiveWavyProgressBar(
   modifier: Modifier = Modifier,
   activeColor: Color = MaterialTheme.colorScheme.primary,
   trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
-  @Suppress("UNUSED_PARAMETER") strokeWidth: Dp = 6.dp,
-  @Suppress("UNUSED_PARAMETER") amplitude: Dp = 3.dp,
 ) {
   val clamped = progress.coerceIn(0f, 1f)
   val animatedProgress by

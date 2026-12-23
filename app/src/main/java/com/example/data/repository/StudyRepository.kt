@@ -33,6 +33,7 @@ import com.example.domain.StudyBackupData
 import com.example.domain.StudyBackupPreview
 import com.example.domain.TaskConflictDetector
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -200,6 +201,10 @@ class StudyRepository(
   }
 
   suspend fun deleteTask(taskId: Long) {
+    deleteTaskInternal(taskId, notifyWidget = true)
+  }
+
+  private suspend fun deleteTaskInternal(taskId: Long, notifyWidget: Boolean = true) {
     TaskReminderScheduler.cancel(appContext, taskId)
     val task = taskDao.getTaskById(taskId) ?: return
     if (task.calendarEventId != null) {
@@ -207,7 +212,9 @@ class StudyRepository(
     } else {
       taskDao.hardDelete(taskId)
     }
-    StudyPlannerWidgetUpdater.requestUpdate(appContext)
+    if (notifyWidget) {
+      StudyPlannerWidgetUpdater.requestUpdate(appContext)
+    }
   }
 
   suspend fun getActiveTasksOnce(): List<StudyTaskEntity> = taskDao.getActiveTasksOnce()
@@ -220,7 +227,7 @@ class StudyRepository(
     val active = taskDao.getActiveTasksOnce()
     val duplicatesToRemove = TaskConflictDetector.findExactDuplicatesToRemove(active)
     duplicatesToRemove.forEach { dup ->
-      deleteTask(dup.id)
+      deleteTaskInternal(dup.id, notifyWidget = false)
     }
     if (duplicatesToRemove.isNotEmpty()) {
       StudyPlannerWidgetUpdater.requestUpdate(appContext)
@@ -288,7 +295,8 @@ class StudyRepository(
   /**
    * Batch-updates selected active tasks. Passing null for a field leaves it unchanged.
    * Only updates [courseName] when [updateCourseName] is true (so callers can distinguish
-   * "leave unchanged" from "clear course name").
+   * "leave unchanged" from "clear course name"), and only updates [reminderMinutesBefore]
+   * when [updateReminder] is true.
    */
   suspend fun batchUpdateTasks(
     taskIds: Set<Long>,
@@ -298,21 +306,66 @@ class StudyRepository(
     courseName: String = "",
     isCompleted: Boolean? = null,
     syncEnabled: Boolean? = null,
+    shiftDays: Int? = null,
+    fixedStartTimeMillis: Long? = null,
+    fixedDueTimeMillis: Long? = null,
+    updateReminder: Boolean = false,
+    reminderMinutesBefore: Int? = null,
   ): BatchUpdateResult {
     if (taskIds.isEmpty()) return BatchUpdateResult(0, 0)
     val now = System.currentTimeMillis()
     val cleanCourse = courseName.trim()
     val targets = taskDao.getActiveTasksOnce().filter { it.id in taskIds }
+    val hasCalendarAccess = calendarDataSource.hasCalendarPermissions()
+    val categoriesByKey =
+      if (hasCalendarAccess) getAllCategories().associateBy { it.categoryKey } else emptyMap()
+    val hasFixedTimes = fixedStartTimeMillis != null && fixedDueTimeMillis != null
+    val safeFixedStart =
+      if (hasFixedTimes) minOf(fixedStartTimeMillis!!, fixedDueTimeMillis!!) else null
+    val safeFixedDue =
+      if (hasFixedTimes) maxOf(fixedStartTimeMillis!!, fixedDueTimeMillis!!) else null
+
     targets.forEach { task ->
-      val updated =
+      val (newStart, newDue) =
+        when {
+          safeFixedStart != null && safeFixedDue != null -> safeFixedStart to safeFixedDue
+          shiftDays != null && shiftDays != 0 ->
+            shiftMillisByDays(task.startTimeMillis, shiftDays) to
+              shiftMillisByDays(task.dueTimeMillis, shiftDays)
+          else -> task.startTimeMillis to task.dueTimeMillis
+        }
+      var updated =
         task.copy(
           categoryKey = categoryKey ?: task.categoryKey,
           priority = priority ?: task.priority,
           courseName = if (updateCourseName) cleanCourse else task.courseName,
           isCompleted = isCompleted ?: task.isCompleted,
           syncEnabled = syncEnabled ?: task.syncEnabled,
+          startTimeMillis = newStart,
+          dueTimeMillis = newDue,
+          reminderMinutesBefore =
+            if (updateReminder) reminderMinutesBefore else task.reminderMinutesBefore,
           updatedAtMillis = now,
         )
+      val existingEventId = updated.calendarEventId
+      if (updated.syncEnabled && existingEventId != null && hasCalendarAccess) {
+        val updatedOk =
+          calendarDataSource.updateEvent(
+            eventId = existingEventId,
+            title = updated.calendarTitle(categoriesByKey),
+            description = updated.notes,
+            location = updated.courseName,
+            startTimeMillis = updated.startTimeMillis,
+            endTimeMillis = updated.dueTimeMillis,
+          )
+        if (updatedOk) {
+          updated =
+            updated.copy(
+              lastSyncedAtMillis = now,
+              lastSyncedHash = updated.calendarContentHash(categoriesByKey),
+            )
+        }
+      }
       taskDao.update(updated)
       TaskReminderScheduler.scheduleOrCancel(appContext, updated)
     }
@@ -321,11 +374,19 @@ class StudyRepository(
     return BatchUpdateResult(updatedCount = targets.size, removedDuplicatesCount = removedDups)
   }
 
+  private fun shiftMillisByDays(millis: Long, deltaDays: Int): Long {
+    val cal = Calendar.getInstance().apply {
+      timeInMillis = millis
+      add(Calendar.DAY_OF_YEAR, deltaDays)
+    }
+    return cal.timeInMillis
+  }
+
   suspend fun batchDeleteTasks(taskIds: Set<Long>): List<StudyTaskEntity> {
     if (taskIds.isEmpty()) return emptyList()
     val deleted = taskDao.getActiveTasksOnce().filter { it.id in taskIds }
     deleted.forEach { task ->
-      deleteTask(task.id)
+      deleteTaskInternal(task.id, notifyWidget = false)
     }
     StudyPlannerWidgetUpdater.requestUpdate(appContext)
     return deleted
@@ -369,6 +430,20 @@ class StudyRepository(
     return deletedCount
   }
 
+  suspend fun restoreCourses(
+    courses: List<CourseScheduleEntity>,
+    semesterToEnsure: String? = null,
+  ) {
+    if (courses.isNotEmpty()) {
+      courseDao.insertAll(courses)
+    }
+    val semestersToRestore =
+      (listOfNotNull(semesterToEnsure?.trim()?.takeIf { it.isNotEmpty() }) +
+        courses.map { it.semester.trim() }.filter { it.isNotEmpty() })
+        .distinct()
+    semestersToRestore.forEach { preferencesRepository.addSavedSemester(it) }
+  }
+
   suspend fun recordPomodoroSession(
     taskId: Long?,
     taskTitleSnapshot: String?,
@@ -389,6 +464,18 @@ class StudyRepository(
         dateKey = todayDateKey(),
       )
     )
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
+  }
+
+  suspend fun deletePomodoroSession(sessionId: Long): PomodoroSessionEntity? {
+    val existing = pomodoroDao.getById(sessionId) ?: return null
+    pomodoroDao.deleteById(sessionId)
+    StudyPlannerWidgetUpdater.requestUpdate(appContext)
+    return existing
+  }
+
+  suspend fun restorePomodoroSession(session: PomodoroSessionEntity) {
+    pomodoroDao.insert(session)
     StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 

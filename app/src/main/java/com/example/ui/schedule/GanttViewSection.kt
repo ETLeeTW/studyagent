@@ -1,9 +1,12 @@
 package com.example.ui.schedule
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,7 +51,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +88,7 @@ fun LazyListScope.ganttViewItems(
   onJumpToTask: (StudyTaskEntity) -> Unit,
   onSelectCategory: (String?) -> Unit,
   onTaskClick: (StudyTaskEntity) -> Unit,
+  onTaskLongClick: (StudyTaskEntity) -> Unit = {},
   onAddTask: () -> Unit,
 ) {
   item(key = "gantt_controls") {
@@ -159,9 +167,12 @@ fun LazyListScope.ganttViewItems(
         tasks = uiState.tasks,
         categoriesByKey = uiState.categoriesByKey,
         conflictingTaskIds = uiState.conflictingTaskIds,
+        selectedTaskIds = uiState.selectedTaskIds,
+        isSelectionMode = uiState.isSelectionMode,
         windowStartMillis = uiState.ganttWindowStartMillis,
         zoomRange = uiState.ganttZoomRange,
         onTaskClick = onTaskClick,
+        onTaskLongClick = onTaskLongClick,
         onJumpToTask = onJumpToTask,
       )
     }
@@ -249,14 +260,18 @@ private fun GanttControlsCard(
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GanttChartBoard(
   tasks: List<StudyTaskEntity>,
   categoriesByKey: Map<String, TaskCategoryEntity>,
   conflictingTaskIds: Map<Long, List<Long>> = emptyMap(),
+  selectedTaskIds: Set<Long> = emptySet(),
+  isSelectionMode: Boolean = false,
   windowStartMillis: Long,
   zoomRange: GanttZoomRange,
   onTaskClick: (StudyTaskEntity) -> Unit,
+  onTaskLongClick: (StudyTaskEntity) -> Unit = {},
   onJumpToTask: (StudyTaskEntity) -> Unit,
 ) {
   val dayHeaders = remember(windowStartMillis, zoomRange) { buildDayHeaders(windowStartMillis, zoomRange.days) }
@@ -271,6 +286,7 @@ private fun GanttChartBoard(
   val totalWindowMillis = (windowEndMillis - windowStartMillis).coerceAtLeast(DAY_MILLIS)
   val sharedScrollState: ScrollState = rememberScrollState()
   val nowMillis = remember(tasks.size, windowStartMillis) { System.currentTimeMillis() }
+  val haptic = LocalHapticFeedback.current
 
   val sortedTasks =
     remember(tasks) {
@@ -353,6 +369,7 @@ private fun GanttChartBoard(
         val parsedNotes = remember(task.notes) { NotesChecklistCodec.parse(task.notes) }
         val hasConflict =
           !task.isCompleted && (conflictingTaskIds[task.id]?.isNotEmpty() == true)
+        val isSelected = task.id in selectedTaskIds
         val safeDue = maxOf(task.dueTimeMillis, task.startTimeMillis + 60 * 60 * 1000L)
         val overlapsWindow = safeDue >= windowStartMillis && task.startTimeMillis <= windowEndMillis
 
@@ -360,7 +377,11 @@ private fun GanttChartBoard(
           modifier =
             Modifier.fillMaxWidth()
               .defaultMinSize(minHeight = 64.dp)
-              .height(64.dp),
+              .height(64.dp)
+              .background(
+                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
+                else Color.Transparent
+              ),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           // Fixed left task label cell
@@ -368,7 +389,18 @@ private fun GanttChartBoard(
             modifier =
               Modifier.width(136.dp)
                 .fillMaxHeight()
-                .clickable { onTaskClick(task) }
+                .combinedClickable(
+                  onClick = { onTaskClick(task) },
+                  onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onTaskLongClick(task)
+                  },
+                )
+                .semantics {
+                  if (isSelectionMode) {
+                    selected = isSelected
+                  }
+                }
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .testTag("gantt_task_row_${task.id}"),
             verticalArrangement = Arrangement.Center,
@@ -377,9 +409,18 @@ private fun GanttChartBoard(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Box(
-                modifier = Modifier.size(8.dp).clip(CircleShape).background(catColor)
-              )
+              if (isSelected) {
+                Icon(
+                  imageVector = Icons.Default.CheckCircle,
+                  contentDescription = "已選取",
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(14.dp),
+                )
+              } else {
+                Box(
+                  modifier = Modifier.size(8.dp).clip(CircleShape).background(catColor)
+                )
+              }
               Text(
                 text = task.title,
                 style = MaterialTheme.typography.labelLarge,
@@ -495,15 +536,27 @@ private fun GanttChartBoard(
                       .clip(RoundedCornerShape(14.dp))
                       .background(barBaseColor.copy(alpha = if (task.isCompleted) 0.22f else 0.24f))
                       .border(
-                        width = if (hasConflict) 1.8.dp else 1.dp,
+                        width = if (isSelected || hasConflict) 2.dp else 1.dp,
                         color =
                           when {
+                            isSelected -> MaterialTheme.colorScheme.primary
                             hasConflict -> MaterialTheme.colorScheme.tertiary
                             else -> barBaseColor.copy(alpha = if (task.isCompleted) 0.45f else 0.85f)
                           },
                         shape = RoundedCornerShape(14.dp),
                       )
-                      .clickable { onTaskClick(task) }
+                      .combinedClickable(
+                        onClick = { onTaskClick(task) },
+                        onLongClick = {
+                          haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                          onTaskLongClick(task)
+                        },
+                      )
+                      .semantics {
+                        if (isSelectionMode) {
+                          selected = isSelected
+                        }
+                      }
                       .testTag("gantt_bar_${task.id}"),
                 ) {
                   // Progress fill overlay inside bar

@@ -25,8 +25,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.example.domain.FocusHourHeatmapCell
@@ -149,36 +151,61 @@ data class AnalyticsUiState(
   val focusHeatmap: List<FocusHourHeatmapCell> = emptyList(),
 )
 
+private data class AnalyticsSourceSnapshot(
+  val tasks: List<StudyTaskEntity>,
+  val categories: List<TaskCategoryEntity>,
+  val sessions: List<PomodoroSessionEntity>,
+  val courses: List<CourseScheduleEntity>,
+  val prefs: SyncPreferencesState,
+)
+
+private data class AnalyticsFilterSnapshot(
+  val range: AnalyticsRange,
+  val customSpan: CustomDateSpan?,
+  val semesterFilter: String?,
+)
+
 class AnalyticsViewModel(application: Application) : AndroidViewModel(application) {
   private val repository = (application as StudyPlannerApplication).repository
   private val selectedRange = MutableStateFlow(AnalyticsRange.SEVEN_DAYS)
   private val customDateSpan = MutableStateFlow<CustomDateSpan?>(null)
   private val selectedSemester = MutableStateFlow<String?>(null)
+  private val _snackbarMessage = MutableStateFlow<String?>(null)
+  val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+  private val _lastDeletedSession = MutableStateFlow<PomodoroSessionEntity?>(null)
+  val canUndoDeleteSession: StateFlow<Boolean> =
+    _lastDeletedSession
+      .map { it != null }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+  private val sourceFlow =
+    combine(
+      repository.activeTasks,
+      repository.allCategories,
+      repository.allPomodoroSessions,
+      repository.allCourses,
+      repository.syncPreferences,
+    ) { tasks, categories, sessions, courses, prefs ->
+      AnalyticsSourceSnapshot(tasks, categories, sessions, courses, prefs)
+    }
+
+  private val filterFlow =
+    combine(selectedRange, customDateSpan, selectedSemester) { range, customSpan, semesterFilter ->
+      AnalyticsFilterSnapshot(range, customSpan, semesterFilter)
+    }
 
   val uiState: StateFlow<AnalyticsUiState> =
-    combine(
-        repository.activeTasks,
-        repository.allCategories,
-        repository.allPomodoroSessions,
-        repository.allCourses,
-        repository.syncPreferences,
-        selectedRange,
-        customDateSpan,
-        selectedSemester,
-      ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val tasks = values[0] as List<StudyTaskEntity>
-        @Suppress("UNCHECKED_CAST")
-        val rawCategories = values[1] as List<TaskCategoryEntity>
-        @Suppress("UNCHECKED_CAST")
-        val allSessions = values[2] as List<PomodoroSessionEntity>
-        @Suppress("UNCHECKED_CAST")
-        val courses = values[3] as List<CourseScheduleEntity>
-        val prefs = values[4] as SyncPreferencesState
-        val range = values[5] as AnalyticsRange
-        val customSpan = values[6] as CustomDateSpan?
-        val semesterFilter = values[7] as String?
-        buildAnalyticsState(tasks, rawCategories, allSessions, courses, prefs, range, customSpan, semesterFilter)
+    combine(sourceFlow, filterFlow) { source, filter ->
+        buildAnalyticsState(
+          tasks = source.tasks,
+          rawCategories = source.categories,
+          allSessions = source.sessions,
+          courses = source.courses,
+          prefs = source.prefs,
+          range = filter.range,
+          customSpan = filter.customSpan,
+          semesterFilter = filter.semesterFilter,
+        )
       }
       .flowOn(Dispatchers.Default)
       .stateIn(
@@ -227,6 +254,31 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         taskTitleSnapshot = task?.title,
       )
     }
+  }
+
+  fun deleteSession(sessionId: Long) {
+    viewModelScope.launch {
+      val deleted = repository.deletePomodoroSession(sessionId)
+      if (deleted != null) {
+        _lastDeletedSession.value = deleted
+        val label = deleted.taskTitleSnapshot?.takeIf { it.isNotBlank() } ?: "${deleted.mode.label}時段"
+        _snackbarMessage.value = "已刪除「$label」紀錄"
+      }
+    }
+  }
+
+  fun undoDeleteSession() {
+    val session = _lastDeletedSession.value ?: return
+    _lastDeletedSession.value = null
+    viewModelScope.launch {
+      repository.restorePomodoroSession(session)
+      _snackbarMessage.value = "已復原計時紀錄"
+    }
+  }
+
+  fun clearSnackbar() {
+    _snackbarMessage.value = null
+    _lastDeletedSession.value = null
   }
 
   private fun buildAnalyticsState(
