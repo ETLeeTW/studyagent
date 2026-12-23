@@ -1,0 +1,336 @@
+﻿2026-12-23T06:02:32.5048590Z ##[group]Run ./gradlew :app:assembleRelease --stacktrace \
+2026-12-23T06:02:32.5049020Z [36;1m./gradlew :app:assembleRelease --stacktrace \[0m
+2026-12-23T06:02:32.5049426Z [36;1m  -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \[0m
+2026-12-23T06:02:32.5050033Z [36;1m  -Pandroid.injected.signing.store.*** \[0m
+2026-12-23T06:02:32.5050442Z [36;1m  -Pandroid.injected.signing.key.alias="$RESOLVED_ALIAS" \[0m
+2026-12-23T06:02:32.5051128Z [36;1m  -Pandroid.injected.signing.key.***[0m
+2026-12-23T06:02:32.5084834Z shell: /usr/bin/bash -e {0}
+2026-12-23T06:02:32.5085107Z env:
+2026-12-23T06:02:32.5085415Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-23T06:02:32.5085860Z   JAVA_HOME_21_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-23T06:02:32.5086220Z   MAVEN_ARGS: -ntp
+2026-12-23T06:02:32.5086473Z   GRADLE_ACTION_ID: gradle/actions/setup-gradle
+2026-12-23T06:02:32.5086770Z   GRADLE_USER_HOME: /home/runner/.gradle
+2026-12-23T06:02:32.5087089Z   GRADLE_BUILD_ACTION_SETUP_COMPLETED: true
+2026-12-23T06:02:32.5087383Z   GRADLE_BUILD_ACTION_CACHE_RESTORED: true
+2026-12-23T06:02:32.5087782Z   DEVELOCITY_INJECTION_INIT_SCRIPT_NAME: gradle-actions.inject-develocity.init.gradle
+2026-12-23T06:02:32.5088205Z   DEVELOCITY_INJECTION_CUSTOM_VALUE: gradle-actions
+2026-12-23T06:02:32.5088510Z   GITHUB_DEPENDENCY_GRAPH_ENABLED: false
+2026-12-23T06:02:32.5088977Z   KEYSTORE_PATH: /home/runner/work/_temp/my-upload-key.jks
+2026-12-23T06:02:32.5089291Z   RESOLVED_ALIAS: upload
+2026-12-23T06:02:32.5089574Z   STORE_PASSWORD: ***
+2026-12-23T06:02:32.5089862Z   KEY_PASSWORD: ***
+2026-12-23T06:02:32.5090092Z ##[endgroup]
+2026-12-23T06:02:34.5768997Z Starting a Gradle Daemon (subsequent builds will be faster)
+2026-12-23T06:02:42.8782601Z Calculating task graph as no cached configuration is available for tasks: :app:assembleRelease
+2026-12-23T06:02:58.8796330Z > Task :app:generateReleaseAssets UP-TO-DATE
+2026-12-23T06:02:58.8821806Z > Task :app:preBuild UP-TO-DATE
+2026-12-23T06:02:58.8851586Z > Task :app:preReleaseBuild UP-TO-DATE
+2026-12-23T06:02:58.9802325Z > Task :app:processReleaseGoogleServices FROM-CACHE
+2026-12-23T06:02:58.9831736Z > Task :app:generateReleaseBuildConfig FROM-CACHE
+2026-12-23T06:02:58.9834460Z > Task :app:extractProguardFiles
+2026-12-23T06:02:58.9835151Z > Task :app:generateReleaseResources
+2026-12-23T06:02:59.0801162Z > Task :app:mergeReleaseJniLibFolders
+2026-12-23T06:02:59.1813869Z > Task :app:packageReleaseResources
+2026-12-23T06:02:59.1814730Z > Task :app:javaPreCompileRelease FROM-CACHE
+2026-12-23T06:02:59.2787487Z > Task :app:checkReleaseDuplicateClasses
+2026-12-23T06:02:59.3765802Z > Task :app:processReleaseNavigationResources
+2026-12-23T06:02:59.3774445Z > Task :app:checkReleaseAarMetadata
+2026-12-23T06:02:59.3791703Z > Task :app:mergeReleaseArtProfile
+2026-12-23T06:02:59.3792301Z > Task :app:mapReleaseSourceSetPaths
+2026-12-23T06:02:59.3792845Z > Task :app:compileReleaseNavigationResources FROM-CACHE
+2026-12-23T06:02:59.3793345Z > Task :app:createReleaseCompatibleScreenManifests
+2026-12-23T06:02:59.3793722Z > Task :app:extractDeepLinksRelease FROM-CACHE
+2026-12-23T06:03:01.9791981Z > Task :app:mergeReleaseNativeLibs
+2026-12-23T06:03:01.9851526Z 
+2026-12-23T06:03:01.9906173Z > Task :app:stripReleaseDebugSymbols
+2026-12-23T06:03:01.9928149Z Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so. Run with --info option to learn more.
+2026-12-23T06:03:02.0801457Z 
+2026-12-23T06:03:02.0866440Z > Task :app:extractReleaseNativeSymbolTables FROM-CACHE
+2026-12-23T06:03:02.0902152Z > Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+2026-12-23T06:03:02.0926632Z > Task :app:mergeReleaseStartupProfile
+2026-12-23T06:03:02.1767451Z > Task :app:mergeReleaseAssets
+2026-12-23T06:03:02.1842178Z > Task :app:compressReleaseAssets FROM-CACHE
+2026-12-23T06:03:02.3772294Z > Task :app:extractReleaseVersionControlInfo
+2026-12-23T06:03:02.3851804Z > Task :app:validateSigningRelease
+2026-12-23T06:03:02.3913749Z > Task :app:writeReleaseAppMetadata
+2026-12-23T06:03:02.3951915Z > Task :app:writeReleaseSigningConfigVersions
+2026-12-23T06:03:02.4802246Z > Task :app:processReleaseMainManifest
+2026-12-23T06:03:02.4821906Z > Task :app:parseReleaseLocalResources
+2026-12-23T06:03:02.4851664Z > Task :app:generateReleaseRFile FROM-CACHE
+2026-12-23T06:03:02.5765526Z > Task :app:processReleaseManifest
+2026-12-23T06:03:02.6812278Z > Task :app:processReleaseManifestForPackage
+2026-12-23T06:03:04.0765306Z > Task :app:mergeReleaseResources
+2026-12-23T06:03:04.9774275Z > Task :app:processReleaseResources
+2026-12-23T06:03:10.4766423Z > Task :app:kspReleaseKotlin
+2026-12-23T06:03:40.4772606Z > Task :app:compileReleaseKotlin
+2026-12-23T06:03:45.5781362Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/data/repository/StudyRepository.kt:149:13 Condition is always 'true'.
+2026-12-23T06:03:45.5832431Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/data/repository/StudyRepository.kt:324:52 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Long'.
+2026-12-23T06:03:45.5882413Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/data/repository/StudyRepository.kt:324:74 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Long'.
+2026-12-23T06:03:45.5912284Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/data/repository/StudyRepository.kt:326:52 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Long'.
+2026-12-23T06:03:45.5952337Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/data/repository/StudyRepository.kt:326:74 Unnecessary non-null assertion (!!) on a non-null receiver of type 'Long'.
+2026-12-23T06:03:45.5993258Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/analytics/AnalyticsDeviationComponents.kt:274:20 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+2026-12-23T06:03:45.6023547Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/components/ExpressiveListComponents.kt:121:5 'fun rememberSwipeToDismissBoxState(initialValue: SwipeToDismissBoxValue = ..., confirmValueChange: (SwipeToDismissBoxValue) -> Boolean = ..., positionalThreshold: (Float) -> Float = ...): SwipeToDismissBoxState' is deprecated. confirmValueChange is deprecated without replacement. Rather than relying on a callback to veto state changes, the anchor set should not include disallowed anchors. See androidx.compose.foundation.samples.AnchoredDraggableDynamicAnchorsSample for an example of using dynamic anchors over confirmValueChange.
+2026-12-23T06:03:45.6042871Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/components/ReassignSessionTaskSheet.kt:51:20 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+2026-12-23T06:03:45.6046285Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/pomodoro/PomodoroScreen.kt:462:22 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+2026-12-23T06:03:45.6049538Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/schedule/BatchEditTasksBottomSheet.kt:98:20 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+2026-12-23T06:03:45.6052953Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/schedule/CalendarViewSection.kt:736:20 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+2026-12-23T06:03:45.6056764Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/schedule/CategoryManagerBottomSheet.kt:74:20 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+2026-12-23T06:03:45.6074140Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/schedule/TaskEditorBatchSection.kt:306:5 'fun Slider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = ..., enabled: Boolean = ..., valueRange: ClosedFloatingPointRange<Float> = ..., steps: Int = ..., onValueChangeFinished: (() -> Unit)? = ..., colors: SliderColors = ..., interactionSource: MutableInteractionSource = ...): Unit' is deprecated. Use the Slider overload that accepts SliderState, onValueChange, and onValueChangeFinished instead.
+2026-12-23T06:03:45.6084638Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/schedule/TaskEditorBottomSheet.kt:151:20 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+2026-12-23T06:03:45.6088853Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/schedule/TaskFilterBottomSheet.kt:239:20 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+2026-12-23T06:03:45.6092448Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/timetable/TimetableComponents.kt:152:20 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+2026-12-23T06:03:45.6095977Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/timetable/TimetableSheets.kt:66:20 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+2026-12-23T06:03:45.6099290Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/timetable/TimetableSheets.kt:246:20 'fun rememberModalBottomSheetState(skipPartiallyExpanded: Boolean = ..., confirmValueChange: (SheetValue) -> Boolean = ...): SheetState' is deprecated. Use rememberBottomSheetState with Hidden initial value.
+2026-12-23T06:03:45.6101926Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/timetable/TimetableSheets.kt:375:28 Condition is always 'true'.
+2026-12-23T06:03:45.6103488Z w: file:///home/runner/work/studyagent/studyagent/app/src/main/java/com/example/ui/timetable/TimetableSheets.kt:375:48 Condition is always 'true'.
+2026-12-23T06:03:46.9765383Z 
+2026-12-23T06:03:46.9792050Z > Task :app:compressReleaseJavaRes
+2026-12-23T06:03:47.3772192Z > Task :app:mergeReleaseJavaResource
+2026-12-23T06:03:49.2766150Z > Task :app:compileReleaseJavaWithJavac
+2026-12-23T06:03:49.2791625Z > Task :app:mergeReleaseGeneratedProguardFiles
+2026-12-23T06:03:50.0802176Z > Task :app:generateReleaseLintVitalReportModel
+2026-12-23T06:03:51.1765641Z > Task :app:expandReleaseArtProfileWildcards
+2026-12-23T06:03:54.5812310Z > Task :app:produceReleaseComposeMapping
+2026-12-23T06:03:54.6792056Z > Task :app:reportReleaseComposeMappingErrors
+2026-12-23T06:04:19.2765735Z > Task :app:lintVitalAnalyzeRelease
+2026-12-23T06:04:21.1782254Z > Task :app:minifyReleaseWithR8
+2026-12-23T06:05:05.4783808Z /home/runner/work/studyagent/studyagent/app/src/main/res/xml/backup_rules.xml:5: Error: datastore/pomodoro_timer_state.preferences_pb is not in an included path [FullBackupContent]
+2026-12-23T06:05:05.4785482Z 
+2026-12-23T06:05:05.4809026Z     <exclude domain="file" path="datastore/pomodoro_timer_state.preferences_pb" />
+2026-12-23T06:05:05.4809748Z > Task :app:lintVitalReportRelease
+2026-12-23T06:05:05.4841624Z                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-23T06:05:05.4842941Z /home/runner/work/studyagent/studyagent/app/src/main/res/xml/backup_rules.xml:6: Error: datastore/pomodoro_timer_state.preferences_pb.bak is not in an included path [FullBackupContent]
+2026-12-23T06:05:05.4844264Z     <exclude domain="file" path="datastore/pomodoro_timer_state.preferences_pb.bak" />
+2026-12-23T06:05:05.4844959Z                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-23T06:05:05.4846113Z /home/runner/work/studyagent/studyagent/app/src/main/res/xml/data_extraction_rules.xml:6: Error: datastore/pomodoro_timer_state.preferences_pb is not in an included path [FullBackupContent]
+2026-12-23T06:05:05.4847398Z         <exclude domain="file" path="datastore/pomodoro_timer_state.preferences_pb" />
+2026-12-23T06:05:05.4848075Z                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-23T06:05:05.4849248Z /home/runner/work/studyagent/studyagent/app/src/main/res/xml/data_extraction_rules.xml:7: Error: datastore/pomodoro_timer_state.preferences_pb.bak is not in an included path [FullBackupContent]
+2026-12-23T06:05:05.4851395Z         <exclude domain="file" path="datastore/pomodoro_timer_state.preferences_pb.bak" />
+2026-12-23T06:05:05.4852078Z                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-23T06:05:05.4853275Z /home/runner/work/studyagent/studyagent/app/src/main/res/xml/data_extraction_rules.xml:12: Error: datastore/pomodoro_timer_state.preferences_pb is not in an included path [FullBackupContent]
+2026-12-23T06:05:05.4854535Z         <exclude domain="file" path="datastore/pomodoro_timer_state.preferences_pb" />
+2026-12-23T06:05:05.4855206Z                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-23T06:05:05.4856390Z /home/runner/work/studyagent/studyagent/app/src/main/res/xml/data_extraction_rules.xml:13: Error: datastore/pomodoro_timer_state.preferences_pb.bak is not in an included path [FullBackupContent]
+2026-12-23T06:05:05.4857718Z         <exclude domain="file" path="datastore/pomodoro_timer_state.preferences_pb.bak" />
+2026-12-23T06:05:05.4858406Z                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-23T06:05:05.4858747Z 
+2026-12-23T06:05:05.4858969Z    Explanation for issues of type "FullBackupContent":
+2026-12-23T06:05:05.4859633Z    Ensures that <data-extraction-rules> and <full-backup-content> files, which
+2026-12-23T06:05:05.4860240Z    configure backup options, are valid.
+2026-12-23T06:05:05.4860524Z 
+2026-12-23T06:05:05.4861112Z    https://android-developers.googleblog.com/2015/07/auto-backup-for-apps-made-simple.html
+2026-12-23T06:05:05.4861657Z 
+2026-12-23T06:05:05.4861791Z 6 errors
+2026-12-23T06:05:05.4861948Z 
+2026-12-23T06:05:05.4862144Z Lint found 6 errors. First failure:
+2026-12-23T06:05:05.4863269Z /home/runner/work/studyagent/studyagent/app/src/main/res/xml/backup_rules.xml:5: Error: datastore/pomodoro_timer_state.preferences_pb is not in an included path [FullBackupContent]
+2026-12-23T06:05:05.4871718Z     <exclude domain="file" path="datastore/pomodoro_timer_state.preferences_pb" />
+2026-12-23T06:05:05.4901556Z                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-23T06:05:05.4909340Z 
+2026-12-23T06:05:05.4931299Z 
+2026-12-23T06:05:05.4961659Z > Task :app:lintVitalRelease FAILED
+2026-12-23T06:05:53.1769182Z gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1798005763861.json
+2026-12-23T06:05:53.2763595Z 
+2026-12-23T06:05:53.2803611Z 
+2026-12-23T06:05:53.2832676Z [Incubating] Problems report is available at: file:///home/runner/work/studyagent/studyagent/build/reports/problems/problems-report.html
+2026-12-23T06:05:53.2882064Z FAILURE: Build failed with an exception.
+2026-12-23T06:05:53.2883062Z 46 actionable tasks: 38 executed, 8 from cache
+2026-12-23T06:05:53.2883639Z 
+2026-12-23T06:05:53.2887454Z * What went wrong:
+2026-12-23T06:05:53.2887919Z Configuration cache entry stored.
+2026-12-23T06:05:53.2893761Z Execution failed for task ':app:lintVitalRelease' (registered by plugin 'com.android.internal.application').
+2026-12-23T06:05:53.2895078Z > Lint found fatal errors while assembling a release target.
+2026-12-23T06:05:53.2895721Z   
+2026-12-23T06:05:53.2913846Z   Fix the issues identified by lint, or create a baseline to see only new errors.
+2026-12-23T06:05:53.2915138Z   To create a baseline, run `gradlew updateLintBaseline` after adding the following to the module's build.gradle file:
+2026-12-23T06:05:53.2916135Z   ```
+2026-12-23T06:05:53.2916634Z   android {
+2026-12-23T06:05:53.2917175Z       lint {
+2026-12-23T06:05:53.2917748Z           baseline = file("lint-baseline.xml")
+2026-12-23T06:05:53.2918415Z       }
+2026-12-23T06:05:53.2918911Z   }
+2026-12-23T06:05:53.2919382Z   ```
+2026-12-23T06:05:53.2920123Z   For more details, see https://developer.android.com/studio/write/lint#snapshot
+2026-12-23T06:05:53.2921727Z   
+2026-12-23T06:05:53.2923701Z   Lint found 6 errors. First failure:
+2026-12-23T06:05:53.2924343Z   
+2026-12-23T06:05:53.2925590Z   /home/runner/work/studyagent/studyagent/app/src/main/res/xml/backup_rules.xml:5: Error: datastore/pomodoro_timer_state.preferences_pb is not in an included path [FullBackupContent]
+2026-12-23T06:05:53.2927058Z       <exclude domain="file" path="datastore/pomodoro_timer_state.preferences_pb" />
+2026-12-23T06:05:53.2927914Z                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-23T06:05:53.2928559Z   
+2026-12-23T06:05:53.2929077Z   The full lint text report is located at:
+2026-12-23T06:05:53.2930370Z     /home/runner/work/studyagent/studyagent/app/build/intermediates/lint_vital_intermediate_text_report/release/lintVitalReportRelease/lint-results-release.txt
+2026-12-23T06:05:53.2931653Z 
+2026-12-23T06:05:53.2931968Z * Try:
+2026-12-23T06:05:53.2932579Z > Run with --info or --debug option to get more log output.
+2026-12-23T06:05:53.2933490Z > Run with --scan to get full insights from a Build Scan (powered by Develocity).
+2026-12-23T06:05:53.2934370Z > Get more help at https://help.gradle.org.
+2026-12-23T06:05:53.2934894Z 
+2026-12-23T06:05:53.2935224Z * Exception is:
+2026-12-23T06:05:53.2936358Z org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:lintVitalRelease' (registered by plugin 'com.android.internal.application').
+2026-12-23T06:05:53.2938124Z 	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:135)
+2026-12-23T06:05:53.2939487Z 	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+2026-12-23T06:05:53.2940831Z 	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:133)
+2026-12-23T06:05:53.2942533Z 	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+2026-12-23T06:05:53.2944263Z 	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+2026-12-23T06:05:53.2946047Z 	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+2026-12-23T06:05:53.2947745Z 	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
+2026-12-23T06:05:53.2949399Z 	at org.gradle.api.internal.tasks.execution.SkipTaskWithNoActionsExecuter.execute(SkipTaskWithNoActionsExecuter.java:57)
+2026-12-23T06:05:53.2951035Z 	at org.gradle.api.internal.tasks.execution.SkipOnlyIfTaskExecuter.execute(SkipOnlyIfTaskExecuter.java:74)
+2026-12-23T06:05:53.2953403Z 	at org.gradle.api.internal.tasks.execution.CatchExceptionTaskExecuter.execute(CatchExceptionTaskExecuter.java:36)
+2026-12-23T06:05:53.2954941Z 	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.executeTask(EventFiringTaskExecuter.java:77)
+2026-12-23T06:05:53.2956390Z 	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:55)
+2026-12-23T06:05:53.2957762Z 	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter$1.call(EventFiringTaskExecuter.java:52)
+2026-12-23T06:05:53.2959385Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+2026-12-23T06:05:53.2961315Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+2026-12-23T06:05:53.2962935Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+2026-12-23T06:05:53.2964378Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+2026-12-23T06:05:53.2965820Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+2026-12-23T06:05:53.2967276Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+2026-12-23T06:05:53.2968926Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+2026-12-23T06:05:53.2970349Z 	at org.gradle.api.internal.tasks.execution.EventFiringTaskExecuter.execute(EventFiringTaskExecuter.java:52)
+2026-12-23T06:05:53.2972014Z 	at org.gradle.execution.plan.DefaultNodeExecutor.executeLocalTaskNode(DefaultNodeExecutor.java:55)
+2026-12-23T06:05:53.2973305Z 	at org.gradle.execution.plan.DefaultNodeExecutor.execute(DefaultNodeExecutor.java:34)
+2026-12-23T06:05:53.2974732Z 	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:355)
+2026-12-23T06:05:53.2976458Z 	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$InvokeNodeExecutorsAction.execute(DefaultTaskExecutionGraph.java:343)
+2026-12-23T06:05:53.2978263Z 	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.lambda$execute$0(DefaultTaskExecutionGraph.java:339)
+2026-12-23T06:05:53.2979900Z 	at org.gradle.internal.operations.CurrentBuildOperationRef.with(CurrentBuildOperationRef.java:84)
+2026-12-23T06:05:53.2981605Z 	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:339)
+2026-12-23T06:05:53.2983554Z 	at org.gradle.execution.taskgraph.DefaultTaskExecutionGraph$BuildOperationAwareExecutionAction.execute(DefaultTaskExecutionGraph.java:328)
+2026-12-23T06:05:53.2985392Z 	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.execute(DefaultPlanExecutor.java:459)
+2026-12-23T06:05:53.2986749Z 	at org.gradle.execution.plan.DefaultPlanExecutor$ExecutorWorker.run(DefaultPlanExecutor.java:376)
+2026-12-23T06:05:53.2988303Z 	at org.gradle.internal.concurrent.ExecutorPolicy$CatchAndRecordFailures.onExecute(ExecutorPolicy.java:64)
+2026-12-23T06:05:53.2989733Z 	at org.gradle.internal.concurrent.AbstractManagedExecutor$1.run(AbstractManagedExecutor.java:47)
+2026-12-23T06:05:53.2991108Z Caused by: java.lang.RuntimeException: Lint found fatal errors while assembling a release target.
+2026-12-23T06:05:53.2991904Z 
+2026-12-23T06:05:53.2992431Z Fix the issues identified by lint, or create a baseline to see only new errors.
+2026-12-23T06:05:53.2993626Z To create a baseline, run `gradlew updateLintBaseline` after adding the following to the module's build.gradle file:
+2026-12-23T06:05:53.2994724Z ```
+2026-12-23T06:05:53.2995230Z android {
+2026-12-23T06:05:53.2995690Z     lint {
+2026-12-23T06:05:53.2996189Z         baseline = file("lint-baseline.xml")
+2026-12-23T06:05:53.2997093Z     }
+2026-12-23T06:05:53.2997526Z }
+2026-12-23T06:05:53.2997939Z ```
+2026-12-23T06:05:53.2998624Z For more details, see https://developer.android.com/studio/write/lint#snapshot
+2026-12-23T06:05:53.2999244Z 
+2026-12-23T06:05:53.2999546Z Lint found 6 errors. First failure:
+2026-12-23T06:05:53.2999962Z 
+2026-12-23T06:05:53.3001127Z /home/runner/work/studyagent/studyagent/app/src/main/res/xml/backup_rules.xml:5: Error: datastore/pomodoro_timer_state.preferences_pb is not in an included path [FullBackupContent]
+2026-12-23T06:05:53.3002684Z     <exclude domain="file" path="datastore/pomodoro_timer_state.preferences_pb" />
+2026-12-23T06:05:53.3003520Z                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-23T06:05:53.3004011Z 
+2026-12-23T06:05:53.3004326Z The full lint text report is located at:
+2026-12-23T06:05:53.3005546Z   /home/runner/work/studyagent/studyagent/app/build/intermediates/lint_vital_intermediate_text_report/release/lintVitalReportRelease/lint-results-release.txt
+2026-12-23T06:05:53.3007242Z 	at com.android.build.gradle.internal.lint.AndroidLintWorkAction$Companion.maybeThrowException(AndroidLintWorkAction.kt:232)
+2026-12-23T06:05:53.3008839Z 	at com.android.build.gradle.internal.lint.AndroidLintTextOutputTask.doTaskAction(AndroidLintTextOutputTask.kt:113)
+2026-12-23T06:05:53.3010424Z 	at com.android.build.gradle.internal.tasks.NonIncrementalTask$taskAction$$inlined$recordTaskAction$1.invoke(BaseTask.kt:72)
+2026-12-23T06:05:53.3012059Z 	at com.android.build.gradle.internal.tasks.Blocks.recordSpan(Blocks.java:51)
+2026-12-23T06:05:53.3013220Z 	at com.android.build.gradle.internal.tasks.NonIncrementalTask.taskAction(NonIncrementalTask.kt:71)
+2026-12-23T06:05:53.3014638Z 	at org.gradle.internal.reflect.JavaMethod.invoke(JavaMethod.java:125)
+2026-12-23T06:05:53.3015757Z 	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.doExecute(StandardTaskAction.java:58)
+2026-12-23T06:05:53.3017106Z 	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:51)
+2026-12-23T06:05:53.3018453Z 	at org.gradle.api.internal.project.taskfactory.StandardTaskAction.execute(StandardTaskAction.java:29)
+2026-12-23T06:05:53.3019775Z 	at org.gradle.api.internal.tasks.execution.TaskExecution$3.run(TaskExecution.java:259)
+2026-12-23T06:05:53.3021171Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:30)
+2026-12-23T06:05:53.3022594Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$1.execute(DefaultBuildOperationRunner.java:27)
+2026-12-23T06:05:53.3024017Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+2026-12-23T06:05:53.3025333Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+2026-12-23T06:05:53.3026748Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+2026-12-23T06:05:53.3028118Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+2026-12-23T06:05:53.3029504Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.run(DefaultBuildOperationRunner.java:48)
+2026-12-23T06:05:53.3030785Z 	at org.gradle.api.internal.tasks.execution.TaskExecution.executeAction(TaskExecution.java:244)
+2026-12-23T06:05:53.3032160Z 	at org.gradle.api.internal.tasks.execution.TaskExecution.executeActions(TaskExecution.java:227)
+2026-12-23T06:05:53.3033532Z 	at org.gradle.api.internal.tasks.execution.TaskExecution.executeWithPreviousOutputFiles(TaskExecution.java:210)
+2026-12-23T06:05:53.3034843Z 	at org.gradle.api.internal.tasks.execution.TaskExecution.execute(TaskExecution.java:176)
+2026-12-23T06:05:53.3035999Z 	at org.gradle.internal.execution.steps.ExecuteStep.executeInternal(ExecuteStep.java:167)
+2026-12-23T06:05:53.3037133Z 	at org.gradle.internal.execution.steps.ExecuteStep.access$000(ExecuteStep.java:47)
+2026-12-23T06:05:53.3038199Z 	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:137)
+2026-12-23T06:05:53.3039487Z 	at org.gradle.internal.execution.steps.ExecuteStep$1.call(ExecuteStep.java:134)
+2026-12-23T06:05:53.3040873Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:210)
+2026-12-23T06:05:53.3043016Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$CallableBuildOperationWorker.execute(DefaultBuildOperationRunner.java:205)
+2026-12-23T06:05:53.3044406Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:67)
+2026-12-23T06:05:53.3045641Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner$2.execute(DefaultBuildOperationRunner.java:60)
+2026-12-23T06:05:53.3046560Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:167)
+2026-12-23T06:05:53.3047301Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.execute(DefaultBuildOperationRunner.java:60)
+2026-12-23T06:05:53.3048034Z 	at org.gradle.internal.operations.DefaultBuildOperationRunner.call(DefaultBuildOperationRunner.java:54)
+2026-12-23T06:05:53.3048658Z 	at org.gradle.internal.execution.steps.ExecuteStep.execute(ExecuteStep.java:134)
+2026-12-23T06:05:53.3049213Z 	at org.gradle.internal.execution.steps.ExecuteStep$Mutable.execute(ExecuteStep.java:80)
+2026-12-23T06:05:53.3050055Z 	at org.gradle.internal.execution.steps.CancelExecutionStep.execute(CancelExecutionStep.java:42)
+2026-12-23T06:05:53.3050688Z 	at org.gradle.internal.execution.steps.TimeoutStep.executeWithoutTimeout(TimeoutStep.java:75)
+2026-12-23T06:05:53.3051603Z 	at org.gradle.internal.execution.steps.TimeoutStep.execute(TimeoutStep.java:55)
+2026-12-23T06:05:53.3052364Z 	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:51)
+2026-12-23T06:05:53.3053119Z 	at org.gradle.internal.execution.steps.PreCreateOutputParentsStep.execute(PreCreateOutputParentsStep.java:29)
+2026-12-23T06:05:53.3053893Z 	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:67)
+2026-12-23T06:05:53.3054657Z 	at org.gradle.internal.execution.steps.RemovePreviousOutputsStep.executeMutable(RemovePreviousOutputsStep.java:39)
+2026-12-23T06:05:53.3055293Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+2026-12-23T06:05:53.3055935Z 	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:42)
+2026-12-23T06:05:53.3056672Z 	at org.gradle.internal.execution.steps.BroadcastChangingOutputsStep.execute(BroadcastChangingOutputsStep.java:24)
+2026-12-23T06:05:53.3057445Z 	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:69)
+2026-12-23T06:05:53.3058240Z 	at org.gradle.internal.execution.steps.CaptureOutputsAfterExecutionStep.execute(CaptureOutputsAfterExecutionStep.java:46)
+2026-12-23T06:05:53.3059006Z 	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:39)
+2026-12-23T06:05:53.3059720Z 	at org.gradle.internal.execution.steps.ResolveInputChangesStep.executeMutable(ResolveInputChangesStep.java:28)
+2026-12-23T06:05:53.3060352Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+2026-12-23T06:05:53.3061085Z 	at org.gradle.internal.execution.steps.BuildCacheStep.executeWithoutCache(BuildCacheStep.java:189)
+2026-12-23T06:05:53.3061778Z 	at org.gradle.internal.execution.steps.BuildCacheStep.lambda$execute$1(BuildCacheStep.java:76)
+2026-12-23T06:05:53.3062290Z 	at org.gradle.internal.Either$Right.fold(Either.java:176)
+2026-12-23T06:05:53.3062748Z 	at org.gradle.internal.execution.caching.CachingState.fold(CachingState.java:62)
+2026-12-23T06:05:53.3063295Z 	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:74)
+2026-12-23T06:05:53.3063852Z 	at org.gradle.internal.execution.steps.BuildCacheStep.execute(BuildCacheStep.java:49)
+2026-12-23T06:05:53.3064709Z 	at org.gradle.internal.execution.steps.StoreExecutionStateStep.executeMutable(StoreExecutionStateStep.java:46)
+2026-12-23T06:05:53.3065454Z 	at org.gradle.internal.execution.steps.StoreExecutionStateStep.executeMutable(StoreExecutionStateStep.java:35)
+2026-12-23T06:05:53.3066077Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+2026-12-23T06:05:53.3066681Z 	at org.gradle.internal.execution.steps.SkipUpToDateStep.executeBecause(SkipUpToDateStep.java:75)
+2026-12-23T06:05:53.3067309Z 	at org.gradle.internal.execution.steps.SkipUpToDateStep.lambda$execute$2(SkipUpToDateStep.java:53)
+2026-12-23T06:05:53.3067917Z 	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:53)
+2026-12-23T06:05:53.3068497Z 	at org.gradle.internal.execution.steps.SkipUpToDateStep.execute(SkipUpToDateStep.java:35)
+2026-12-23T06:05:53.3069236Z 	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:37)
+2026-12-23T06:05:53.3070146Z 	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsFinishedStep.execute(MarkSnapshottingInputsFinishedStep.java:27)
+2026-12-23T06:05:53.3071407Z 	at org.gradle.internal.execution.steps.ResolveMutableCachingStateStep.executeDelegate(ResolveMutableCachingStateStep.java:70)
+2026-12-23T06:05:53.3073088Z 	at org.gradle.internal.execution.steps.ResolveMutableCachingStateStep.executeDelegate(ResolveMutableCachingStateStep.java:32)
+2026-12-23T06:05:53.3074412Z 	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:69)
+2026-12-23T06:05:53.3075752Z 	at org.gradle.internal.execution.steps.AbstractResolveCachingStateStep.execute(AbstractResolveCachingStateStep.java:37)
+2026-12-23T06:05:53.3077054Z 	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:63)
+2026-12-23T06:05:53.3078190Z 	at org.gradle.internal.execution.steps.ResolveChangesStep.executeMutable(ResolveChangesStep.java:34)
+2026-12-23T06:05:53.3079257Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+2026-12-23T06:05:53.3080225Z 	at org.gradle.internal.execution.steps.ValidateStep$Mutable.executeDelegate(ValidateStep.java:79)
+2026-12-23T06:05:53.3081498Z 	at org.gradle.internal.execution.steps.ValidateStep$Mutable.executeDelegate(ValidateStep.java:65)
+2026-12-23T06:05:53.3082542Z 	at org.gradle.internal.execution.steps.ValidateStep.execute(ValidateStep.java:105)
+2026-12-23T06:05:53.3083517Z 	at org.gradle.internal.execution.steps.ValidateStep$Mutable.execute(ValidateStep.java:65)
+2026-12-23T06:05:53.3084936Z 	at org.gradle.internal.execution.steps.CaptureMutableStateBeforeExecutionStep.executeMutable(CaptureMutableStateBeforeExecutionStep.java:86)
+2026-12-23T06:05:53.3087018Z 	at org.gradle.internal.execution.steps.CaptureMutableStateBeforeExecutionStep.execute(CaptureMutableStateBeforeExecutionStep.java:65)
+2026-12-23T06:05:53.3088672Z 	at org.gradle.internal.execution.steps.CaptureMutableStateBeforeExecutionStep.execute(CaptureMutableStateBeforeExecutionStep.java:45)
+2026-12-23T06:05:53.3090202Z 	at org.gradle.internal.execution.steps.SkipEmptyMutableWorkStep.executeWithNonEmptySources(SkipEmptyMutableWorkStep.java:210)
+2026-12-23T06:05:53.3091777Z 	at org.gradle.internal.execution.steps.SkipEmptyMutableWorkStep.executeMutable(SkipEmptyMutableWorkStep.java:85)
+2026-12-23T06:05:53.3093137Z 	at org.gradle.internal.execution.steps.SkipEmptyMutableWorkStep.executeMutable(SkipEmptyMutableWorkStep.java:53)
+2026-12-23T06:05:53.3094297Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+2026-12-23T06:05:53.3095566Z 	at org.gradle.internal.execution.steps.legacy.MarkSnapshottingInputsStartedStep.execute(MarkSnapshottingInputsStartedStep.java:38)
+2026-12-23T06:05:53.3097131Z 	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.executeMutable(LoadPreviousExecutionStateStep.java:36)
+2026-12-23T06:05:53.3098962Z 	at org.gradle.internal.execution.steps.LoadPreviousExecutionStateStep.executeMutable(LoadPreviousExecutionStateStep.java:23)
+2026-12-23T06:05:53.3100197Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+2026-12-23T06:05:53.3101453Z 	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:77)
+2026-12-23T06:05:53.3102780Z 	at org.gradle.internal.execution.steps.HandleStaleOutputsStep.executeMutable(HandleStaleOutputsStep.java:43)
+2026-12-23T06:05:53.3103870Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+2026-12-23T06:05:53.3105072Z 	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.lambda$executeMutable$0(AssignMutableWorkspaceStep.java:34)
+2026-12-23T06:05:53.3106283Z 	at org.gradle.api.internal.tasks.execution.TaskExecution$4.withWorkspace(TaskExecution.java:305)
+2026-12-23T06:05:53.3107492Z 	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.executeMutable(AssignMutableWorkspaceStep.java:30)
+2026-12-23T06:05:53.3108758Z 	at org.gradle.internal.execution.steps.AssignMutableWorkspaceStep.executeMutable(AssignMutableWorkspaceStep.java:21)
+2026-12-23T06:05:53.3109815Z 	at org.gradle.internal.execution.steps.MutableStep.execute(MutableStep.java:26)
+2026-12-23T06:05:53.3110754Z 	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:40)
+2026-12-23T06:05:53.3112210Z 	at org.gradle.internal.execution.steps.ChoosePipelineStep.execute(ChoosePipelineStep.java:23)
+2026-12-23T06:05:53.3113474Z 	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.lambda$execute$2(ExecuteWorkBuildOperationFiringStep.java:67)
+2026-12-23T06:05:53.3115525Z 	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:67)
+2026-12-23T06:05:53.3117116Z 	at org.gradle.internal.execution.steps.ExecuteWorkBuildOperationFiringStep.execute(ExecuteWorkBuildOperationFiringStep.java:39)
+2026-12-23T06:05:53.3118261Z 	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:46)
+2026-12-23T06:05:53.3119142Z 	at org.gradle.internal.execution.steps.IdentityCacheStep.execute(IdentityCacheStep.java:34)
+2026-12-23T06:05:53.3119995Z 	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:56)
+2026-12-23T06:05:53.3121036Z 	at org.gradle.internal.execution.steps.IdentifyStep.execute(IdentifyStep.java:38)
+2026-12-23T06:05:53.3122108Z 	at org.gradle.internal.execution.impl.DefaultExecutionEngine$1.execute(DefaultExecutionEngine.java:68)
+2026-12-23T06:05:53.3123414Z 	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:132)
+2026-12-23T06:05:53.3124336Z 	... 30 more
+2026-12-23T06:05:53.3124536Z 
+2026-12-23T06:05:53.3124545Z 
+2026-12-23T06:05:53.3124701Z BUILD FAILED in 3m 20s
+2026-12-23T06:05:53.7408303Z ##[error]Process completed with exit code 1.

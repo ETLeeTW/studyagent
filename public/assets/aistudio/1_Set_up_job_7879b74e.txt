@@ -1,0 +1,35 @@
+﻿2026-12-23T06:02:00.9777880Z Current runner version: '2.338.2'
+2026-12-23T06:02:00.9808439Z ##[group]Runner Image Provisioner
+2026-12-23T06:02:00.9809616Z Hosted Compute Agent
+2026-12-23T06:02:00.9810411Z Version: 20261207.648
+2026-12-23T06:02:00.9811351Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-23T06:02:00.9812319Z Build Date: 2026-12-07T12:11:09Z
+2026-12-23T06:02:00.9813188Z Worker ID: {4141a47d-cfc2-4f4d-af71-8f70ad54f025}
+2026-12-23T06:02:00.9814123Z Region: eastus
+2026-12-23T06:02:00.9814790Z Cloud: Azure
+2026-12-23T06:02:00.9815518Z ##[endgroup]
+2026-12-23T06:02:00.9817310Z ##[group]Operating System
+2026-12-23T06:02:00.9818151Z Ubuntu
+2026-12-23T06:02:00.9818798Z 26.04.1
+2026-12-23T06:02:00.9819451Z LTS
+2026-12-23T06:02:00.9820102Z ##[endgroup]
+2026-12-23T06:02:00.9820894Z ##[group]Runner Image
+2026-12-23T06:02:00.9821835Z Image: ubuntu-26.04
+2026-12-23T06:02:00.9822546Z Version: 20261214.36.1
+2026-12-23T06:02:00.9823955Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-23T06:02:00.9826170Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+2026-12-23T06:02:00.9827434Z ##[endgroup]
+2026-12-23T06:02:00.9828841Z ##[group]GITHUB_TOKEN Permissions
+2026-12-23T06:02:00.9831171Z Contents: write
+2026-12-23T06:02:00.9831972Z Metadata: read
+2026-12-23T06:02:00.9832667Z ##[endgroup]
+2026-12-23T06:02:00.9834875Z Secret source: Actions
+2026-12-23T06:02:00.9836076Z Cache mode: write
+2026-12-23T06:02:00.9836951Z Prepare workflow directory
+2026-12-23T06:02:01.0208284Z Prepare all required actions
+2026-12-23T06:02:01.0265367Z Getting action download info
+2026-12-23T06:02:01.2984561Z Download action repository 'actions/checkout@v5' (SHA:fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09)
+2026-12-23T06:02:01.4491233Z Download action repository 'actions/setup-java@v5' (SHA:b6effb05e454b25005698d916606bdc6ffcbf961)
+2026-12-23T06:02:01.7239747Z Download action repository 'gradle/actions@v5' (SHA:0723195856401067f7a2779048b490ace7a47d7c)
+2026-12-23T06:02:04.6882507Z Download action repository 'actions/upload-artifact@v6' (SHA:b7c566a772e6b6bfb58ed0dc250532a479d7789f)
+2026-12-23T06:02:04.8957950Z Complete job name: Build Signed Release APK

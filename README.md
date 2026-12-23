@@ -155,7 +155,7 @@ app/src/main/java/com/example/
   - **無障礙 48dp 觸控補齊**：為統計頁自訂時間跨距清除鈕與課表學期／星期膠囊補齊最小 `48.dp` 觸控範圍。
   - **小工具與快捷圖塊互動升級**：桌面小工具的每筆待辦現在可直接點擊開啟並綁定該任務的番茄鐘；系統快捷圖塊（Quick Settings Tile）支援直接切換計時開始／暫停並顯示剩餘時間與狀態。
   - **M3 Expressive 分割按鈕與共享轉場**：時程右下角「新增排程」升級為 `SplitButtonLayout`（一鍵展開批次匯入與類型管理），並以 `SharedTransitionLayout` 串接任務專注按鈕與番茄鐘關聯任務的視覺轉場。
-  - **大型檔案拆分與系統備份規則**：拆細設定頁區塊（`SyncAppearanceSection`、`SyncCalendarSection`、`SyncPomodoroAndBackupSection`）與 `ScheduleViewModel` 委託類別（`ScheduleBatchImportDelegate`、`ScheduleCalendarDelegate`）；完善 `data_extraction_rules.xml`、`backup_rules.xml`（自動排除過期計時暫存）與 `proguard-rules.pro`。
+  - **大型檔案拆分與系統備份規則**：拆細設定頁區塊（`SyncAppearanceSection`、`SyncCalendarSection`、`SyncPomodoroAndBackupSection`）與 `ScheduleViewModel` 委託類別（`ScheduleBatchImportDelegate`、`ScheduleCalendarDelegate`）；完善 `data_extraction_rules.xml`、`backup_rules.xml`（採白名單僅備份資料庫與偏好設定，自動排除過期計時暫存）與 `proguard-rules.pro`。
   - **測試補強**：新增 `StudyPlannerEnhancementsTest.kt` 驗證小工具 Intent、快捷圖塊直接控制、自動備份排程、分割按鈕、共享轉場與 48dp 觸控目標。
 
 ## 待處理後續事項

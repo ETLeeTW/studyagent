@@ -223,7 +223,7 @@
   - **Widget 與 Quick Settings Tile 互動升級**：`StudyPlannerWidget` 每筆待辦可直接點擊帶 `EXTRA_POMODORO_TASK_ID` 與唯一 URI 開啟綁定該任務的番茄鐘；`PomodoroTileService` 支援直接切換計時開始／暫停並顯示剩餘時間與狀態。
   - **M3 Expressive SplitButton 與共享轉場**：`ScheduleScreen` 右下角升級為 `SplitButtonLayout`（`add_task_fab` + `add_task_split_menu_button` 展開 `split_menu_batch_import`／`split_menu_categories`）；`StudyPlannerApp` 透過 `SharedTransitionLayout` 與 `SharedTransitionLocals.kt`（`studySharedBounds`）串接時程任務專注鈕與番茄鐘關聯任務。
   - **大型檔案拆分**：將 `SyncSections.kt` 拆為 `SyncAppearanceSection.kt`、`SyncCalendarSection.kt`、`SyncPomodoroAndBackupSection.kt`；將 `ScheduleViewModel.kt` 批次匯入與日曆／甘特圖邏輯抽至 `ScheduleBatchImportDelegate.kt` 與 `ScheduleCalendarDelegate.kt`。
-  - **系統備份規則與 ProGuard**：補齊 `res/xml/data_extraction_rules.xml` 與 `backup_rules.xml`（納入 `study_planner.db` 與 `study_planner_prefs.preferences_pb`，排除 `pomodoro_timer_state.preferences_pb`），並於 `proguard-rules.pro` 補齊 Worker／Receiver／Service／Widget keep 規則。
+  - **系統備份規則與 ProGuard**：補齊 `res/xml/data_extraction_rules.xml` 與 `backup_rules.xml`（以白名單 `<include>` 僅納入 `study_planner.db` 與 `study_planner_prefs.preferences_pb`，自動排除過期的 `pomodoro_timer_state.preferences_pb` 並通過 `FullBackupContent` Lint 檢查），並於 `proguard-rules.pro` 補齊 Worker／Receiver／Service／Widget keep 規則。
   - **新增測試**：新增 `app/src/test/java/com/example/StudyPlannerEnhancementsTest.kt` 驗證 Widget Intent、Tile Service、AutoBackupScheduler、SplitButton、SharedTransition 與 48dp 觸控目標。
 
 ## 待處理後續事項

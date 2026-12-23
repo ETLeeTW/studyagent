@@ -1,0 +1,31 @@
+﻿2026-12-23T06:02:05.6399815Z ##[group]Run actions/setup-java@v5
+2026-12-23T06:02:05.6400080Z with:
+2026-12-23T06:02:05.6400254Z   distribution: temurin
+2026-12-23T06:02:05.6400443Z   java-version: 21
+2026-12-23T06:02:05.6400617Z   java-package: jdk
+2026-12-23T06:02:05.6400804Z   check-latest: false
+2026-12-23T06:02:05.6401243Z   set-default: true
+2026-12-23T06:02:05.6401435Z   verify-signature: false
+2026-12-23T06:02:05.6401632Z   server-id: github
+2026-12-23T06:02:05.6401818Z   server-username: GITHUB_ACTOR
+2026-12-23T06:02:05.6402038Z   server-password: GITHUB_TOKEN
+2026-12-23T06:02:05.6402253Z   overwrite-settings: true
+2026-12-23T06:02:05.6402446Z   job-status: success
+2026-12-23T06:02:05.6404516Z   token: ***
+2026-12-23T06:02:05.6404717Z   show-download-progress: false
+2026-12-23T06:02:05.6404934Z ##[endgroup]
+2026-12-23T06:02:05.7632398Z ##[group]Installed distributions
+2026-12-23T06:02:05.7779434Z Resolved Java 21.0.13+2 from tool-cache
+2026-12-23T06:02:05.7779906Z Setting Java 21.0.13+2 as the default
+2026-12-23T06:02:05.7788011Z Creating toolchains.xml for JDK version 21 from temurin
+2026-12-23T06:02:05.7841593Z Writing to /home/runner/.m2/toolchains.xml
+2026-12-23T06:02:05.7841980Z 
+2026-12-23T06:02:05.7842215Z Java configuration:
+2026-12-23T06:02:05.7842543Z   Distribution: temurin
+2026-12-23T06:02:05.7842850Z   Version: 21.0.13+2
+2026-12-23T06:02:05.7843304Z   Path: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/21.0.13-2/x64
+2026-12-23T06:02:05.7843679Z 
+2026-12-23T06:02:05.7844073Z ##[endgroup]
+2026-12-23T06:02:05.7876722Z Creating settings.xml with server-id: github
+2026-12-23T06:02:05.7877250Z Writing to /home/runner/.m2/settings.xml
+2026-12-23T06:02:05.7878205Z Configured MAVEN_ARGS to include -ntp to suppress Maven transfer progress logs. Set 'show-download-progress: true' to keep the download progress output.

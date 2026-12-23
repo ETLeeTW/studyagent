@@ -1,0 +1,8 @@
+2026-12-23T06:01:54.3710000Z Requested labels: ubuntu-latest
+2026-12-23T06:01:54.3710000Z Job defined at: ETLeeTW/studyagent/.github/workflows/android-release.yml@refs/heads/main
+2026-12-23T06:01:54.3710000Z Waiting for a runner to pick up this job...
+2026-12-23T06:01:54.3690000Z Evaluating build_release_apk.if
+2026-12-23T06:01:54.3690000Z Evaluating: success()
+2026-12-23T06:01:54.3690000Z Result: true
+2026-12-23T06:01:54.9140000Z Job is waiting for a hosted runner to come online.
+2026-12-23T06:01:55.0640000Z Job is about to start running on the hosted runner: GitHub Actions 1000000277

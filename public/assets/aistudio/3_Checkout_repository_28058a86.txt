@@ -1,0 +1,73 @@
+﻿2026-12-23T06:02:05.0002477Z ##[group]Run actions/checkout@v5
+2026-12-23T06:02:05.0002820Z with:
+2026-12-23T06:02:05.0003055Z   repository: ETLeeTW/studyagent
+2026-12-23T06:02:05.0005409Z   token: ***
+2026-12-23T06:02:05.0005890Z   ssh-strict: true
+2026-12-23T06:02:05.0006133Z   ssh-user: git
+2026-12-23T06:02:05.0006364Z   persist-credentials: true
+2026-12-23T06:02:05.0006607Z   clean: true
+2026-12-23T06:02:05.0006834Z   sparse-checkout-cone-mode: true
+2026-12-23T06:02:05.0007203Z   fetch-depth: 1
+2026-12-23T06:02:05.0007425Z   fetch-tags: false
+2026-12-23T06:02:05.0007645Z   show-progress: true
+2026-12-23T06:02:05.0007864Z   lfs: false
+2026-12-23T06:02:05.0008081Z   submodules: false
+2026-12-23T06:02:05.0008303Z   set-safe-directory: true
+2026-12-23T06:02:05.0008562Z   allow-unsafe-pr-checkout: false
+2026-12-23T06:02:05.0008820Z ##[endgroup]
+2026-12-23T06:02:05.0878181Z Syncing repository: ETLeeTW/studyagent
+2026-12-23T06:02:05.0880095Z ##[group]Getting Git version info
+2026-12-23T06:02:05.0880733Z Working directory is '/home/runner/work/studyagent/studyagent'
+2026-12-23T06:02:05.0881897Z [command]/usr/bin/git version
+2026-12-23T06:02:05.0912978Z git version 2.56.1
+2026-12-23T06:02:05.0929281Z ##[endgroup]
+2026-12-23T06:02:05.0952752Z Temporarily overriding HOME='/home/runner/work/_temp/b00e747d-5dc6-47fb-9e5c-2702ebe3f4ae' before making global git config changes
+2026-12-23T06:02:05.0954207Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-23T06:02:05.0957660Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/studyagent/studyagent
+2026-12-23T06:02:05.1016389Z Deleting the contents of '/home/runner/work/studyagent/studyagent'
+2026-12-23T06:02:05.1032450Z ##[group]Initializing the repository
+2026-12-23T06:02:05.1033747Z [command]/usr/bin/git init /home/runner/work/studyagent/studyagent
+2026-12-23T06:02:05.1129635Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-23T06:02:05.1130585Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-23T06:02:05.1131649Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-23T06:02:05.1132371Z hint: call:
+2026-12-23T06:02:05.1132784Z hint:
+2026-12-23T06:02:05.1133258Z hint: 	git config --global init.defaultBranch <name>
+2026-12-23T06:02:05.1133864Z hint:
+2026-12-23T06:02:05.1134442Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-23T06:02:05.1135348Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-23T06:02:05.1136081Z hint:
+2026-12-23T06:02:05.1136545Z hint: 	git branch -m <name>
+2026-12-23T06:02:05.1137067Z hint:
+2026-12-23T06:02:05.1137601Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-23T06:02:05.1138529Z Initialized empty Git repository in /home/runner/work/studyagent/studyagent/.git/
+2026-12-23T06:02:05.1142988Z [command]/usr/bin/git remote add origin https://github.com/ETLeeTW/studyagent
+2026-12-23T06:02:05.1187222Z ##[endgroup]
+2026-12-23T06:02:05.1187720Z ##[group]Disabling automatic garbage collection
+2026-12-23T06:02:05.1190817Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-23T06:02:05.1230182Z ##[endgroup]
+2026-12-23T06:02:05.1230786Z ##[group]Setting up auth
+2026-12-23T06:02:05.1242779Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T06:02:05.1285175Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-23T06:02:05.1651979Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T06:02:05.1682247Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-23T06:02:05.1919407Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T06:02:05.1948947Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-23T06:02:05.2183012Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-23T06:02:05.2218207Z ##[endgroup]
+2026-12-23T06:02:05.2218865Z ##[group]Fetching the repository
+2026-12-23T06:02:05.2225800Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +dbbef0bfe808c491a65144a067c2b60e23374600:refs/remotes/origin/main
+2026-12-23T06:02:05.5838281Z From https://github.com/ETLeeTW/studyagent
+2026-12-23T06:02:05.5839525Z  * [new ref]         dbbef0bfe808c491a65144a067c2b60e23374600 -> origin/main
+2026-12-23T06:02:05.5842898Z ##[endgroup]
+2026-12-23T06:02:05.5843642Z ##[group]Determining the checkout info
+2026-12-23T06:02:05.5845494Z ##[endgroup]
+2026-12-23T06:02:05.5851103Z [command]/usr/bin/git sparse-checkout disable
+2026-12-23T06:02:05.5896695Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-23T06:02:05.5923855Z ##[group]Checking out the ref
+2026-12-23T06:02:05.5928014Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-23T06:02:05.6135409Z Switched to a new branch 'main'
+2026-12-23T06:02:05.6139318Z branch 'main' set up to track 'origin/main'.
+2026-12-23T06:02:05.6145432Z ##[endgroup]
+2026-12-23T06:02:05.6186747Z [command]/usr/bin/git log -1 --format=%H
+2026-12-23T06:02:05.6210698Z dbbef0bfe808c491a65144a067c2b60e23374600
