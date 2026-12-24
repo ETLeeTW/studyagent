@@ -39,12 +39,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -195,7 +197,6 @@ fun ScheduleScreen(
   var showCategoryManagerSheet by remember { mutableStateOf(false) }
   var showBatchEditSheet by remember { mutableStateOf(false) }
   var showBatchDeleteConfirm by remember { mutableStateOf(false) }
-  var showSmartGapSheet by remember { mutableStateOf(false) }
   var showOnboardingSheet by remember { mutableStateOf(false) }
   var calendarDayLimit by remember(uiState.selectedDateKey) { mutableIntStateOf(CALENDAR_DAY_PAGE_SIZE) }
   var toolbarExpanded by rememberSaveable { mutableStateOf(true) }
@@ -257,7 +258,26 @@ fun ScheduleScreen(
   }
 
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-  val isToolbarExpanded = scrollBehavior.state.collapsedFraction < 0.35f
+  val listState = rememberLazyListState()
+  val todayListState = rememberLazyListState()
+  val calendarListState = rememberLazyListState()
+  val ganttListState = rememberLazyListState()
+  val listStateForMode: (ScheduleViewMode) -> androidx.compose.foundation.lazy.LazyListState = { mode ->
+    when (mode) {
+      ScheduleViewMode.TODAY -> todayListState
+      ScheduleViewMode.LIST -> listState
+      ScheduleViewMode.CALENDAR -> calendarListState
+      ScheduleViewMode.GANTT -> ganttListState
+    }
+  }
+  val currentListState = listStateForMode(uiState.viewMode)
+  val isScrolledDown by
+    remember(currentListState) {
+      derivedStateOf {
+        currentListState.firstVisibleItemIndex > 0 || currentListState.firstVisibleItemScrollOffset > 64
+      }
+    }
+  val isToolbarExpanded = scrollBehavior.state.collapsedFraction < 0.35f && !isScrolledDown
 
   Scaffold(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -382,18 +402,17 @@ fun ScheduleScreen(
         AnimatedContent(
           targetState = uiState.viewMode,
           transitionSpec = {
-            (fadeIn(animationSpec = tween(220)) +
-              slideInVertically(animationSpec = ExpressiveMotion.spatialSpring()) { it / 18 })
-              .togetherWith(fadeOut(animationSpec = tween(150)))
+            fadeIn(animationSpec = tween(180)).togetherWith(fadeOut(animationSpec = tween(130)))
           },
           label = "schedule_view_mode_transition",
           modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { viewMode ->
           LazyColumn(
+            state = listStateForMode(viewMode),
             modifier =
               Modifier.fillMaxSize()
                 .testTag("schedule_lazy_column"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 128.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 136.dp),
             verticalArrangement = Arrangement.spacedBy(if (viewMode == ScheduleViewMode.GANTT) 12.dp else 3.dp),
           ) {
           when (viewMode) {
@@ -425,8 +444,7 @@ fun ScheduleScreen(
 
               if (uiState.nextClassInfo != null ||
                   uiState.upcomingExams.isNotEmpty() ||
-                  uiState.overdueCount > 0 ||
-                  uiState.smartGapSuggestions.isNotEmpty()
+                  uiState.overdueCount > 0
               ) {
                 item(key = "list_today_cross_module") {
                   Box(modifier = Modifier.padding(bottom = 9.dp)) {
@@ -435,7 +453,6 @@ fun ScheduleScreen(
                       upcomingExams = uiState.upcomingExams,
                       semesterWeekNumber = uiState.semesterWeekNumber,
                       overdueCount = uiState.overdueCount,
-                      smartGapCount = uiState.smartGapSuggestions.size,
                       onOpenTimetable = onNavigateToTimetable,
                       onExamClick = { examTask ->
                         editingTask = examTask
@@ -446,7 +463,6 @@ fun ScheduleScreen(
                         showTaskSheet = true
                       },
                       onRescheduleAllOverdue = viewModel::rescheduleAllOverdueTasks,
-                      onOpenSmartGapSheet = { showSmartGapSheet = true },
                     )
                   }
                 }
@@ -580,7 +596,6 @@ fun ScheduleScreen(
             ScheduleViewMode.TODAY -> {
               todayTimelineItems(
                 uiState = uiState,
-                onOpenSmartGapSheet = { showSmartGapSheet = true },
                 onToggleTaskComplete = viewModel::toggleTaskCompleted,
                 onTaskClick = { task ->
                   editingTask = task
@@ -629,6 +644,7 @@ fun ScheduleScreen(
                 },
                 onTaskLongClick = { task -> viewModel.enterSelectionMode(task.id) },
                 onDeleteTask = { task -> viewModel.deleteTask(task) },
+                onShiftTaskDates = viewModel::shiftTaskDatesByDays,
                 dayItemLimit = calendarDayLimit,
                 onLoadMoreDayItems = { calendarDayLimit += CALENDAR_DAY_PAGE_SIZE },
                 onCollapseDayItems = { calendarDayLimit = CALENDAR_DAY_PAGE_SIZE },
@@ -652,6 +668,7 @@ fun ScheduleScreen(
                   }
                 },
                 onTaskLongClick = { task -> viewModel.enterSelectionMode(task.id) },
+                onShiftTaskDates = viewModel::shiftTaskDatesByDays,
                 onAddTask = {
                   editingTask = null
                   openBatchImportOnSheet = false
@@ -732,11 +749,13 @@ fun ScheduleScreen(
                 toolbarContentColor = MaterialTheme.colorScheme.onSurface,
               ),
           ) {
-            IconButton(
-              onClick = { showFilterSheet = true },
-              modifier = Modifier.testTag("toolbar_filter_button"),
-            ) {
-              Icon(imageVector = Icons.Default.FilterList, contentDescription = "進階篩選排程")
+            if (uiState.viewMode != ScheduleViewMode.LIST) {
+              IconButton(
+                onClick = { showFilterSheet = true },
+                modifier = Modifier.testTag("toolbar_filter_button"),
+              ) {
+                Icon(imageVector = Icons.Default.FilterList, contentDescription = "進階篩選排程")
+              }
             }
             IconButton(
               onClick = { showCategoryManagerSheet = true },
@@ -822,7 +841,7 @@ fun ScheduleScreen(
               onDismissRequest = { fabMenuExpanded = false },
             ) {
               DropdownMenuItem(
-                text = { Text("批次匯入 (CSV / JSON)") },
+                text = { Text("批次匯入（CSV / JSON）") },
                 leadingIcon = { Icon(imageVector = Icons.Default.UploadFile, contentDescription = null) },
                 onClick = {
                   fabMenuExpanded = false
@@ -840,6 +859,15 @@ fun ScheduleScreen(
                   showCategoryManagerSheet = true
                 },
                 modifier = Modifier.testTag("split_menu_categories"),
+              )
+              DropdownMenuItem(
+                text = { Text("掃描並清理重複排程") },
+                leadingIcon = { Icon(imageVector = Icons.Default.CleaningServices, contentDescription = null) },
+                onClick = {
+                  fabMenuExpanded = false
+                  viewModel.scanAndCleanDuplicateTasks()
+                },
+                modifier = Modifier.testTag("scan_duplicate_tasks_button"),
               )
             }
           }
@@ -893,6 +921,9 @@ fun ScheduleScreen(
       prefillStartMillis = prefillStartForEditor,
       prefillDueMillis = prefillDueForEditor,
       initialBatchImport = openBatchImportOnSheet,
+      templates = uiState.taskTemplates,
+      onSaveAsTemplate = viewModel::saveCustomTemplate,
+      onDeleteTemplate = viewModel::deleteTaskTemplate,
       importState = importState,
       onImportInputChange = viewModel::updateImportInput,
       onSelectImportFormat = viewModel::selectImportFormat,
@@ -956,17 +987,6 @@ fun ScheduleScreen(
         prefillStartForEditor = null
         prefillDueForEditor = null
       },
-    )
-  }
-
-  if (showSmartGapSheet) {
-    SmartGapScheduleBottomSheet(
-      suggestions = uiState.smartGapSuggestions,
-      onApply = { chosen ->
-        viewModel.applySmartGapSuggestions(chosen)
-        showSmartGapSheet = false
-      },
-      onDismiss = { showSmartGapSheet = false },
     )
   }
 

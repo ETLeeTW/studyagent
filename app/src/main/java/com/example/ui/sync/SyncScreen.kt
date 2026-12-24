@@ -305,19 +305,11 @@ fun SyncScreen(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
           ) {
-            LiveUpdateSettingsCard(
+            PermissionsStatusCard(
+              hasCalendarPermissions = uiState.hasPermissions,
               hasNotificationPermission = hasNotificationPermission,
               canPostPromoted = canPostPromoted,
-              onRequestNotificationPermission = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-              },
-              onOpenPromotionSettings = { PomodoroNotificationHelper.openPromotionSettings(context) },
-            )
-            CalendarPermissionCard(
-              hasPermissions = uiState.hasPermissions,
-              onRequestPermission = {
+              onRequestCalendarPermission = {
                 permissionLauncher.launch(
                   arrayOf(
                     Manifest.permission.READ_CALENDAR,
@@ -325,6 +317,12 @@ fun SyncScreen(
                   )
                 )
               },
+              onRequestNotificationPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+              },
+              onOpenPromotionSettings = { PomodoroNotificationHelper.openPromotionSettings(context) },
             )
             CalendarSyncSettingsSection(
               uiState = uiState,
@@ -411,24 +409,12 @@ fun SyncScreen(
             )
           }
 
-          item(key = "live_update_settings_card") {
-            LiveUpdateSettingsCard(
+          item(key = "permissions_status_card") {
+            PermissionsStatusCard(
+              hasCalendarPermissions = uiState.hasPermissions,
               hasNotificationPermission = hasNotificationPermission,
               canPostPromoted = canPostPromoted,
-              onRequestNotificationPermission = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-              },
-              onOpenPromotionSettings = { PomodoroNotificationHelper.openPromotionSettings(context) },
-              modifier = Modifier.animateItem(),
-            )
-          }
-
-          item(key = "calendar_permission_card") {
-            CalendarPermissionCard(
-              hasPermissions = uiState.hasPermissions,
-              onRequestPermission = {
+              onRequestCalendarPermission = {
                 permissionLauncher.launch(
                   arrayOf(
                     Manifest.permission.READ_CALENDAR,
@@ -436,6 +422,12 @@ fun SyncScreen(
                   )
                 )
               },
+              onRequestNotificationPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+              },
+              onOpenPromotionSettings = { PomodoroNotificationHelper.openPromotionSettings(context) },
               modifier = Modifier.animateItem(),
             )
           }

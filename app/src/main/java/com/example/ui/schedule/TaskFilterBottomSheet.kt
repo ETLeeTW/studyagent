@@ -389,10 +389,15 @@ fun TaskFilterBottomSheet(
               verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
               availableCourses.forEach { course ->
+                val normalizedLabel =
+                  course.trim()
+                    .replace('(', '（')
+                    .replace(')', '）')
+                    .replace(Regex("\\s+（"), "（")
                 FilterChip(
                   selected = course in filterState.selectedCourses,
                   onClick = { onToggleCourse(course) },
-                  label = { Text(course) },
+                  label = { Text(normalizedLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                   modifier = Modifier.testTag("filter_course_$course"),
                 )
               }
@@ -435,14 +440,7 @@ fun TaskFilterBottomSheet(
         Spacer(modifier = Modifier.height(4.dp))
       }
 
-      if (onScanDuplicates != null) {
-        androidx.compose.material3.OutlinedButton(
-          onClick = onScanDuplicates,
-          modifier = Modifier.fillMaxWidth().testTag("scan_duplicate_tasks_button"),
-        ) {
-          Text("掃描並清理重複排程")
-        }
-      }
+      // Duplicate cleanup moved out of filter sheet into Schedule action menu.
 
       Button(
         onClick = onDismiss,

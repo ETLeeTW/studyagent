@@ -185,12 +185,6 @@ internal fun ScheduleOverviewCard(
         }
       }
 
-      ExpressiveWavyProgressBar(
-        progress = progress,
-        activeColor = MaterialTheme.colorScheme.primary,
-        trackColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f),
-      )
-
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -260,13 +254,11 @@ internal fun TodayCrossModuleCard(
   upcomingExams: List<ExamCountdownItem>,
   semesterWeekNumber: Int?,
   overdueCount: Int,
-  smartGapCount: Int = 0,
   onOpenTimetable: () -> Unit,
   onExamClick: (StudyTaskEntity) -> Unit,
   onRescheduleAllOverdue: () -> Unit,
-  onOpenSmartGapSheet: () -> Unit = {},
 ) {
-  if (nextClassInfo == null && upcomingExams.isEmpty() && overdueCount <= 0 && smartGapCount <= 0) return
+  if (nextClassInfo == null && upcomingExams.isEmpty() && overdueCount <= 0) return
 
   Surface(
     modifier = Modifier.fillMaxWidth().testTag("today_cross_module_card"),
@@ -349,7 +341,7 @@ internal fun TodayCrossModuleCard(
         }
       }
 
-      if (upcomingExams.isNotEmpty() || overdueCount > 0 || smartGapCount > 0) {
+      if (upcomingExams.isNotEmpty() || overdueCount > 0) {
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -385,13 +377,6 @@ internal fun TodayCrossModuleCard(
               },
               label = { Text("順延 $overdueCount 筆逾期任務") },
               modifier = Modifier.testTag("reschedule_all_overdue_button"),
-            )
-          }
-          if (smartGapCount > 0) {
-            AssistChip(
-              onClick = onOpenSmartGapSheet,
-              label = { Text("智慧排入空堂（$smartGapCount 建議）") },
-              modifier = Modifier.testTag("cross_module_smart_gap_button"),
             )
           }
         }
@@ -548,64 +533,55 @@ internal fun StudyTaskRowContent(
             )
           }
 
-          val prioShape =
-            when (task.priority) {
-              com.example.data.model.TaskPriority.HIGH -> RoundedCornerShape(50)
-              com.example.data.model.TaskPriority.MEDIUM -> RoundedCornerShape(8.dp)
-              com.example.data.model.TaskPriority.LOW -> RoundedCornerShape(4.dp)
-            }
-          val prioIcon =
-            when (task.priority) {
-              com.example.data.model.TaskPriority.HIGH -> Icons.Default.PriorityHigh
-              com.example.data.model.TaskPriority.MEDIUM -> Icons.Default.DragHandle
-              com.example.data.model.TaskPriority.LOW -> Icons.Default.ArrowDownward
-            }
-          val prioContainerColor =
-            when (task.priority) {
-              com.example.data.model.TaskPriority.HIGH -> MaterialTheme.colorScheme.errorContainer
-              com.example.data.model.TaskPriority.MEDIUM -> MaterialTheme.colorScheme.tertiaryContainer
-              com.example.data.model.TaskPriority.LOW -> MaterialTheme.colorScheme.surfaceContainerHighest
-            }
-          val prioContentColor =
-            when (task.priority) {
-              com.example.data.model.TaskPriority.HIGH -> MaterialTheme.colorScheme.onErrorContainer
-              com.example.data.model.TaskPriority.MEDIUM -> MaterialTheme.colorScheme.onTertiaryContainer
-              com.example.data.model.TaskPriority.LOW -> MaterialTheme.colorScheme.onSurfaceVariant
-            }
-          val prioBorder =
-            when (task.priority) {
-              com.example.data.model.TaskPriority.HIGH -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
-              com.example.data.model.TaskPriority.MEDIUM -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
-              com.example.data.model.TaskPriority.LOW -> null
-            }
-          Surface(
-            shape = prioShape,
-            color = prioContainerColor,
-            border = prioBorder,
-            modifier =
-              Modifier.semantics {
-                contentDescription = "優先度：${task.priority.label}"
-              },
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(2.dp),
-              modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+          if (task.priority != com.example.data.model.TaskPriority.LOW) {
+            val prioShape =
+              when (task.priority) {
+                com.example.data.model.TaskPriority.HIGH -> RoundedCornerShape(8.dp)
+                else -> RoundedCornerShape(6.dp)
+              }
+            val prioIcon =
+              when (task.priority) {
+                com.example.data.model.TaskPriority.HIGH -> Icons.Default.PriorityHigh
+                else -> Icons.Default.DragHandle
+              }
+            val prioContainerColor =
+              when (task.priority) {
+                com.example.data.model.TaskPriority.HIGH -> MaterialTheme.colorScheme.errorContainer
+                else -> MaterialTheme.colorScheme.secondaryContainer
+              }
+            val prioContentColor =
+              when (task.priority) {
+                com.example.data.model.TaskPriority.HIGH -> MaterialTheme.colorScheme.onErrorContainer
+                else -> MaterialTheme.colorScheme.onSecondaryContainer
+              }
+            Surface(
+              shape = prioShape,
+              color = prioContainerColor,
+              modifier =
+                Modifier.semantics {
+                  contentDescription = "優先度：${task.priority.label}"
+                },
             ) {
-              Icon(
-                imageVector = prioIcon,
-                contentDescription = null,
-                tint = prioContentColor,
-                modifier = Modifier.size(12.dp),
-              )
-              Text(
-                text = task.priority.label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight =
-                  if (task.priority == com.example.data.model.TaskPriority.HIGH) FontWeight.Bold
-                  else FontWeight.SemiBold,
-                color = prioContentColor,
-              )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+              ) {
+                Icon(
+                  imageVector = prioIcon,
+                  contentDescription = null,
+                  tint = prioContentColor,
+                  modifier = Modifier.size(12.dp),
+                )
+                Text(
+                  text = task.priority.label,
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight =
+                    if (task.priority == com.example.data.model.TaskPriority.HIGH) FontWeight.Bold
+                    else FontWeight.SemiBold,
+                  color = prioContentColor,
+                )
+              }
             }
           }
 
@@ -789,8 +765,9 @@ internal fun StudyTaskRowContent(
         }
 
         Row(
+          modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Icon(
             imageVector = Icons.Default.Schedule,
@@ -806,6 +783,9 @@ internal fun StudyTaskRowContent(
             color =
               if (isOverdue) MaterialTheme.colorScheme.error
               else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
           )
           if (task.calendarEventId != null) {
             Icon(
@@ -828,7 +808,7 @@ internal fun StudyTaskRowContent(
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
               ) {
                 Icon(
                   imageVector = Icons.Default.Update,
@@ -841,6 +821,8 @@ internal fun StudyTaskRowContent(
                   style = MaterialTheme.typography.labelSmall,
                   fontWeight = FontWeight.Bold,
                   color = MaterialTheme.colorScheme.onErrorContainer,
+                  maxLines = 1,
+                  softWrap = false,
                 )
               }
             }

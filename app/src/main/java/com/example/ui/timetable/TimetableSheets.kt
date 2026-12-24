@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddTask
@@ -23,11 +24,13 @@ import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Button
@@ -256,6 +259,7 @@ internal fun CourseDetailBottomSheet(
   onEditCourse: () -> Unit,
   onDeleteCourse: () -> Unit,
   onCreateTaskForCourse: (String) -> Unit,
+  onStartPomodoroForCourse: (courseName: String, taskId: Long?) -> Unit = { _, _ -> },
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -504,35 +508,45 @@ internal fun CourseDetailBottomSheet(
             Surface(
               shape = RoundedCornerShape(10.dp),
               color = MaterialTheme.colorScheme.surfaceContainer,
-              modifier = Modifier.fillMaxWidth(),
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable { onStartPomodoroForCourse(course.courseName, task.id) }
+                  .testTag("course_task_start_pomodoro_${task.id}"),
             ) {
               Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Text(
-                  text = task.title,
-                  style = MaterialTheme.typography.bodyMedium,
-                  fontWeight = FontWeight.SemiBold,
-                  modifier = Modifier.weight(1f),
-                )
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Schedule,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
+                Column(modifier = Modifier.weight(1f)) {
                   Text(
-                    text = StudyFormatters.formatDateTime(task.dueTimeMillis),
-                    style = MonoBadgeTextStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = task.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
                   )
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.Schedule,
+                      contentDescription = null,
+                      modifier = Modifier.size(13.dp),
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                      text = StudyFormatters.formatDateTime(task.dueTimeMillis),
+                      style = MonoBadgeTextStyle,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
                 }
+                Icon(
+                  imageVector = Icons.Default.PlayArrow,
+                  contentDescription = "從此任務啟動番茄鐘",
+                  tint = MaterialTheme.colorScheme.primary,
+                )
               }
             }
           }
@@ -541,25 +555,43 @@ internal fun CourseDetailBottomSheet(
 
       HorizontalDivider()
 
-      Row(
+      Column(
         modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        OutlinedButton(
-          onClick = onEditCourse,
-          modifier = Modifier.weight(1f).testTag("course_detail_edit_button"),
+        Button(
+          onClick = {
+            onStartPomodoroForCourse(course.courseName, unfinishedTasks.firstOrNull()?.id)
+          },
+          modifier = Modifier.fillMaxWidth().testTag("course_detail_start_pomodoro_button"),
         ) {
-          Icon(imageVector = Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+          Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(6.dp))
-          Text("編輯課程")
+          Text(
+            if (unfinishedTasks.isNotEmpty()) "從該科啟動番茄鐘（${unfinishedTasks.first().title}）"
+            else "從「${course.courseName}」啟動番茄鐘"
+          )
         }
-        FilledTonalButton(
-          onClick = { onCreateTaskForCourse(course.courseName) },
-          modifier = Modifier.weight(1f).testTag("course_detail_add_task_button"),
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Icon(imageVector = Icons.Default.AddTask, contentDescription = null, modifier = Modifier.size(16.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("新增作業")
+          OutlinedButton(
+            onClick = onEditCourse,
+            modifier = Modifier.weight(1f).testTag("course_detail_edit_button"),
+          ) {
+            Icon(imageVector = Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("編輯課程")
+          }
+          FilledTonalButton(
+            onClick = { onCreateTaskForCourse(course.courseName) },
+            modifier = Modifier.weight(1f).testTag("course_detail_add_task_button"),
+          ) {
+            Icon(imageVector = Icons.Default.AddTask, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("新增作業／考試")
+          }
         }
       }
     }

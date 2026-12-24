@@ -8,6 +8,7 @@ import com.example.StudyPlannerApplication
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
+import com.example.data.model.DistractionReason
 import com.example.data.model.PomodoroMode
 import com.example.data.model.SyncPreferencesState
 import com.example.data.repository.StudyRepository
@@ -17,6 +18,7 @@ import com.example.domain.NotesChecklistCodec
 import com.example.domain.SessionDeviationSummary
 import com.example.domain.breakOnly
 import com.example.domain.focusOnly
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -57,6 +59,8 @@ data class PomodoroUiState(
   val dndReminderEnabled: Boolean = false,
   val keepScreenOn: Boolean = true,
   val strictFocusEnabled: Boolean = false,
+  val selectedFocusCourseName: String? = null,
+  val todayDistractionCount: Int = 0,
 ) {
   val progress: Float
     get() =
@@ -109,6 +113,8 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
   private val repository = app.repository
   private val controller = app.pomodoroController
 
+  private val selectedFocusCourseFlow = MutableStateFlow<String?>(null)
+
   private val taskCatalogFlow =
     combine(repository.activeTasks, repository.allCategories) { activeTasks, categories ->
       activeTasks to categories
@@ -122,15 +128,25 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
       allTodaySessions to allSessions
     }
 
+  private val focusExtrasFlow =
+    combine(
+      repository.syncPreferences,
+      selectedFocusCourseFlow,
+      repository.allDistractionLogs,
+    ) { prefs, focusCourse, distractions ->
+      Triple(prefs, focusCourse, distractions)
+    }
+
   val uiState: StateFlow<PomodoroUiState> =
     combine(
         controller.state,
         taskCatalogFlow,
         sessionCatalogFlow,
-        repository.syncPreferences,
-      ) { snapshot, taskCatalog, sessionCatalog, prefs ->
+        focusExtrasFlow,
+      ) { snapshot, taskCatalog, sessionCatalog, extras ->
         val (allActiveTasks, categories) = taskCatalog
         val (allTodaySessions, allSessions) = sessionCatalog
+        val (prefs, focusCourse, allDistractions) = extras
 
         val unfinished = allActiveTasks.filter { !it.isCompleted }
         val matchedTask = unfinished.firstOrNull { it.id == snapshot.boundTaskId }
@@ -154,6 +170,8 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
           } else {
             0
           }
+        val todayKey = StudyRepository.todayDateKey()
+        val todayDistractions = allDistractions.count { it.dateKey == todayKey }
         PomodoroUiState(
           mode = snapshot.mode,
           focusDurationMinutes = snapshot.focusDurationMinutes,
@@ -189,6 +207,8 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
           dndReminderEnabled = prefs.pomodoroDndReminderEnabled,
           keepScreenOn = prefs.pomodoroKeepScreenOn,
           strictFocusEnabled = prefs.pomodoroStrictFocusEnabled,
+          selectedFocusCourseName = if (matchedTask == null) focusCourse else null,
+          todayDistractionCount = todayDistractions,
         )
       }
       .stateIn(
@@ -254,11 +274,42 @@ class PomodoroViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun bindTask(task: StudyTaskEntity?) {
+    if (task != null) {
+      selectedFocusCourseFlow.value = null
+    }
     controller.bindTask(task?.id, task?.title)
   }
 
   fun bindTaskById(taskId: Long?) {
+    if (taskId != null) {
+      selectedFocusCourseFlow.value = null
+    }
     controller.bindTaskById(taskId)
+  }
+
+  fun preselectCourseForFocus(courseName: String) {
+    val clean = courseName.trim()
+    selectedFocusCourseFlow.value = clean.ifBlank { null }
+    if (!uiState.value.hasRecordedProgress) {
+      controller.bindTask(null, clean.ifBlank { null })
+      controller.selectMode(PomodoroMode.FOCUS)
+    }
+  }
+
+  fun logDistraction(reason: DistractionReason, note: String = "") {
+    val current = uiState.value
+    val boundTask = current.boundTask
+    val courseName =
+      boundTask?.courseName?.takeIf { it.isNotBlank() } ?: current.selectedFocusCourseName.orEmpty()
+    viewModelScope.launch {
+      repository.logDistraction(
+        reason = reason,
+        taskId = boundTask?.id,
+        taskTitleSnapshot = boundTask?.title.orEmpty(),
+        courseName = courseName,
+        note = note,
+      )
+    }
   }
 
   fun startOrPause() {

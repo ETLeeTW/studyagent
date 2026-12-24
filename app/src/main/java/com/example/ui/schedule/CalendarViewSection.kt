@@ -99,6 +99,7 @@ fun LazyListScope.calendarViewItems(
   onTaskClick: (StudyTaskEntity) -> Unit,
   onTaskLongClick: (StudyTaskEntity) -> Unit = {},
   onDeleteTask: (StudyTaskEntity) -> Unit = {},
+  onShiftTaskDates: (StudyTaskEntity, Int) -> Unit = { _, _ -> },
   dayItemLimit: Int = CALENDAR_DAY_PAGE_SIZE,
   onLoadMoreDayItems: () -> Unit = {},
   onCollapseDayItems: () -> Unit = {},
@@ -153,6 +154,7 @@ fun LazyListScope.calendarViewItems(
         hiddenCalendarIds = uiState.syncPreferences.hiddenCalendarIds,
         calendarEvents = uiState.calendarEvents,
         tasks = uiState.allActiveTasks,
+        conflictingTaskIds = uiState.conflictingTaskIds,
         categoriesByKey = uiState.categoriesByKey,
         isLoadingEvents = uiState.isLoadingCalendarEvents,
         onPreviousMonth = onPreviousMonth,
@@ -164,17 +166,21 @@ fun LazyListScope.calendarViewItems(
     }
   }
 
-  val dayEvents =
-    com.example.domain.TaskConflictDetector.deduplicateEventsForDisplay(
-      events = uiState.calendarEvents.filter { event -> eventFallsOnDate(event, uiState.selectedDateKey) },
-      linkedEventIds = uiState.allActiveTasks.mapNotNull { it.calendarEventId }.toSet(),
-    )
-  val linkedEventIds = dayEvents.map { it.id }.toSet()
-  val dayEventSigs = dayEvents.map(com.example.domain.TaskConflictDetector::eventSignature).toSet()
-  val dayTasks =
+  val rawDayTasks =
     uiState.allActiveTasks.filter { task ->
-      if (dateKeyOfMillis(task.startTimeMillis) != uiState.selectedDateKey) return@filter false
-      if (task.calendarEventId != null && task.calendarEventId in linkedEventIds) return@filter false
+      dateKeyOfMillis(task.startTimeMillis) == uiState.selectedDateKey
+    }
+  val dayTasks =
+    rawDayTasks.distinctBy { task ->
+      Triple(
+        task.title.trim().replace('（', '(').replace('）', ')').replace(Regex("\\s+"), "").lowercase(),
+        task.startTimeMillis,
+        task.dueTimeMillis,
+      )
+    }
+  val linkedTaskEventIds = dayTasks.mapNotNull { it.calendarEventId }.toSet()
+  val dayTaskSigs =
+    dayTasks.flatMap { task ->
       val safeEnd =
         if (task.dueTimeMillis > task.startTimeMillis) task.dueTimeMillis
         else task.startTimeMillis + 60 * 60 * 1000L
@@ -189,9 +195,36 @@ fun LazyListScope.calendarViewItems(
           endTimeMillis = safeEnd,
           allDay = false,
         )
-      val formattedSig =
-        rawSig.copy(title = task.calendarTitle(uiState.categoriesByKey).trim())
-      rawSig !in dayEventSigs && formattedSig !in dayEventSigs
+      listOf(rawSig, rawSig.copy(title = task.calendarTitle(uiState.categoriesByKey).trim()))
+    }.toSet()
+  val dayTaskTitleTimes =
+    dayTasks.map { task ->
+      Triple(
+        task.title.trim().replace(Regex("^\\[[^\\]]+]\\s*"), "").replace('（', '(').replace('）', ')').replace(Regex("\\s+"), "").lowercase(),
+        task.startTimeMillis,
+        task.dueTimeMillis,
+      )
+    }
+  val dayEvents =
+    com.example.domain.TaskConflictDetector.deduplicateEventsForDisplay(
+      events = uiState.calendarEvents.filter { event -> eventFallsOnDate(event, uiState.selectedDateKey) },
+      linkedEventIds = uiState.allActiveTasks.mapNotNull { it.calendarEventId }.toSet(),
+    ).filter { event ->
+      if (event.id in linkedTaskEventIds) return@filter false
+      val sig = com.example.domain.TaskConflictDetector.eventSignature(event)
+      if (sig in dayTaskSigs) return@filter false
+      val normTitle =
+        event.title.trim()
+          .replace(Regex("^\\[[^\\]]+]\\s*"), "")
+          .replace('（', '(')
+          .replace('）', ')')
+          .replace(Regex("\\s+"), "")
+          .lowercase()
+      dayTaskTitleTimes.none { (taskTitle, taskStart, taskEnd) ->
+        normTitle == taskTitle &&
+          (event.allDay || kotlin.math.abs(event.startTimeMillis - taskStart) <= 15 * 60_000L ||
+            (event.startTimeMillis < taskEnd && taskStart < event.endTimeMillis))
+      }
     }
 
   val totalDayCount = dayEvents.size + dayTasks.size
@@ -199,6 +232,9 @@ fun LazyListScope.calendarViewItems(
   val remainingForTasks = (dayItemLimit - visibleEvents.size).coerceAtLeast(0)
   val visibleTasks = dayTasks.take(remainingForTasks)
   val visibleTotal = visibleEvents.size + visibleTasks.size
+
+  val dayConflictCount =
+    dayTasks.count { !it.isCompleted && uiState.conflictingTaskIds[it.id]?.isNotEmpty() == true }
 
   item(key = "cal_selected_day_header") {
     Row(
@@ -218,6 +254,36 @@ fun LazyListScope.calendarViewItems(
         style = MonoBadgeTextStyle,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+    }
+  }
+
+  if (dayConflictCount > 0) {
+    item(key = "cal_day_conflict_banner") {
+      Surface(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("cal_day_conflict_banner"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Default.WarningAmber,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+            modifier = Modifier.size(16.dp),
+          )
+          Text(
+            text = "當日有 $dayConflictCount 項排程時段重疊，可點選「順延1天」快速錯開。",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+          )
+        }
+      }
     }
   }
 
@@ -275,6 +341,10 @@ fun LazyListScope.calendarViewItems(
           conflictCount = uiState.conflictingTaskIds[task.id]?.size ?: 0,
           isSelectionMode = uiState.isSelectionMode,
           isSelected = isSelected,
+          onShiftNextDay =
+            if (!uiState.isSelectionMode && !task.isCompleted) {
+              { onShiftTaskDates(task, 1) }
+            } else null,
           onClick = { onTaskClick(task) },
           onLongClick = { onTaskLongClick(task) },
         )
@@ -306,6 +376,7 @@ private fun MonthlyCalendarCard(
   hiddenCalendarIds: Set<String>,
   calendarEvents: List<LocalCalendarEvent>,
   tasks: List<StudyTaskEntity>,
+  conflictingTaskIds: Map<Long, List<Long>> = emptyMap(),
   categoriesByKey: Map<String, TaskCategoryEntity>,
   isLoadingEvents: Boolean,
   onPreviousMonth: () -> Unit,
@@ -316,6 +387,17 @@ private fun MonthlyCalendarCard(
 ) {
   val todayKey = remember { StudyFormatters.formatDateKey(System.currentTimeMillis()) }
   val cells = remember(year, month) { buildMonthCells(year, month) }
+
+  val conflictDates =
+    remember(tasks, conflictingTaskIds) {
+      buildSet {
+        tasks.forEach { task ->
+          if (!task.isCompleted && (conflictingTaskIds[task.id]?.isNotEmpty() == true)) {
+            add(dateKeyOfMillis(task.startTimeMillis))
+          }
+        }
+      }
+    }
 
   val dotsByDate =
     remember(calendarEvents, tasks, categoriesByKey) {
@@ -428,6 +510,7 @@ private fun MonthlyCalendarCard(
           week.forEach { cell ->
             val isSelected = cell.dateKey == selectedDateKey
             val isToday = cell.dateKey == todayKey
+            val hasConflictDay = cell.dateKey in conflictDates
             val dayDots = dotsByDate[cell.dateKey].orEmpty().distinct().take(3)
 
             Box(
@@ -438,21 +521,31 @@ private fun MonthlyCalendarCard(
                   .background(
                     when {
                       isSelected -> MaterialTheme.colorScheme.primary
+                      hasConflictDay -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
                       isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                       else -> Color.Transparent
                     }
                   )
                   .then(
-                    if (isToday && !isSelected)
-                      Modifier.border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(14.dp),
-                      )
-                    else Modifier
+                    when {
+                      isToday && !isSelected ->
+                        Modifier.border(
+                          width = 1.dp,
+                          color = MaterialTheme.colorScheme.primary,
+                          shape = RoundedCornerShape(14.dp),
+                        )
+                      hasConflictDay && !isSelected ->
+                        Modifier.border(
+                          width = 1.dp,
+                          color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f),
+                          shape = RoundedCornerShape(14.dp),
+                        )
+                      else -> Modifier
+                    }
                   )
                   .clickable { onSelectDate(cell.dateKey) }
-                  .padding(vertical = 6.dp),
+                  .padding(vertical = 6.dp)
+                  .testTag("cal_cell_${cell.dateKey}"),
               contentAlignment = Alignment.Center,
             ) {
               Column(
@@ -462,16 +555,32 @@ private fun MonthlyCalendarCard(
                 Text(
                   text = cell.dayOfMonth.toString(),
                   style = MonoBadgeTextStyle,
-                  fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                  fontWeight = if (isSelected || isToday || hasConflictDay) FontWeight.Bold else FontWeight.Medium,
                   color =
                     when {
                       isSelected -> MaterialTheme.colorScheme.onPrimary
+                      hasConflictDay -> MaterialTheme.colorScheme.onTertiaryContainer
                       !cell.inCurrentMonth ->
                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                       else -> MaterialTheme.colorScheme.onSurface
                     },
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(3.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  if (hasConflictDay) {
+                    Box(
+                      modifier =
+                        Modifier.size(6.dp)
+                          .clip(CircleShape)
+                          .background(
+                            if (isSelected) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.tertiary
+                          )
+                          .testTag("cal_conflict_dot_${cell.dateKey}")
+                    )
+                  }
                   dayDots.forEach { dotColor ->
                     Box(
                       modifier =
@@ -585,6 +694,7 @@ private fun CalendarTaskAgendaCard(
   conflictCount: Int = 0,
   isSelectionMode: Boolean = false,
   isSelected: Boolean = false,
+  onShiftNextDay: (() -> Unit)? = null,
   onClick: () -> Unit,
   onLongClick: () -> Unit = {},
   modifier: Modifier = Modifier,
@@ -718,6 +828,16 @@ private fun CalendarTaskAgendaCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
+        }
+      }
+      if (onShiftNextDay != null && (conflictCount > 0 || task.dueTimeMillis < System.currentTimeMillis())) {
+        TextButton(
+          onClick = onShiftNextDay,
+          modifier =
+            Modifier.defaultMinSize(minHeight = 48.dp)
+              .testTag("cal_task_shift_next_day_${task.id}"),
+        ) {
+          Text("順延1天", maxLines = 1, softWrap = false)
         }
       }
     }

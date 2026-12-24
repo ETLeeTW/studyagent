@@ -3,7 +3,6 @@ package com.example.domain
 import androidx.compose.runtime.Immutable
 import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.StudyTaskEntity
-import com.example.data.model.TaskPriority
 import com.example.util.StudyFormatters
 import java.util.Calendar
 
@@ -21,15 +20,11 @@ data class FreeTimeGap(
     get() = (endMinuteOfDay - startMinuteOfDay).coerceAtLeast(0)
 }
 
-@Immutable
-data class SmartGapSuggestion(
-  val task: StudyTaskEntity,
-  val gap: FreeTimeGap,
-  val plannedStartMillis: Long,
-  val plannedEndMillis: Long,
-)
-
-object SmartGapScheduler {
+/**
+ * Passive free-gap finder used to display open windows on Today timeline and Timetable gaps
+ * so the user can manually tap to schedule or create tasks.
+ */
+object FreeGapFinder {
 
   fun findFreeGapsForDate(
     dateMillis: Long,
@@ -118,76 +113,31 @@ object SmartGapScheduler {
     return freeGaps
   }
 
-  fun suggestGapPlacements(
+  /**
+   * Average daily weekday (Mon-Fri) free minutes between [windowStartMinute] and [windowEndMinute]
+   * based solely on the semester's weekly course blocks.
+   */
+  fun calculateAverageWeekdayFreeMinutes(
     courses: List<CourseScheduleEntity>,
-    activeTasks: List<StudyTaskEntity>,
-    nowMillis: Long = System.currentTimeMillis(),
-    daysAhead: Int = 4,
-    maxSuggestions: Int = 6,
-  ): List<SmartGapSuggestion> {
-    val candidates =
-      activeTasks
-        .filter { !it.isDeleted && !it.isCompleted }
-        .sortedWith(
-          compareByDescending<StudyTaskEntity> { it.dueTimeMillis < nowMillis }
-            .thenBy {
-              when (it.priority) {
-                TaskPriority.HIGH -> 0
-                TaskPriority.MEDIUM -> 1
-                TaskPriority.LOW -> 2
-              }
+    windowStartMinute: Int = 8 * 60,
+    windowEndMinute: Int = 22 * 60,
+  ): Int {
+    val totalWindow = (windowEndMinute - windowStartMinute).coerceAtLeast(0)
+    if (totalWindow == 0) return 0
+    val dayFreeSum =
+      (1..5).sumOf { day ->
+        val blocks =
+          courses
+            .filter { it.dayOfWeek == day }
+            .mapNotNull { c ->
+              val s = c.startMinuteOfDay.coerceIn(windowStartMinute, windowEndMinute)
+              val e = c.endMinuteOfDay.coerceIn(s, windowEndMinute)
+              if (e > s) s until e else null
             }
-            .thenBy { it.dueTimeMillis }
-        )
-    if (candidates.isEmpty()) return emptyList()
-
-    val availableGaps = mutableListOf<FreeTimeGap>()
-    val cal = Calendar.getInstance().apply { timeInMillis = startOfDayMillis(nowMillis) }
-    repeat(daysAhead.coerceIn(1, 7)) {
-      availableGaps.addAll(
-        findFreeGapsForDate(
-          dateMillis = cal.timeInMillis,
-          courses = courses,
-          activeTasks = activeTasks,
-          nowMillis = nowMillis,
-        )
-      )
-      cal.add(Calendar.DAY_OF_YEAR, 1)
-    }
-    if (availableGaps.isEmpty()) return emptyList()
-
-    val gapCursors = availableGaps.map { it.startMinuteOfDay }.toMutableList()
-    val suggestions = mutableListOf<SmartGapSuggestion>()
-
-    for (task in candidates) {
-      if (suggestions.size >= maxSuggestions) break
-      val desiredMinutes =
-        when {
-          task.estimatedPomodoros > 0 -> (task.estimatedPomodoros * 25).coerceIn(25, 120)
-          else -> ((task.dueTimeMillis - task.startTimeMillis) / 60_000L).toInt().coerceIn(45, 90)
-        }
-      val gapIdx =
-        availableGaps.indices.firstOrNull { idx ->
-          availableGaps[idx].endMinuteOfDay - gapCursors[idx] >= minOf(desiredMinutes, 40)
-        } ?: continue
-
-      val gap = availableGaps[gapIdx]
-      val startMin = gapCursors[gapIdx]
-      val allocated = minOf(desiredMinutes, gap.endMinuteOfDay - startMin)
-      val endMin = (startMin + allocated).coerceAtMost(gap.endMinuteOfDay)
-      gapCursors[gapIdx] = endMin + 10 // 10 min buffer
-
-      val dayStart = startOfDayMillis(gap.dateMillis)
-      suggestions.add(
-        SmartGapSuggestion(
-          task = task,
-          gap = gap,
-          plannedStartMillis = dayStart + startMin * 60_000L,
-          plannedEndMillis = dayStart + endMin * 60_000L,
-        )
-      )
-    }
-    return suggestions
+        val busyMinutes = mergeRanges(blocks).sumOf { (it.last - it.first + 1).coerceAtLeast(0) }
+        (totalWindow - busyMinutes).coerceAtLeast(0)
+      }
+    return dayFreeSum / 5
   }
 
   fun nextOccurrenceWindowForGap(

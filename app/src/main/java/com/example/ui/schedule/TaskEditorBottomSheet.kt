@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
+import com.example.data.local.TaskTemplateEntity
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskRecurrence
@@ -130,6 +131,19 @@ fun TaskEditorBottomSheet(
   prefillStartMillis: Long? = null,
   prefillDueMillis: Long? = null,
   initialBatchImport: Boolean = false,
+  templates: List<TaskTemplateEntity> = emptyList(),
+  onSaveAsTemplate: (
+    name: String,
+    defaultTitle: String,
+    courseName: String,
+    categoryKey: String,
+    priority: TaskPriority,
+    recurrenceRule: TaskRecurrence,
+    estimatedPomodoros: Int,
+    defaultDurationMinutes: Int,
+    notes: String,
+  ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+  onDeleteTemplate: (Long) -> Unit = {},
   importState: ScheduleImportUiState = ScheduleImportUiState(),
   onImportInputChange: (String) -> Unit = {},
   onSelectImportFormat: (ScheduleImportFormat) -> Unit = {},
@@ -222,6 +236,28 @@ fun TaskEditorBottomSheet(
 
   var pickingStart by remember { mutableStateOf<Boolean?>(null) }
   var pickingTimeForStart by remember { mutableStateOf<Boolean?>(null) }
+  var showTemplateLibraryDialog by remember { mutableStateOf(false) }
+  var showSaveTemplateDialog by remember { mutableStateOf(false) }
+  var customTemplateName by remember { mutableStateOf("") }
+
+  fun applyTemplate(tpl: TaskTemplateEntity) {
+    title = tpl.defaultTitle
+    if (tpl.courseName.isNotBlank()) {
+      courseName = tpl.courseName
+    }
+    if (categories.any { it.categoryKey == tpl.categoryKey }) {
+      categoryKey = tpl.categoryKey
+    }
+    priority = tpl.priority
+    recurrenceRule = tpl.recurrenceRule
+    estimatedPomodoros = tpl.estimatedPomodoros
+    dueMillis = startMillis + (tpl.defaultDurationMinutes.coerceIn(15, 720) * 60_000L)
+    val parsedTpl = NotesChecklistCodec.parse(tpl.notes)
+    checklistItems.clear()
+    checklistItems.addAll(parsedTpl.checklist)
+    nextChecklistSeq = parsedTpl.checklist.size
+    plainNotes = parsedTpl.plainNotes
+  }
 
   fun addPendingChecklistItem() {
     val clean = newChecklistText.trim()
@@ -271,6 +307,42 @@ fun TaskEditorBottomSheet(
           onDismiss = onDismiss,
         )
       } else {
+        if (templates.isNotEmpty()) {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text("快速套用範本", style = MaterialTheme.typography.labelLarge)
+              TextButton(
+                onClick = { showTemplateLibraryDialog = true },
+                modifier = Modifier.testTag("open_template_library_button"),
+              ) {
+                Text("全部範本（${templates.size}）")
+              }
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              templates.take(6).forEach { tpl ->
+                AssistChip(
+                  onClick = { applyTemplate(tpl) },
+                  label = {
+                    Text(
+                      text = tpl.name,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  },
+                  modifier = Modifier.testTag("apply_template_chip_${tpl.id}"),
+                )
+              }
+            }
+          }
+        }
+
         OutlinedTextField(
           value = title,
           onValueChange = { title = it },
@@ -705,6 +777,23 @@ fun TaskEditorBottomSheet(
           }
         }
 
+        if (title.isNotBlank()) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+          ) {
+            TextButton(
+              onClick = {
+                customTemplateName = title.trim()
+                showSaveTemplateDialog = true
+              },
+              modifier = Modifier.testTag("save_as_template_button"),
+            ) {
+              Text("將目前內容存為自訂範本")
+            }
+          }
+        }
+
         Row(
           modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
           horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -752,6 +841,128 @@ fun TaskEditorBottomSheet(
         }
       }
     }
+  }
+
+  if (showTemplateLibraryDialog) {
+    AlertDialog(
+      onDismissRequest = { showTemplateLibraryDialog = false },
+      title = { Text("排程範本庫") },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          templates.forEach { tpl ->
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.surfaceContainerHigh,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(
+                    text = tpl.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                  )
+                  if (tpl.description.isNotBlank()) {
+                    Text(
+                      text = tpl.description,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  val meta =
+                    buildList {
+                      if (tpl.recurrenceRule != TaskRecurrence.NONE) add(tpl.recurrenceRule.label)
+                      if (tpl.estimatedPomodoros > 0) add("預估 ${tpl.estimatedPomodoros} 顆番茄")
+                      add("${tpl.defaultDurationMinutes} 分鐘")
+                    }.joinToString(" · ")
+                  Text(
+                    text = meta,
+                    style = MonoBadgeTextStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                }
+                if (!tpl.isBuiltIn) {
+                  IconButton(
+                    onClick = { onDeleteTemplate(tpl.id) },
+                    modifier = Modifier.testTag("delete_template_${tpl.id}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.DeleteOutline,
+                      contentDescription = "刪除範本",
+                      tint = MaterialTheme.colorScheme.error,
+                    )
+                  }
+                }
+                FilledTonalButton(
+                  onClick = {
+                    applyTemplate(tpl)
+                    showTemplateLibraryDialog = false
+                  },
+                  modifier = Modifier.testTag("library_apply_template_${tpl.id}"),
+                ) {
+                  Text("套用")
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showTemplateLibraryDialog = false }) { Text("關閉") }
+      },
+    )
+  }
+
+  if (showSaveTemplateDialog) {
+    AlertDialog(
+      onDismissRequest = { showSaveTemplateDialog = false },
+      title = { Text("儲存為自訂範本") },
+      text = {
+        OutlinedTextField(
+          value = customTemplateName,
+          onValueChange = { customTemplateName = it },
+          label = { Text("範本名稱") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("custom_template_name_input"),
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            addPendingChecklistItem()
+            val encodedNotes = NotesChecklistCodec.encode(checklistItems.toList(), plainNotes)
+            val durationMin =
+              ((dueMillis - startMillis) / 60_000L).toInt().coerceIn(15, 720)
+            onSaveAsTemplate(
+              customTemplateName.trim(),
+              title.trim(),
+              courseName.trim(),
+              categoryKey,
+              priority,
+              recurrenceRule,
+              estimatedPomodoros,
+              durationMin,
+              encodedNotes,
+            )
+            showSaveTemplateDialog = false
+          },
+          enabled = customTemplateName.isNotBlank(),
+          modifier = Modifier.testTag("confirm_save_template_button"),
+        ) {
+          Text("儲存範本")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showSaveTemplateDialog = false }) { Text("取消") }
+      },
+    )
   }
 
   val activeDateTarget = pickingStart

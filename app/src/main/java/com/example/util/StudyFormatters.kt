@@ -103,7 +103,7 @@ object StudyFormatters {
   }
 
   fun formatDeviationSeconds(deviationSeconds: Int): String {
-    if (deviationSeconds == 0) return "準時 (0 秒)"
+    if (deviationSeconds == 0) return "準時（0 秒）"
     val sign = if (deviationSeconds > 0) "+" else "-"
     val absSec = kotlin.math.abs(deviationSeconds)
     val hours = absSec / 3600

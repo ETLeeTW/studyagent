@@ -36,6 +36,8 @@ class StudyPlannerApplication : Application(), Configuration.Provider {
       categoryDao = database.taskCategoryDao(),
       courseDao = database.courseScheduleDao(),
       pomodoroDao = database.pomodoroSessionDao(),
+      distractionDao = database.distractionLogDao(),
+      templateDao = database.taskTemplateDao(),
       preferencesRepository = preferencesRepository,
       calendarDataSource = calendarDataSource,
       syncManager = calendarSyncManager,
@@ -52,5 +54,6 @@ class StudyPlannerApplication : Application(), Configuration.Provider {
     super.onCreate()
     // Eagerly trigger controller restoration on process startup so timers survive updates & restarts.
     pomodoroController
+    com.example.data.reminder.WeeklyRecapScheduler.scheduleWeeklySundayRecap(this)
   }
 }

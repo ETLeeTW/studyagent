@@ -80,7 +80,7 @@ object StudySemanticColors {
       CategoryColorOption("琥珀金", 0xFFD9822B),
       CategoryColorOption("青瓷藍", 0xFF00838F),
       CategoryColorOption("玫瑰粉", 0xFFC25975),
-      CategoryColorOption("深海藍", 0xFF264653),
+      CategoryColorOption("苔蘚綠", 0xFF558B2F),
       CategoryColorOption("石墨灰", 0xFF5C6B73),
     )
 

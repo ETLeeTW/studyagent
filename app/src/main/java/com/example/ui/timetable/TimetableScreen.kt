@@ -100,7 +100,7 @@ import android.Manifest
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.rememberDatePickerState
-import com.example.domain.SmartGapScheduler
+import com.example.domain.FreeGapFinder
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -110,6 +110,7 @@ fun TimetableScreen(
   viewModel: TimetableViewModel,
   onCreateTaskForCourse: (String) -> Unit = {},
   onScheduleTaskInWindow: (Long, Long) -> Unit = { _, _ -> },
+  onStartPomodoroForCourse: (courseName: String, taskId: Long?) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -339,7 +340,7 @@ fun TimetableScreen(
                           Modifier.clip(CircleShape)
                             .clickable {
                               val (startMs, dueMs) =
-                                SmartGapScheduler.nextOccurrenceWindowForGap(
+                                FreeGapFinder.nextOccurrenceWindowForGap(
                                   dayOfWeek = uiState.selectedDayOfWeek,
                                   startMinuteOfDay = prev.endMinuteOfDay,
                                   endMinuteOfDay = course.startMinuteOfDay,
@@ -616,6 +617,10 @@ fun TimetableScreen(
       onCreateTaskForCourse = { courseName ->
         selectedCourseForDetail = null
         onCreateTaskForCourse(courseName)
+      },
+      onStartPomodoroForCourse = { courseName, taskId ->
+        selectedCourseForDetail = null
+        onStartPomodoroForCourse(courseName, taskId)
       },
       onDismiss = { selectedCourseForDetail = null },
     )

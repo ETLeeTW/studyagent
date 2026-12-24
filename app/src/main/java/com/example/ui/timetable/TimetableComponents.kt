@@ -526,12 +526,7 @@ internal fun CourseCard(
       durationMin >= 100 -> 88.dp
       else -> 72.dp
     }
-  val durationBadge =
-    when {
-      durationMin % 60 == 0 -> "${durationMin / 60}h"
-      durationMin >= 60 -> "${durationMin / 60}h${durationMin % 60}m"
-      else -> "${durationMin}m"
-    }
+  val durationBadge = StudyFormatters.formatDurationMinutes(durationMin)
 
   Box(
     modifier =
@@ -724,47 +719,68 @@ internal fun WeeklyGridOverview(
   val todayIso = remember { StudyFormatters.todayDayOfWeek() }
 
   Column(modifier = Modifier.fillMaxSize()) {
-    Row(
-      modifier =
-        Modifier.fillMaxWidth()
-          .horizontalScroll(rememberScrollState())
-          .padding(horizontal = 16.dp, vertical = 6.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      FilterChip(
-        selected = !timelineMode,
-        onClick = { onToggleTimelineMode(false) },
-        leadingIcon = {
-          Icon(imageVector = Icons.Default.ViewColumn, contentDescription = null, modifier = Modifier.size(16.dp))
-        },
-        label = { Text("精簡欄") },
-        modifier = Modifier.testTag("weekly_mode_compact"),
-      )
-      FilterChip(
-        selected = timelineMode,
-        onClick = { onToggleTimelineMode(true) },
-        leadingIcon = {
-          Icon(imageVector = Icons.Default.ViewTimeline, contentDescription = null, modifier = Modifier.size(16.dp))
-        },
-        label = { Text("時間軸格線") },
-        modifier = Modifier.testTag("weekly_mode_timeline"),
-      )
-      AssistChip(
-        onClick = onExportPng,
-        leadingIcon = {
-          Icon(imageVector = Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-        },
-        label = { Text("匯出圖片") },
-        modifier = Modifier.testTag("weekly_export_png_button"),
-      )
-      AssistChip(
-        onClick = onSharePng,
-        leadingIcon = {
-          Icon(imageVector = Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-        },
-        label = { Text("分享") },
-        modifier = Modifier.testTag("weekly_share_png_button"),
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          FilterChip(
+            selected = !timelineMode,
+            onClick = { onToggleTimelineMode(false) },
+            leadingIcon = {
+              Icon(imageVector = Icons.Default.ViewColumn, contentDescription = null, modifier = Modifier.size(16.dp))
+            },
+            label = { Text("精簡欄", maxLines = 1, softWrap = false) },
+            modifier = Modifier.testTag("weekly_mode_compact"),
+          )
+          FilterChip(
+            selected = timelineMode,
+            onClick = { onToggleTimelineMode(true) },
+            leadingIcon = {
+              Icon(imageVector = Icons.Default.ViewTimeline, contentDescription = null, modifier = Modifier.size(16.dp))
+            },
+            label = { Text("時間軸格線", maxLines = 1, softWrap = false) },
+            modifier = Modifier.testTag("weekly_mode_timeline"),
+          )
+        }
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          IconButton(
+            onClick = onExportPng,
+            modifier = Modifier.size(48.dp).testTag("weekly_export_png_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.Image,
+              contentDescription = "匯出週課表圖片",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          IconButton(
+            onClick = onSharePng,
+            modifier = Modifier.size(48.dp).testTag("weekly_share_png_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.Share,
+              contentDescription = "分享週課表圖片",
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
+        }
+      }
+      Text(
+        text = "左右滑動可檢視完整週一至週日課表",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
 
@@ -780,7 +796,7 @@ internal fun WeeklyGridOverview(
           val dayCourses = coursesByDay[day].orEmpty()
           Column(
             modifier =
-              Modifier.width(156.dp)
+              Modifier.width(148.dp)
                 .clip(MaterialTheme.shapes.medium)
                 .background(MaterialTheme.colorScheme.surface)
                 .clickable { onSelectDay(day) }
@@ -817,7 +833,7 @@ internal fun WeeklyGridOverview(
                   Column(modifier = Modifier.padding(8.dp)) {
                     Text(
                       text =
-                        "${StudyFormatters.formatMinuteOfDay(course.startMinuteOfDay)}-${StudyFormatters.formatMinuteOfDay(course.endMinuteOfDay)}",
+                        "${StudyFormatters.formatMinuteOfDay(course.startMinuteOfDay)}–${StudyFormatters.formatMinuteOfDay(course.endMinuteOfDay)}",
                       style = MonoBadgeTextStyle,
                       color = accent,
                     )
@@ -825,7 +841,7 @@ internal fun WeeklyGridOverview(
                       text = course.courseName,
                       style = MaterialTheme.typography.labelLarge,
                       fontWeight = FontWeight.SemiBold,
-                      maxLines = 2,
+                      maxLines = 3,
                       overflow = TextOverflow.Ellipsis,
                     )
                     if (course.classroom.isNotBlank()) {
@@ -871,7 +887,7 @@ internal fun WeeklyGridOverview(
             .testTag("weekly_timeline_grid"),
       ) {
         // Hour ruler column
-        Column(modifier = Modifier.width(44.dp).padding(top = 34.dp)) {
+        Column(modifier = Modifier.width(40.dp).padding(top = 34.dp)) {
           (startHour until endHour).forEach { hour ->
             Box(modifier = Modifier.height(hourHeight), contentAlignment = Alignment.TopStart) {
               Text(
@@ -891,7 +907,7 @@ internal fun WeeklyGridOverview(
           (1..7).forEach { day ->
             val dayCourses = coursesByDay[day].orEmpty()
             val isToday = day == todayIso
-            Column(modifier = Modifier.width(126.dp)) {
+            Column(modifier = Modifier.width(108.dp)) {
               Surface(
                 shape = RoundedCornerShape(10.dp),
                 color =
@@ -959,7 +975,7 @@ internal fun WeeklyGridOverview(
                           text = course.courseName,
                           style = MaterialTheme.typography.labelMedium,
                           fontWeight = FontWeight.Bold,
-                          maxLines = 2,
+                          maxLines = 3,
                           overflow = TextOverflow.Ellipsis,
                         )
                         if (course.classroom.isNotBlank() && durationHours >= 1f) {

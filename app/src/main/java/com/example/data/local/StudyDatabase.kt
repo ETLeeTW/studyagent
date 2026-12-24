@@ -15,8 +15,10 @@ import com.example.data.model.TaskCategory
     CourseScheduleEntity::class,
     PomodoroSessionEntity::class,
     TaskCategoryEntity::class,
+    DistractionLogEntity::class,
+    TaskTemplateEntity::class,
   ],
-  version = 8,
+  version = 9,
   exportSchema = true,
 )
 @TypeConverters(StudyTypeConverters::class)
@@ -28,6 +30,10 @@ abstract class StudyDatabase : RoomDatabase() {
   abstract fun pomodoroSessionDao(): PomodoroSessionDao
 
   abstract fun taskCategoryDao(): TaskCategoryDao
+
+  abstract fun distractionLogDao(): DistractionLogDao
+
+  abstract fun taskTemplateDao(): TaskTemplateDao
 
   companion object {
     @Volatile private var INSTANCE: StudyDatabase? = null
@@ -67,11 +73,40 @@ abstract class StudyDatabase : RoomDatabase() {
       }
     }
 
+    fun seedDefaultTemplates(db: SupportSQLiteDatabase) {
+      val now = System.currentTimeMillis()
+      for (tpl in TaskTemplateEntity.builtInDefaults(now)) {
+        db.execSQL(
+          """
+          INSERT OR IGNORE INTO `task_templates`
+          (`templateKey`, `name`, `description`, `defaultTitle`, `courseName`, `categoryKey`, `priority`, `recurrenceRule`, `estimatedPomodoros`, `defaultDurationMinutes`, `notes`, `isBuiltIn`, `createdAtMillis`)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          """.trimIndent(),
+          arrayOf<Any>(
+            tpl.templateKey ?: "",
+            tpl.name,
+            tpl.description,
+            tpl.defaultTitle,
+            tpl.courseName,
+            tpl.categoryKey,
+            tpl.priority.name,
+            tpl.recurrenceRule.name,
+            tpl.estimatedPomodoros,
+            tpl.defaultDurationMinutes,
+            tpl.notes,
+            if (tpl.isBuiltIn) 1 else 0,
+            tpl.createdAtMillis,
+          ),
+        )
+      }
+    }
+
     val DEFAULT_CALLBACK: Callback =
       object : Callback() {
         override fun onCreate(db: SupportSQLiteDatabase) {
           super.onCreate(db)
           seedDefaultCategories(db)
+          seedDefaultTemplates(db)
         }
       }
 
@@ -227,6 +262,54 @@ abstract class StudyDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_8_9: Migration =
+      object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `distraction_logs` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `timestampMillis` INTEGER NOT NULL,
+              `dateKey` TEXT NOT NULL,
+              `hourOfDay` INTEGER NOT NULL,
+              `reason` TEXT NOT NULL,
+              `note` TEXT NOT NULL,
+              `taskId` INTEGER,
+              `taskTitleSnapshot` TEXT,
+              `courseName` TEXT NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_distraction_logs_dateKey_timestampMillis` ON `distraction_logs` (`dateKey`, `timestampMillis`)"
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `task_templates` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `templateKey` TEXT,
+              `name` TEXT NOT NULL,
+              `description` TEXT NOT NULL,
+              `defaultTitle` TEXT NOT NULL,
+              `courseName` TEXT NOT NULL,
+              `categoryKey` TEXT NOT NULL,
+              `priority` TEXT NOT NULL,
+              `recurrenceRule` TEXT NOT NULL,
+              `estimatedPomodoros` INTEGER NOT NULL,
+              `defaultDurationMinutes` INTEGER NOT NULL,
+              `notes` TEXT NOT NULL,
+              `isBuiltIn` INTEGER NOT NULL,
+              `createdAtMillis` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_task_templates_templateKey` ON `task_templates` (`templateKey`)"
+          )
+          seedDefaultTemplates(db)
+        }
+      }
+
     fun getInstance(context: Context): StudyDatabase {
       return INSTANCE
         ?: synchronized(this) {
@@ -244,6 +327,7 @@ abstract class StudyDatabase : RoomDatabase() {
                 MIGRATION_5_6,
                 MIGRATION_6_7,
                 MIGRATION_7_8,
+                MIGRATION_8_9,
               )
               .addCallback(DEFAULT_CALLBACK)
               .build()

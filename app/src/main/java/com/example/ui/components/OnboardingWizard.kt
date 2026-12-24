@@ -123,7 +123,7 @@ fun OnboardingQuickBannerCard(
         }
       }
       Text(
-        text = "快速設定本學期、番茄鐘專注目標與提醒權限，也可載入範例課表體驗空堂智慧排程。",
+        text = "快速設定本學期、番茄鐘專注目標與提醒權限，也可載入範例課表掌握每日空堂時段。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
       )
@@ -301,7 +301,7 @@ fun OnboardingWizardBottomSheet(
                 Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                   Text("匯入範例課表", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                   Text(
-                    "立即體驗今日時間軸與空堂智慧排程，之後可隨時清空或覆蓋",
+                    "立即體驗今日時間軸與課表空堂整理，之後可隨時清空或覆蓋",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )

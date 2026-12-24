@@ -2,6 +2,7 @@ package com.example.ui.analytics
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -465,14 +466,15 @@ fun SubjectFocusBreakdownCard(
 fun CourseCreditFocusCard(
   stats: List<CourseCreditFocusStat>,
   totalCredits: Float,
+  onOpenTimetable: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val subtitle =
     if (totalCredits > 0f) {
       val crText = if (totalCredits % 1f == 0f) "${totalCredits.toInt()}" else "%.1f".format(totalCredits)
-      "目前篩選學期共 $crText 學分 · 對照每學分投入專注與缺課警戒"
+      "目前篩選學期共 $crText 學分 · 點擊課程前往課表調整學分與缺課上限"
     } else {
-      "在課表編輯設定學分數與缺課上限後，即可檢視投入比與出席健康度"
+      "點擊課程或下方按鈕前往課表，設定學分數與缺課上限後即可檢視健康度"
     }
 
   ExpressiveSectionCard(
@@ -482,11 +484,19 @@ fun CourseCreditFocusCard(
     modifier = modifier.testTag("analytics_course_credit_card"),
   ) {
     if (stats.isEmpty()) {
-      Text(
-        text = "目前尚無課程資料，請先於「課表」新增或匯入課程。",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+          text = "目前尚無課程資料，請先於「課表」新增或匯入課程。",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        androidx.compose.material3.FilledTonalButton(
+          onClick = onOpenTimetable,
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("credit_card_open_timetable_button"),
+        ) {
+          Text("前往課表設定")
+        }
+      }
     } else {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         stats.take(8).forEach { item ->
@@ -497,7 +507,10 @@ fun CourseCreditFocusCard(
             color =
               if (isAbsenceWarning) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
               else MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenTimetable),
           ) {
             Column(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),

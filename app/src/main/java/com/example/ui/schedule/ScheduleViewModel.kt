@@ -10,14 +10,14 @@ import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
+import com.example.data.local.TaskTemplateEntity
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskRecurrence
 import com.example.domain.CsvTimetableParser
+import com.example.domain.FreeGapFinder
 import com.example.domain.NotesChecklistCodec
 import com.example.domain.ScheduleImportFormat
-import com.example.domain.SmartGapScheduler
-import com.example.domain.SmartGapSuggestion
 import com.example.domain.SpacedRepetitionHelper
 import com.example.domain.SpacedRepetitionPreset
 import com.example.domain.StudyDigestCalculator
@@ -111,7 +111,8 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         scheduleSourceFlow,
         scheduleMetaFlow,
         calendarDelegate.displayStateFlow,
-      ) { source, meta, calState ->
+        repository.allTaskTemplates,
+      ) { source, meta, calState, taskTemplates ->
         val allTasks = source.tasks
         val rawCategories = source.categories
         val courses = source.courses
@@ -166,14 +167,8 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
             .filter { it.dayOfWeek == todayIsoDay }
             .sortedBy { it.startMinuteOfDay }
         val todayFreeGaps =
-          SmartGapScheduler.findFreeGapsForDate(
+          FreeGapFinder.findFreeGapsForDate(
             dateMillis = now,
-            courses = currentSemesterCourses,
-            activeTasks = allTasks,
-            nowMillis = now,
-          )
-        val smartGapSuggestions =
-          SmartGapScheduler.suggestGapPlacements(
             courses = currentSemesterCourses,
             activeTasks = allTasks,
             nowMillis = now,
@@ -217,7 +212,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
           semesterWeekNumber = semesterWeekNumber,
           todayCourses = todayCourses,
           todayFreeGaps = todayFreeGaps,
-          smartGapSuggestions = smartGapSuggestions,
+          taskTemplates = taskTemplates,
         )
       }
       .flowOn(Dispatchers.Default)
@@ -230,6 +225,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
   init {
     viewModelScope.launch {
       repository.ensureCategoriesSeeded()
+      repository.ensureTemplatesSeeded()
       val removedDuplicates = repository.removeExactDuplicateTasks()
       val calResult = repository.deduplicateSyncedCalendarEventsDetailed()
       if (removedDuplicates > 0 || calResult.deletedIds.isNotEmpty() || calResult.blockedCount > 0) {
@@ -606,21 +602,56 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  fun applySmartGapSuggestions(suggestions: List<SmartGapSuggestion>) {
-    if (suggestions.isEmpty()) return
+  fun shiftTaskDatesByDays(task: StudyTaskEntity, deltaDays: Int) {
+    if (deltaDays == 0) return
     viewModelScope.launch {
-      var appliedCount = 0
-      suggestions.forEach { suggestion ->
-        repository.saveTask(
-          suggestion.task.copy(
-            startTimeMillis = suggestion.plannedStartMillis,
-            dueTimeMillis = suggestion.plannedEndMillis,
-          )
-        )
-        appliedCount++
+      val ok = repository.rescheduleTaskByDays(task.id, deltaDays)
+      if (ok) {
+        calendarDelegate.refreshCalendarViewData()
+        val directionLabel = if (deltaDays > 0) "延後 $deltaDays 天" else "提前 ${-deltaDays} 天"
+        _snackbarMessage.value = "已將「${task.title}」$directionLabel"
       }
-      calendarDelegate.refreshCalendarViewData()
-      _snackbarMessage.value = "已智慧排入 $appliedCount 項任務至課表空堂"
+    }
+  }
+
+  fun saveCustomTemplate(
+    name: String,
+    defaultTitle: String,
+    courseName: String,
+    categoryKey: String,
+    priority: TaskPriority,
+    recurrenceRule: TaskRecurrence,
+    estimatedPomodoros: Int,
+    defaultDurationMinutes: Int,
+    notes: String,
+  ) {
+    val cleanName = name.trim()
+    val cleanTitle = defaultTitle.trim().ifEmpty { cleanName }
+    if (cleanName.isEmpty()) return
+    viewModelScope.launch {
+      repository.saveCustomTemplate(
+        TaskTemplateEntity(
+          name = cleanName,
+          description = "自訂排程範本",
+          defaultTitle = cleanTitle,
+          courseName = courseName.trim(),
+          categoryKey = categoryKey,
+          priority = priority,
+          recurrenceRule = recurrenceRule,
+          estimatedPomodoros = estimatedPomodoros.coerceIn(0, 20),
+          defaultDurationMinutes = defaultDurationMinutes.coerceIn(15, 720),
+          notes = notes.trim(),
+          isBuiltIn = false,
+        )
+      )
+      _snackbarMessage.value = "已儲存範本「$cleanName」"
+    }
+  }
+
+  fun deleteTaskTemplate(templateId: Long) {
+    viewModelScope.launch {
+      repository.deleteTemplate(templateId)
+      _snackbarMessage.value = "已刪除自訂範本"
     }
   }
 

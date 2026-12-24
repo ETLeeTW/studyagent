@@ -31,6 +31,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -368,6 +369,144 @@ internal fun LiveUpdateSettingsCard(
         modifier = Modifier.fillMaxWidth().testTag("open_live_update_settings_button"),
       ) {
         Text("開啟設定")
+      }
+    }
+  }
+}
+
+@Composable
+internal fun PermissionsStatusCard(
+  hasCalendarPermissions: Boolean,
+  hasNotificationPermission: Boolean,
+  canPostPromoted: Boolean,
+  onRequestCalendarPermission: () -> Unit,
+  onRequestNotificationPermission: () -> Unit,
+  onOpenPromotionSettings: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val isApi36 = PomodoroNotificationHelper.isLiveUpdateApiSupported()
+  val notificationReady = hasNotificationPermission && (!isApi36 || canPostPromoted)
+
+  ExpressiveSectionCard(
+    title = "系統權限狀態",
+    icon = Icons.Default.Security,
+    modifier = modifier.testTag("live_update_settings_card"),
+  ) {
+    // Row 1: Notification & Live Updates
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Default.NotificationsActive,
+        contentDescription = null,
+        tint =
+          if (notificationReady) MaterialTheme.colorScheme.secondary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(20.dp),
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "通知與即時動態",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text =
+            when {
+              !hasNotificationPermission -> "尚未授權通知"
+              isApi36 && !canPostPromoted -> "尚未允許即時動態顯示"
+              isApi36 -> "已啟用即時動態"
+              else -> "已啟用通知"
+            },
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      when {
+        !hasNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+          Button(
+            onClick = onRequestNotificationPermission,
+            modifier = Modifier.testTag("grant_notification_permission_button"),
+          ) {
+            Text("授權", maxLines = 1, softWrap = false)
+          }
+        }
+        isApi36 && !canPostPromoted -> {
+          Button(
+            onClick = onOpenPromotionSettings,
+            modifier = Modifier.testTag("open_live_update_settings_button"),
+          ) {
+            Text("開啟", maxLines = 1, softWrap = false)
+          }
+        }
+        else -> {
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+          ) {
+            Text(
+              text = "已啟用",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+          }
+        }
+      }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+    // Row 2: Local Calendar
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Icon(
+        imageVector =
+          if (hasCalendarPermissions) Icons.Default.CheckCircle else Icons.Default.Security,
+        contentDescription = null,
+        tint =
+          if (hasCalendarPermissions) MaterialTheme.colorScheme.secondary
+          else MaterialTheme.colorScheme.error,
+        modifier = Modifier.size(20.dp),
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "本機日曆存取",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text = if (hasCalendarPermissions) "可雙向同步學習排程" else "需授權才能讀寫本機日曆",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      if (hasCalendarPermissions) {
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+          Text(
+            text = "已授權",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          )
+        }
+      } else {
+        Button(
+          onClick = onRequestCalendarPermission,
+          modifier = Modifier.testTag("grant_calendar_permission_button"),
+        ) {
+          Text("授權", maxLines = 1, softWrap = false)
+        }
       }
     }
   }

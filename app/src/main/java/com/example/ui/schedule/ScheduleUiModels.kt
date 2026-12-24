@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
+import com.example.data.local.TaskTemplateEntity
 import com.example.data.model.DeviceCalendarInfo
 import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.SyncPreferencesState
@@ -12,7 +13,6 @@ import com.example.domain.FreeTimeGap
 import com.example.domain.NextClassInfo
 import com.example.domain.ScheduleBatchParseResult
 import com.example.domain.ScheduleImportFormat
-import com.example.domain.SmartGapSuggestion
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -72,7 +72,7 @@ data class ScheduleUiState(
   val semesterWeekNumber: Int? = null,
   val todayCourses: List<CourseScheduleEntity> = emptyList(),
   val todayFreeGaps: List<FreeTimeGap> = emptyList(),
-  val smartGapSuggestions: List<SmartGapSuggestion> = emptyList(),
+  val taskTemplates: List<TaskTemplateEntity> = emptyList(),
 ) {
   val isSelectionMode: Boolean
     get() = selectedTaskIds.isNotEmpty()

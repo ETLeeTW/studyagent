@@ -2,12 +2,15 @@ package com.example.domain
 
 import androidx.compose.runtime.Immutable
 import com.example.data.local.CourseScheduleEntity
+import com.example.data.local.DistractionLogEntity
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
+import com.example.data.local.TaskTemplateEntity
 import com.example.data.model.AppThemeMode
 import com.example.data.model.AppThemePalette
 import com.example.data.model.ConflictStrategy
+import com.example.data.model.DistractionReason
 import com.example.data.model.PomodoroMode
 import com.example.data.model.ScreenOrientationMode
 import com.example.data.model.SyncPreferencesState
@@ -26,6 +29,8 @@ data class StudyBackupData(
   val courses: List<CourseScheduleEntity>,
   val pomodoroSessions: List<PomodoroSessionEntity>,
   val preferences: SyncPreferencesState,
+  val distractionLogs: List<DistractionLogEntity> = emptyList(),
+  val taskTemplates: List<TaskTemplateEntity> = emptyList(),
 ) {
   companion object {
     const val CURRENT_VERSION = 1
@@ -174,6 +179,49 @@ object StudyBackupCodec {
         }
       }
     root.put("preferences", prefsObj)
+
+    val distractionsArray = JSONArray()
+    data.distractionLogs.forEach { log ->
+      distractionsArray.put(
+        JSONObject().apply {
+          put("id", log.id)
+          put("timestampMillis", log.timestampMillis)
+          put("dateKey", log.dateKey)
+          put("hourOfDay", log.hourOfDay)
+          put("reason", log.reason.name)
+          put("note", log.note)
+          if (log.taskId != null) put("taskId", log.taskId) else put("taskId", JSONObject.NULL)
+          if (log.taskTitleSnapshot != null) {
+            put("taskTitleSnapshot", log.taskTitleSnapshot)
+          } else {
+            put("taskTitleSnapshot", JSONObject.NULL)
+          }
+          put("courseName", log.courseName)
+        }
+      )
+    }
+    root.put("distractionLogs", distractionsArray)
+
+    val templatesArray = JSONArray()
+    data.taskTemplates.filter { !it.isBuiltIn }.forEach { tpl ->
+      templatesArray.put(
+        JSONObject().apply {
+          put("id", tpl.id)
+          put("name", tpl.name)
+          put("description", tpl.description)
+          put("defaultTitle", tpl.defaultTitle)
+          put("courseName", tpl.courseName)
+          put("categoryKey", tpl.categoryKey)
+          put("priority", tpl.priority.name)
+          put("recurrenceRule", tpl.recurrenceRule.name)
+          put("estimatedPomodoros", tpl.estimatedPomodoros)
+          put("defaultDurationMinutes", tpl.defaultDurationMinutes)
+          put("notes", tpl.notes)
+          put("createdAtMillis", tpl.createdAtMillis)
+        }
+      )
+    }
+    root.put("taskTemplates", templatesArray)
 
     return root.toString(2)
   }
@@ -384,6 +432,71 @@ object StudyBackupCodec {
             },
         )
 
+      val distractionLogs = mutableListOf<DistractionLogEntity>()
+      val distractionArr = root.optJSONArray("distractionLogs") ?: JSONArray()
+      for (i in 0 until distractionArr.length()) {
+        val obj = distractionArr.optJSONObject(i) ?: continue
+        val dateKey = obj.optString("dateKey", "").trim()
+        if (dateKey.isEmpty()) continue
+        val reason =
+          runCatching {
+            DistractionReason.valueOf(obj.optString("reason", DistractionReason.PHONE.name))
+          }.getOrDefault(DistractionReason.PHONE)
+        val taskId =
+          if (obj.has("taskId") && !obj.isNull("taskId")) obj.optLong("taskId") else null
+        val taskTitleSnapshot =
+          if (obj.has("taskTitleSnapshot") && !obj.isNull("taskTitleSnapshot")) {
+            obj.optString("taskTitleSnapshot").takeIf { it.isNotBlank() }
+          } else {
+            null
+          }
+        distractionLogs.add(
+          DistractionLogEntity(
+            id = obj.optLong("id", 0L).coerceAtLeast(0L),
+            timestampMillis = obj.optLong("timestampMillis", exportedAtMillis),
+            dateKey = dateKey,
+            hourOfDay = obj.optInt("hourOfDay", 12).coerceIn(0, 23),
+            reason = reason,
+            note = obj.optString("note", ""),
+            taskId = taskId,
+            taskTitleSnapshot = taskTitleSnapshot,
+            courseName = obj.optString("courseName", ""),
+          )
+        )
+      }
+
+      val taskTemplates = mutableListOf<TaskTemplateEntity>()
+      val tplArr = root.optJSONArray("taskTemplates") ?: JSONArray()
+      for (i in 0 until tplArr.length()) {
+        val obj = tplArr.optJSONObject(i) ?: continue
+        val name = obj.optString("name", "").trim()
+        val defaultTitle = obj.optString("defaultTitle", "").trim()
+        if (name.isEmpty() || defaultTitle.isEmpty()) continue
+        taskTemplates.add(
+          TaskTemplateEntity(
+            id = obj.optLong("id", 0L).coerceAtLeast(0L),
+            templateKey = null,
+            name = name,
+            description = obj.optString("description", ""),
+            defaultTitle = defaultTitle,
+            courseName = obj.optString("courseName", ""),
+            categoryKey = obj.optString("categoryKey", TaskCategory.KEY_HOMEWORK),
+            priority =
+              runCatching { TaskPriority.valueOf(obj.optString("priority", TaskPriority.MEDIUM.name)) }
+                .getOrDefault(TaskPriority.MEDIUM),
+            recurrenceRule =
+              runCatching {
+                TaskRecurrence.valueOf(obj.optString("recurrenceRule", TaskRecurrence.NONE.name))
+              }.getOrDefault(TaskRecurrence.NONE),
+            estimatedPomodoros = obj.optInt("estimatedPomodoros", 2).coerceIn(0, 50),
+            defaultDurationMinutes = obj.optInt("defaultDurationMinutes", 90).coerceIn(15, 720),
+            notes = obj.optString("notes", ""),
+            isBuiltIn = false,
+            createdAtMillis = obj.optLong("createdAtMillis", exportedAtMillis),
+          )
+        )
+      }
+
       StudyBackupPreview(
         StudyBackupData(
           version = version,
@@ -393,6 +506,8 @@ object StudyBackupCodec {
           courses = courses,
           pomodoroSessions = sessions,
           preferences = prefs,
+          distractionLogs = distractionLogs,
+          taskTemplates = taskTemplates,
         )
       )
     }

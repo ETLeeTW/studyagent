@@ -284,7 +284,7 @@ fun CategoryManagerBottomSheet(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                       ) {
                         Text(
-                          text = "兜底",
+                          text = "預設",
                           style = MaterialTheme.typography.labelSmall,
                           color = MaterialTheme.colorScheme.onSecondaryContainer,
                           modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -328,8 +328,8 @@ fun CategoryManagerBottomSheet(
                     imageVector = Icons.Default.DeleteOutline,
                     contentDescription = "刪除類型 ${category.name}",
                     tint =
-                      if (blockedReason == null) MaterialTheme.colorScheme.error
-                      else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                      if (blockedReason == null) MaterialTheme.colorScheme.onSurfaceVariant
+                      else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f),
                   )
                 }
               }

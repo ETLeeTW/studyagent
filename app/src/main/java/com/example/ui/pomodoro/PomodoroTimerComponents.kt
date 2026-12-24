@@ -1,6 +1,14 @@
 package com.example.ui.pomodoro
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,9 +44,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -49,6 +60,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.PomodoroMode
+import com.example.ui.theme.studySharedBounds
 import com.example.util.StudyFormatters
 
 internal val FOCUS_DURATION_OPTIONS = listOf(15, 25, 45, 50)
@@ -167,7 +179,24 @@ internal fun PomodoroTimerRing(
   ringColor: Color,
   ringSize: Dp,
   useFullscreenTimerTestTag: Boolean = false,
+  sharedBoundsKey: String? = null,
 ) {
+  val animatedRingColor by animateColorAsState(
+    targetValue = ringColor,
+    animationSpec = tween(durationMillis = 550),
+    label = "pomodoro_ring_color",
+  )
+  val breathTransition = rememberInfiniteTransition(label = "pomodoro_ambient_breath")
+  val breathFraction by breathTransition.animateFloat(
+    initialValue = 0f,
+    targetValue = 1f,
+    animationSpec =
+      infiniteRepeatable(
+        animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+        repeatMode = RepeatMode.Reverse,
+      ),
+    label = "pomodoro_breath_fraction",
+  )
   val trackColor =
     if (uiState.isOvertime) {
       MaterialTheme.colorScheme.errorContainer
@@ -176,15 +205,38 @@ internal fun PomodoroTimerRing(
     }
 
   Box(
-    modifier = Modifier.size(ringSize).padding(4.dp).testTag("pomodoro_morph_timer_frame"),
+    modifier =
+      Modifier.size(ringSize)
+        .padding(4.dp)
+        .let { base -> if (sharedBoundsKey != null) base.studySharedBounds(sharedBoundsKey) else base }
+        .testTag("pomodoro_morph_timer_frame"),
     contentAlignment = Alignment.Center,
   ) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val haloAlpha =
+        when {
+          uiState.isOvertime -> 0.14f + 0.10f * breathFraction
+          uiState.isRunning -> 0.10f + 0.10f * breathFraction
+          else -> 0.06f + 0.03f * breathFraction
+        }
+      val radius = (size.minDimension / 2f) * (0.86f + 0.12f * breathFraction)
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(animatedRingColor.copy(alpha = haloAlpha), Color.Transparent),
+            center = center,
+            radius = radius.coerceAtLeast(1f),
+          ),
+        radius = radius,
+        center = center,
+      )
+    }
     val strokePx = with(LocalDensity.current) { 10.dp.toPx() }
     val clampedProgress = animatedProgressState.value.coerceIn(0f, 1f)
     CircularWavyProgressIndicator(
       progress = { clampedProgress },
       modifier = Modifier.size(ringSize * 0.88f),
-      color = ringColor,
+      color = animatedRingColor,
       trackColor = trackColor,
       stroke = Stroke(width = strokePx, cap = StrokeCap.Round),
       trackStroke = Stroke(width = strokePx, cap = StrokeCap.Round),

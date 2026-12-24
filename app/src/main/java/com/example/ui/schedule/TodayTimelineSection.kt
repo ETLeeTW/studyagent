@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.FreeBreakfast
@@ -52,6 +51,7 @@ import com.example.domain.FreeTimeGap
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MonoBadgeTextStyle
 import com.example.ui.theme.StudySemanticColors
+import com.example.ui.theme.studySharedBounds
 import com.example.util.StudyFormatters
 import java.util.Calendar
 
@@ -88,6 +88,14 @@ internal sealed interface TodayTimelineEntry {
   }
 }
 
+private fun normalizeTimelineTitle(raw: String): String =
+  raw.trim()
+    .replace(Regex("^\\[[^\\]]+]\\s*"), "")
+    .replace('（', '(')
+    .replace('）', ')')
+    .replace(Regex("\\s+"), "")
+    .lowercase()
+
 internal fun buildTodayTimelineEntries(
   uiState: ScheduleUiState,
   nowMillis: Long = System.currentTimeMillis(),
@@ -97,27 +105,89 @@ internal fun buildTodayTimelineEntries(
 
   val entries = mutableListOf<TodayTimelineEntry>()
 
-  uiState.todayCourses.forEach { course ->
+  val dedupedCourses =
+    uiState.todayCourses.distinctBy { course ->
+      Triple(
+        normalizeTimelineTitle(course.courseName),
+        course.startMinuteOfDay,
+        course.endMinuteOfDay,
+      )
+    }
+  dedupedCourses.forEach { course ->
     entries.add(TodayTimelineEntry.CourseEntry(course))
   }
 
-  uiState.allActiveTasks
-    .filter { !it.isDeleted && it.dueTimeMillis >= dayStart && it.startTimeMillis < dayEnd }
-    .forEach { task ->
-      val minute =
+  val todayTasksRaw =
+    uiState.allActiveTasks
+      .filter { !it.isDeleted && it.dueTimeMillis >= dayStart && it.startTimeMillis < dayEnd }
+      .sortedWith(
+        compareBy<StudyTaskEntity>(
+          { if (it.calendarEventId != null) 0 else 1 },
+          { it.id },
+        )
+      )
+  val dedupedTasks =
+    todayTasksRaw.distinctBy { task ->
+      Triple(
+        normalizeTimelineTitle(task.title),
+        task.startTimeMillis,
+        task.dueTimeMillis,
+      )
+    }
+  val linkedEventIds = dedupedTasks.mapNotNull { it.calendarEventId }.toSet()
+  val taskKeys =
+    dedupedTasks.map { task ->
+      val startMin =
         if (task.startTimeMillis < dayStart) minuteOfDay(task.dueTimeMillis)
         else minuteOfDay(task.startTimeMillis)
-      entries.add(TodayTimelineEntry.TaskEntry(task = task, sortMinute = minute))
+      val endMin = minuteOfDay(task.dueTimeMillis)
+      Triple(normalizeTimelineTitle(task.title), startMin, endMin)
+    }
+  val courseKeys =
+    dedupedCourses.map { course ->
+      Triple(normalizeTimelineTitle(course.courseName), course.startMinuteOfDay, course.endMinuteOfDay)
     }
 
-  uiState.calendarEvents
-    .filter { it.endTimeMillis >= dayStart && it.startTimeMillis < dayEnd }
-    .forEach { event ->
-      val minute =
-        if (event.allDay || event.startTimeMillis < dayStart) 0
-        else minuteOfDay(event.startTimeMillis)
-      entries.add(TodayTimelineEntry.EventEntry(event = event, sortMinute = minute))
-    }
+  dedupedTasks.forEach { task ->
+    val minute =
+      if (task.startTimeMillis < dayStart) minuteOfDay(task.dueTimeMillis)
+      else minuteOfDay(task.startTimeMillis)
+    entries.add(TodayTimelineEntry.TaskEntry(task = task, sortMinute = minute))
+  }
+
+  val dedupedEvents =
+    com.example.domain.TaskConflictDetector.deduplicateEventsForDisplay(
+      events = uiState.calendarEvents.filter { it.endTimeMillis >= dayStart && it.startTimeMillis < dayEnd },
+      linkedEventIds = linkedEventIds,
+    )
+  dedupedEvents.forEach { event ->
+    if (event.id in linkedEventIds) return@forEach
+    val normEventTitle = normalizeTimelineTitle(event.title)
+    val eventStartMin =
+      if (event.allDay || event.startTimeMillis < dayStart) 0
+      else minuteOfDay(event.startTimeMillis)
+    val eventEndMin =
+      if (event.allDay || event.endTimeMillis >= dayEnd) 24 * 60
+      else minuteOfDay(event.endTimeMillis)
+
+    val matchesTask =
+      taskKeys.any { (taskTitle, taskStartMin, taskEndMin) ->
+        normEventTitle == taskTitle &&
+          (event.allDay || kotlin.math.abs(eventStartMin - taskStartMin) <= 15 ||
+            (eventStartMin < taskEndMin && taskStartMin < eventEndMin))
+      }
+    if (matchesTask) return@forEach
+
+    val matchesCourse =
+      courseKeys.any { (courseTitle, courseStartMin, courseEndMin) ->
+        normEventTitle == courseTitle &&
+          (event.allDay || (eventStartMin == courseStartMin && eventEndMin == courseEndMin) ||
+            kotlin.math.abs(eventStartMin - courseStartMin) <= 10)
+      }
+    if (matchesCourse) return@forEach
+
+    entries.add(TodayTimelineEntry.EventEntry(event = event, sortMinute = eventStartMin))
+  }
 
   uiState.todayFreeGaps.forEach { gap ->
     entries.add(TodayTimelineEntry.FreeGapEntry(gap))
@@ -138,7 +208,6 @@ internal fun buildTodayTimelineEntries(
 
 internal fun LazyListScope.todayTimelineItems(
   uiState: ScheduleUiState,
-  onOpenSmartGapSheet: () -> Unit,
   onToggleTaskComplete: (StudyTaskEntity) -> Unit,
   onTaskClick: (StudyTaskEntity) -> Unit,
   onStartPomodoroForTask: (Long) -> Unit,
@@ -160,39 +229,18 @@ internal fun LazyListScope.todayTimelineItems(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = "今日統一時間軸",
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.Bold,
-            )
-            Text(
-              text =
-                "課程 ${uiState.todayCourses.size} 堂 · 可用空堂 ${totalFreeMinutes} 分 · 待排建議 ${uiState.smartGapSuggestions.size} 項",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-          if (uiState.smartGapSuggestions.isNotEmpty()) {
-            FilledTonalButton(
-              onClick = onOpenSmartGapSheet,
-              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-              modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("smart_gap_open_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Default.AutoFixHigh,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Text("智慧排空堂", fontWeight = FontWeight.SemiBold)
-            }
-          }
+        Column(modifier = Modifier.fillMaxWidth()) {
+          Text(
+            text = "今日統一時間軸",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+          )
+          Text(
+            text =
+              "課程 ${uiState.todayCourses.size} 堂 · 可用空堂 ${totalFreeMinutes} 分（點擊下方空堂即可手動新增）",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
       }
     }
@@ -449,7 +497,8 @@ private fun TodayTaskTimelineCard(
         Box(
           contentAlignment = Alignment.Center,
           modifier =
-            Modifier.size(48.dp)
+            Modifier.studySharedBounds("task_pomodoro_focus_${task.id}")
+              .size(48.dp)
               .clip(RoundedCornerShape(14.dp))
               .clickable(onClick = onStartPomodoro)
               .testTag("today_task_focus_${task.id}"),
@@ -528,7 +577,7 @@ private fun TodayFreeGapTimelineCard(
       )
       Column(modifier = Modifier.weight(1f)) {
         Text(
-          text = "${gap.label}（${gap.durationMinutes} 分）",
+          text = "${gap.label}（${StudyFormatters.formatDurationMinutes(gap.durationMinutes)}）",
           style = MaterialTheme.typography.labelLarge,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.primary,

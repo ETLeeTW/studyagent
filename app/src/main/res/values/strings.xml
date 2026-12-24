@@ -30,7 +30,6 @@
     <string name="shortcut_timetable_short">查看課表</string>
     <string name="shortcut_timetable_long">前往週課表與課程列表</string>
     <string name="schedule_view_today">今日</string>
-    <string name="action_smart_gap_schedule">空堂排程</string>
     <string name="label_spaced_repetition">遺忘曲線複習排程</string>
     <string name="action_export_timetable_png">匯出週課表圖片</string>
     <string name="action_share_timetable_png">分享週課表圖片</string>
@@ -38,4 +37,7 @@
     <string name="label_pomodoro_strict_focus">嚴格專注模式</string>
     <string name="label_pomodoro_keep_screen_on">全螢幕保持恆亮</string>
     <string name="action_open_onboarding">重新開啟快速設定精靈</string>
+    <string name="action_log_distraction">被打斷</string>
+    <string name="action_export_weekly_recap_png">匯出每週學習回顧圖卡</string>
+    <string name="action_share_weekly_recap_png">分享每週學習回顧</string>
 </resources>

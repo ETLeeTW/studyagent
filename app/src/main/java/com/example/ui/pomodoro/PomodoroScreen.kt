@@ -26,13 +26,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.NotificationsPaused
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -44,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +58,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -66,6 +73,7 @@ import com.example.ui.components.ReassignSessionTaskSheet
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.StudySemanticColors
 import com.example.util.StudyFormatters
+import kotlinx.coroutines.launch
 
 private const val POMODORO_SESSION_PAGE_SIZE = 5
 
@@ -80,8 +88,11 @@ fun PomodoroScreen(
   val lifecycleOwner = LocalLifecycleOwner.current
   var showTaskPickerSheet by remember { mutableStateOf(false) }
   var showDurationSettingsDialog by remember { mutableStateOf(false) }
+  var showDistractionDialog by remember { mutableStateOf(false) }
   var editingSession by remember { mutableStateOf<PomodoroSessionEntity?>(null) }
   var isFullscreen by remember { mutableStateOf(false) }
+  val snackbarHostState = remember { SnackbarHostState() }
+  val coroutineScope = rememberCoroutineScope()
   var focusSessionLimit by remember { mutableIntStateOf(POMODORO_SESSION_PAGE_SIZE) }
   var breakSessionLimit by remember { mutableIntStateOf(POMODORO_SESSION_PAGE_SIZE) }
   var askedNotificationPermission by remember { mutableStateOf(false) }
@@ -144,9 +155,11 @@ fun PomodoroScreen(
     }
 
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+  val sharedBoundsKey = uiState.boundTask?.id?.let { "task_pomodoro_focus_$it" }
 
   Scaffold(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+    snackbarHost = { SnackbarHost(snackbarHostState) },
     topBar = {
       TopAppBar(
         title = {
@@ -261,6 +274,7 @@ fun PomodoroScreen(
               animatedProgressState = animatedProgressState,
               ringColor = ringColor,
               ringSize = 288.dp,
+              sharedBoundsKey = sharedBoundsKey,
             )
 
             PomodoroControlButtons(
@@ -270,6 +284,31 @@ fun PomodoroScreen(
               onStartOrPause = handleStartOrPause,
               onFinishNow = viewModel::finishCurrentSessionNow,
             )
+
+            if (uiState.mode == PomodoroMode.FOCUS && uiState.hasRecordedProgress) {
+              OutlinedButton(
+                onClick = { showDistractionDialog = true },
+                shape = RoundedCornerShape(999.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier =
+                  Modifier.defaultMinSize(minHeight = 48.dp)
+                    .testTag("pomodoro_distraction_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.NotificationsPaused,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text =
+                    if (uiState.todayDistractionCount > 0) "被打斷（今日 ${uiState.todayDistractionCount}）"
+                    else "被打斷",
+                  maxLines = 1,
+                  softWrap = false,
+                )
+              }
+            }
 
             if (uiState.hasRecordedProgress || uiState.liveState == PomodoroLiveState.ENDED) {
               PomodoroLiveNotificationPill(
@@ -290,6 +329,7 @@ fun PomodoroScreen(
             PomodoroQuickControlsSection(
               uiState = uiState,
               onBindTask = viewModel::bindTask,
+              onOpenTaskPicker = { showTaskPickerSheet = true },
               onSelectCycleCount = { count ->
                 viewModel.setCycleSettings(uiState.autoLongBreakCycle, count)
               },
@@ -393,6 +433,7 @@ fun PomodoroScreen(
               animatedProgressState = animatedProgressState,
               ringColor = ringColor,
               ringSize = 284.dp,
+              sharedBoundsKey = sharedBoundsKey,
             )
           }
 
@@ -404,6 +445,33 @@ fun PomodoroScreen(
               onStartOrPause = handleStartOrPause,
               onFinishNow = viewModel::finishCurrentSessionNow,
             )
+          }
+
+          if (uiState.mode == PomodoroMode.FOCUS && uiState.hasRecordedProgress) {
+            item(key = "pomodoro_distraction_row") {
+              OutlinedButton(
+                onClick = { showDistractionDialog = true },
+                shape = RoundedCornerShape(999.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier =
+                  Modifier.defaultMinSize(minHeight = 48.dp)
+                    .testTag("pomodoro_distraction_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Default.NotificationsPaused,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text =
+                    if (uiState.todayDistractionCount > 0) "被打斷（今日 ${uiState.todayDistractionCount}）"
+                    else "被打斷",
+                  maxLines = 1,
+                  softWrap = false,
+                )
+              }
+            }
           }
 
           if (uiState.hasRecordedProgress || uiState.liveState == PomodoroLiveState.ENDED) {
@@ -423,6 +491,7 @@ fun PomodoroScreen(
             PomodoroQuickControlsSection(
               uiState = uiState,
               onBindTask = viewModel::bindTask,
+              onOpenTaskPicker = { showTaskPickerSheet = true },
               onSelectCycleCount = { count ->
                 viewModel.setCycleSettings(uiState.autoLongBreakCycle, count)
               },
@@ -448,7 +517,22 @@ fun PomodoroScreen(
       onStartOrPause = handleStartOrPause,
       onFinishNow = viewModel::finishCurrentSessionNow,
       onToggleChecklistItem = viewModel::toggleBoundTaskChecklistItem,
+      onLogDistraction = { showDistractionDialog = true },
       onExitFullscreen = { isFullscreen = false },
+    )
+  }
+
+  if (showDistractionDialog) {
+    PomodoroDistractionReasonDialog(
+      todayCount = uiState.todayDistractionCount,
+      onConfirm = { reason, note ->
+        viewModel.logDistraction(reason, note)
+        showDistractionDialog = false
+        coroutineScope.launch {
+          snackbarHostState.showSnackbar("已紀錄干擾原因：${reason.label}")
+        }
+      },
+      onDismiss = { showDistractionDialog = false },
     )
   }
 
@@ -483,6 +567,20 @@ fun PomodoroScreen(
 
   if (showTaskPickerSheet) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredTasks =
+      remember(uiState.unfinishedTasks, searchQuery, uiState.categoriesByKey) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) uiState.unfinishedTasks
+        else {
+          uiState.unfinishedTasks.filter { task ->
+            val catName = TaskCategoryEntity.resolveName(task.categoryKey, uiState.categoriesByKey)
+            task.title.lowercase().contains(q) ||
+              task.courseName.lowercase().contains(q) ||
+              catName.lowercase().contains(q)
+          }
+        }
+      }
     ModalBottomSheet(
       onDismissRequest = { showTaskPickerSheet = false },
       sheetState = sheetState,
@@ -492,9 +590,16 @@ fun PomodoroScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Text(
-          text = "綁定任務",
+          text = "關聯任務",
           style = MaterialTheme.typography.titleLarge,
           fontWeight = FontWeight.Bold,
+        )
+        androidx.compose.material3.OutlinedTextField(
+          value = searchQuery,
+          onValueChange = { searchQuery = it },
+          singleLine = true,
+          placeholder = { Text("搜尋任務標題、課程或類型") },
+          modifier = Modifier.fillMaxWidth().testTag("pomodoro_task_picker_search"),
         )
         Surface(
           modifier =
@@ -502,52 +607,79 @@ fun PomodoroScreen(
               .clickable {
                 viewModel.bindTask(null)
                 showTaskPickerSheet = false
-              },
-          shape = MaterialTheme.shapes.small,
-          color = MaterialTheme.colorScheme.surfaceVariant,
+              }
+              .testTag("bind_task_free"),
+          shape = MaterialTheme.shapes.medium,
+          color =
+            if (uiState.boundTask == null) MaterialTheme.colorScheme.secondaryContainer
+            else MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
           Text(
-            text = "自由專注",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(14.dp),
+            text = "自由專注（不綁定特定任務）",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color =
+              if (uiState.boundTask == null) MaterialTheme.colorScheme.onSecondaryContainer
+              else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
           )
         }
 
-        if (uiState.unfinishedTasks.isEmpty()) {
+        if (filteredTasks.isEmpty()) {
           Text(
-            text = "尚無未完成任務",
+            text = if (uiState.unfinishedTasks.isEmpty()) "尚無未完成任務" else "找不到符合搜尋條件的任務",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 12.dp),
           )
         } else {
           LazyColumn(
-            modifier = Modifier.fillMaxWidth().height(280.dp),
+            modifier = Modifier.fillMaxWidth().height(340.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            items(uiState.unfinishedTasks, key = { it.id }) { task ->
+            items(filteredTasks, key = { it.id }) { task ->
+              val isSelected = uiState.boundTask?.id == task.id
               Surface(
                 modifier =
                   Modifier.fillMaxWidth()
                     .clickable {
                       viewModel.bindTask(task)
                       showTaskPickerSheet = false
-                    },
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp,
+                    }
+                    .testTag("bind_task_${task.id}"),
+                shape = MaterialTheme.shapes.medium,
+                color =
+                  if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                  else MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = if (isSelected) 0.dp else 1.dp,
               ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                   val categoryName =
                     TaskCategoryEntity.resolveName(task.categoryKey, uiState.categoriesByKey)
                   Text(
-                    text = "[$categoryName] ${task.title}",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = task.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color =
+                      if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer
+                      else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
                   )
+                  val meta =
+                    listOfNotNull(
+                      categoryName,
+                      task.courseName.takeIf { it.isNotBlank() },
+                      "截止 ${StudyFormatters.formatDateTime(task.dueTimeMillis)}",
+                    ).joinToString(" · ")
                   Text(
-                    text = "截止：${StudyFormatters.formatDateTime(task.dueTimeMillis)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = meta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color =
+                      if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                      else MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
               }

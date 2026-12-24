@@ -1,26 +1,38 @@
 package com.example.ui.analytics
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.StudyPlannerApplication
 import com.example.data.local.CourseScheduleEntity
+import com.example.data.local.DistractionLogEntity
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
 import com.example.data.model.PomodoroMode
 import com.example.data.model.SyncPreferencesState
 import com.example.data.model.TaskCategory
+import com.example.domain.DistractionAnalyzer
+import com.example.domain.DistractionInsightSummary
+import com.example.domain.ExamReadinessCalculator
+import com.example.domain.ExamReadinessSummary
 import com.example.domain.FocusGoalCalculator
 import com.example.domain.FocusGoalSummary
 import com.example.domain.IcsCalendarExporter
+import com.example.domain.SemesterComparisonCalculator
+import com.example.domain.SemesterComparisonSummary
 import com.example.domain.SessionDeviationSummary
 import com.example.domain.StudyDigestCalculator
 import com.example.domain.StudyDigestSummary
 import com.example.domain.SubjectFocusStat
+import com.example.domain.WeeklyRecapCalculator
+import com.example.domain.WeeklyRecapPngExporter
+import com.example.domain.WeeklyRecapSummary
 import com.example.domain.breakOnly
 import com.example.domain.focusOnly
 import com.example.util.StudyFormatters
@@ -172,6 +184,22 @@ data class AnalyticsUiState(
   val allSessionsForCsvExport: List<PomodoroSessionEntity> = emptyList(),
   val courseCreditFocusStats: List<CourseCreditFocusStat> = emptyList(),
   val totalFilteredCredits: Float = 0f,
+  val examReadinessSummary: ExamReadinessSummary = ExamReadinessSummary(),
+  val distractionSummary: DistractionInsightSummary = DistractionInsightSummary(),
+  val weeklyRecapSummary: WeeklyRecapSummary =
+    WeeklyRecapSummary(
+      weekRangeLabel = "",
+      totalFocusSeconds = 0,
+      focusSessionCount = 0,
+      completedTasksCount = 0,
+      topCourseName = "尚無主科紀錄",
+      topCourseMinutes = 0,
+      currentStreakDays = 0,
+      bestStreakDays = 0,
+      heatmapCells = emptyList(),
+      headline = "",
+    ),
+  val semesterComparisonSummary: SemesterComparisonSummary? = null,
 )
 
 private data class AnalyticsSourceSnapshot(
@@ -180,6 +208,7 @@ private data class AnalyticsSourceSnapshot(
   val sessions: List<PomodoroSessionEntity>,
   val courses: List<CourseScheduleEntity>,
   val prefs: SyncPreferencesState,
+  val distractionLogs: List<DistractionLogEntity>,
 )
 
 private data class AnalyticsFilterSnapshot(
@@ -201,15 +230,30 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
       .map { it != null }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-  private val sourceFlow =
+  private val primaryDataFlow =
     combine(
       repository.activeTasks,
       repository.allCategories,
       repository.allPomodoroSessions,
+    ) { tasks, categories, sessions ->
+      Triple(tasks, categories, sessions)
+    }
+
+  private val sourceFlow =
+    combine(
+      primaryDataFlow,
       repository.allCourses,
       repository.syncPreferences,
-    ) { tasks, categories, sessions, courses, prefs ->
-      AnalyticsSourceSnapshot(tasks, categories, sessions, courses, prefs)
+      repository.allDistractionLogs,
+    ) { primary, courses, prefs, distractions ->
+      AnalyticsSourceSnapshot(
+        tasks = primary.first,
+        categories = primary.second,
+        sessions = primary.third,
+        courses = courses,
+        prefs = prefs,
+        distractionLogs = distractions,
+      )
     }
 
   private val filterFlow =
@@ -225,6 +269,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
           allSessions = source.sessions,
           courses = source.courses,
           prefs = source.prefs,
+          distractionLogs = source.distractionLogs,
           range = filter.range,
           customSpan = filter.customSpan,
           semesterFilter = filter.semesterFilter,
@@ -347,12 +392,71 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
+  fun exportWeeklyRecapPngToUri(context: Context, uri: Uri) {
+    val recap = uiState.value.weeklyRecapSummary
+    viewModelScope.launch {
+      val result =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            val bitmap = WeeklyRecapPngExporter.renderRecapBitmap(recap)
+            try {
+              context.contentResolver.openOutputStream(uri)?.use { out ->
+                WeeklyRecapPngExporter.writeBitmapPng(bitmap, out)
+              } ?: error("無法開啟輸出檔案")
+            } finally {
+              bitmap.recycle()
+            }
+          }
+        }
+      _snackbarMessage.value =
+        if (result.isSuccess) "已成功匯出每週學習回顧圖片"
+        else "匯出圖片失敗：${result.exceptionOrNull()?.localizedMessage ?: "未知錯誤"}"
+    }
+  }
+
+  fun shareWeeklyRecapPng(context: Context) {
+    val recap = uiState.value.weeklyRecapSummary
+    viewModelScope.launch {
+      val result =
+        withContext(Dispatchers.IO) {
+          runCatching {
+            WeeklyRecapPngExporter.saveToShareableUri(context, recap)
+          }
+        }
+      result.fold(
+        onSuccess = { uri ->
+          val sendIntent =
+            Intent(Intent.ACTION_SEND).apply {
+              type = "image/png"
+              putExtra(Intent.EXTRA_STREAM, uri)
+              putExtra(Intent.EXTRA_SUBJECT, "StudyPlanner 每週學習回顧 ${recap.weekRangeLabel}")
+              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+          val chooser =
+            Intent.createChooser(sendIntent, "分享每週學習回顧圖片").apply {
+              if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+              }
+            }
+          runCatching { context.startActivity(chooser) }
+            .onFailure { err ->
+              _snackbarMessage.value = "無法開啟分享選單：${err.localizedMessage ?: "未知錯誤"}"
+            }
+        },
+        onFailure = { err ->
+          _snackbarMessage.value = "產生分享圖片失敗：${err.localizedMessage ?: "未知錯誤"}"
+        },
+      )
+    }
+  }
+
   private fun buildAnalyticsState(
     tasks: List<StudyTaskEntity>,
     rawCategories: List<TaskCategoryEntity>,
     allSessions: List<PomodoroSessionEntity>,
     courses: List<CourseScheduleEntity>,
     prefs: SyncPreferencesState,
+    distractionLogs: List<DistractionLogEntity>,
     range: AnalyticsRange,
     customSpan: CustomDateSpan?,
     semesterFilter: String?,
@@ -548,6 +652,31 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         subjectFocusStats = subjectFocusStats,
       )
 
+    val rangeDateKeys = dailyStats.map { it.dateKey }.toSet()
+    val distractionsInRange = distractionLogs.filter { it.dateKey in rangeDateKeys }
+    val distractionSummary = DistractionAnalyzer.summarize(distractionsInRange)
+    val examReadinessSummary =
+      ExamReadinessCalculator.compute(
+        tasks = tasks,
+        courses = courses,
+        allFocusSessions = focusSessions,
+        subjectInsights = subjectInsights,
+        defaultPomodoroMinutes = prefs.pomodoroFocusMinutes,
+      )
+    val weeklyRecapSummary =
+      WeeklyRecapCalculator.computeForRollingWeek(
+        allSessions = allSessions,
+        tasks = tasks,
+        dailyGoalMinutes = prefs.dailyFocusGoalMinutes,
+        weeklyGoalMinutes = prefs.weeklyFocusGoalMinutes,
+      )
+    val semesterComparisonSummary =
+      SemesterComparisonCalculator.computeComparison(
+        allCourses = courses,
+        availableSemesters = prefs.savedSemesters.toList(),
+        selectedSemester = effectiveSemester,
+      )
+
     return AnalyticsUiState(
       selectedRange = range,
       customDateSpan = customSpan,
@@ -594,6 +723,10 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
       allSessionsForCsvExport = allSessions,
       courseCreditFocusStats = courseCreditStats,
       totalFilteredCredits = totalFilteredCredits,
+      examReadinessSummary = examReadinessSummary,
+      distractionSummary = distractionSummary,
+      weeklyRecapSummary = weeklyRecapSummary,
+      semesterComparisonSummary = semesterComparisonSummary,
     )
   }
 }

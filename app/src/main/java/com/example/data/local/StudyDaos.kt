@@ -260,3 +260,70 @@ interface PomodoroSessionDao {
     }
   }
 }
+
+@Dao
+interface DistractionLogDao {
+  @Query("SELECT * FROM distraction_logs ORDER BY timestampMillis DESC")
+  fun observeAll(): Flow<List<DistractionLogEntity>>
+
+  @Query("SELECT * FROM distraction_logs ORDER BY timestampMillis DESC")
+  suspend fun getAll(): List<DistractionLogEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(log: DistractionLogEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAll(logs: List<DistractionLogEntity>)
+
+  @Query("DELETE FROM distraction_logs WHERE id = :id")
+  suspend fun deleteById(id: Long)
+
+  @Query("DELETE FROM distraction_logs")
+  suspend fun deleteAll()
+
+  @Transaction
+  suspend fun replaceAll(logs: List<DistractionLogEntity>) {
+    deleteAll()
+    if (logs.isNotEmpty()) {
+      insertAll(logs)
+    }
+  }
+}
+
+@Dao
+interface TaskTemplateDao {
+  @Query("SELECT * FROM task_templates ORDER BY isBuiltIn DESC, createdAtMillis DESC, id ASC")
+  fun observeAll(): Flow<List<TaskTemplateEntity>>
+
+  @Query("SELECT * FROM task_templates ORDER BY isBuiltIn DESC, createdAtMillis DESC, id ASC")
+  suspend fun getAll(): List<TaskTemplateEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insert(template: TaskTemplateEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertAllIgnore(templates: List<TaskTemplateEntity>)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAll(templates: List<TaskTemplateEntity>)
+
+  @Query("DELETE FROM task_templates WHERE id = :id")
+  suspend fun deleteById(id: Long)
+
+  @Query("DELETE FROM task_templates")
+  suspend fun deleteAll()
+
+  @Transaction
+  suspend fun ensureBuiltInTemplatesSeeded() {
+    insertAllIgnore(TaskTemplateEntity.builtInDefaults())
+  }
+
+  @Transaction
+  suspend fun replaceAll(templates: List<TaskTemplateEntity>) {
+    deleteAll()
+    if (templates.isNotEmpty()) {
+      insertAll(templates)
+    }
+    insertAllIgnore(TaskTemplateEntity.builtInDefaults())
+  }
+}

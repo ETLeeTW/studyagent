@@ -290,13 +290,15 @@ object PomodoroNotificationHelper {
         else -> state.elapsedSeconds.coerceIn(0, maxProgress)
       }
 
+    val lockSummary = "${state.mode.label} · $taskLabel"
+
     val isOngoingActive = liveState != PomodoroLiveState.ENDED
     val builder =
       NotificationCompat.Builder(context, CHANNEL_LIVE_ID)
         .setSmallIcon(iconRes)
         .setContentTitle(title)
         .setContentText(detailText)
-        .setSubText(taskLabel)
+        .setSubText(lockSummary)
         .setContentIntent(contentPendingIntent)
         .setOngoing(isOngoingActive)
         .setAutoCancel(!isOngoingActive)
@@ -357,10 +359,15 @@ object PomodoroNotificationHelper {
         progressStyle.setProgressSegments(
           listOf(NotificationCompat.ProgressStyle.Segment(maxProgress).setColor(accentColor))
         )
-        if (maxProgress >= 600) {
-          progressStyle.setProgressPoints(
-            listOf(NotificationCompat.ProgressStyle.Point(maxProgress / 2).setColor(accentColor))
-          )
+        if (maxProgress >= 300) {
+          val points =
+            listOf(maxProgress / 4, maxProgress / 2, (maxProgress * 3) / 4)
+              .distinct()
+              .filter { it in 1 until maxProgress }
+              .map { NotificationCompat.ProgressStyle.Point(it).setColor(accentColor) }
+          if (points.isNotEmpty()) {
+            progressStyle.setProgressPoints(points)
+          }
         }
       }
       PomodoroLiveState.ENDING_SOON -> {
@@ -427,6 +434,20 @@ object PomodoroNotificationHelper {
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+      val toggleAction =
+        NotificationCompat.Action.Builder(
+          if (state.isRunning) R.drawable.ic_timer_paused else R.drawable.ic_timer_notification,
+          if (state.isRunning) "暫停" else "繼續",
+          togglePendingIntent,
+        ).build()
+
+      val stopAction =
+        NotificationCompat.Action.Builder(
+          R.drawable.ic_timer_done,
+          "紀錄",
+          stopPendingIntent,
+        ).build()
+
       builder.addAction(
         0,
         if (state.isRunning) "暫停" else "繼續",
@@ -436,6 +457,12 @@ object PomodoroNotificationHelper {
         0,
         "紀錄",
         stopPendingIntent,
+      )
+
+      builder.extend(
+        NotificationCompat.WearableExtender()
+          .addAction(toggleAction)
+          .addAction(stopAction)
       )
     }
 

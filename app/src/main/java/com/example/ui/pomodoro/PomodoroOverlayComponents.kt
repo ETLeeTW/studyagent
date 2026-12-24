@@ -62,6 +62,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.NotificationsPaused
+import androidx.compose.material3.OutlinedButton
+import com.example.data.model.PomodoroMode
 import com.example.data.model.TaskPriority
 import com.example.domain.NotesChecklistCodec
 import com.example.ui.theme.LocalIsDarkTheme
@@ -81,6 +92,7 @@ internal fun PomodoroFullScreenOverlay(
   onStartOrPause: () -> Unit,
   onFinishNow: () -> Unit,
   onToggleChecklistItem: (Int) -> Unit = {},
+  onLogDistraction: () -> Unit = {},
   onExitFullscreen: () -> Unit,
 ) {
   val view = LocalView.current
@@ -92,13 +104,30 @@ internal fun PomodoroFullScreenOverlay(
     }
   }
 
+  val animatedAccent by animateColorAsState(
+    targetValue = ringColor,
+    animationSpec = tween(durationMillis = 650),
+    label = "fullscreen_accent_color",
+  )
+  val breathTransition = rememberInfiniteTransition(label = "fullscreen_ambient_breath")
+  val breathAlpha by breathTransition.animateFloat(
+    initialValue = 0.05f,
+    targetValue = if (uiState.isRunning) 0.16f else 0.08f,
+    animationSpec =
+      infiniteRepeatable(
+        animation = tween(durationMillis = 4200, easing = FastOutSlowInEasing),
+        repeatMode = RepeatMode.Reverse,
+      ),
+    label = "fullscreen_breath_alpha",
+  )
+
   val overlayBackgroundColor =
     if (uiState.isOvertime) {
       MaterialTheme.colorScheme.errorContainer
         .copy(alpha = 0.24f)
         .compositeOver(MaterialTheme.colorScheme.background)
     } else {
-      MaterialTheme.colorScheme.background
+      animatedAccent.copy(alpha = breathAlpha).compositeOver(MaterialTheme.colorScheme.background)
     }
 
   Dialog(
@@ -293,42 +322,66 @@ internal fun PomodoroFullScreenOverlay(
               onFinishNow = onFinishNow,
             )
 
-            Surface(
-              shape = RoundedCornerShape(999.dp),
-              color = MaterialTheme.colorScheme.surfaceContainerLow,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-              modifier =
-                Modifier.defaultMinSize(minHeight = 48.dp)
-                  .clip(RoundedCornerShape(999.dp))
-                  .clickable { onToggleKeepScreenOn(!keepScreenOn) }
-                  .testTag("fullscreen_keep_screen_on_toggle"),
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+              verticalAlignment = Alignment.CenterVertically,
             ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              if (uiState.mode == PomodoroMode.FOCUS && uiState.hasRecordedProgress) {
+                OutlinedButton(
+                  onClick = onLogDistraction,
+                  shape = RoundedCornerShape(999.dp),
+                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                  modifier =
+                    Modifier.defaultMinSize(minHeight = 48.dp)
+                      .testTag("fullscreen_distraction_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.NotificationsPaused,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("被打斷", maxLines = 1, softWrap = false)
+                }
+              }
+
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier =
+                  Modifier.defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable { onToggleKeepScreenOn(!keepScreenOn) }
+                    .testTag("fullscreen_keep_screen_on_toggle"),
               ) {
-                Icon(
-                  imageVector = Icons.Default.BrightnessHigh,
-                  contentDescription = null,
-                  tint =
-                    if (keepScreenOn) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(16.dp),
-                )
-                Text(
-                  text =
-                    if (keepScreenOn) "螢幕常亮 · ${uiState.totalSeconds / 60} 分鐘"
-                    else "螢幕常亮已關閉 · ${uiState.totalSeconds / 60} 分鐘",
-                  style = MaterialTheme.typography.labelMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  textAlign = TextAlign.Center,
-                  modifier = Modifier.testTag("fullscreen_keep_screen_on_hint"),
-                )
-                Switch(
-                  checked = keepScreenOn,
-                  onCheckedChange = onToggleKeepScreenOn,
-                )
+                Row(
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.BrightnessHigh,
+                    contentDescription = null,
+                    tint =
+                      if (keepScreenOn) MaterialTheme.colorScheme.primary
+                      else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Text(
+                    text =
+                      if (keepScreenOn) "螢幕常亮 · ${uiState.totalSeconds / 60} 分鐘"
+                      else "螢幕常亮已關閉 · ${uiState.totalSeconds / 60} 分鐘",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("fullscreen_keep_screen_on_hint"),
+                  )
+                  Switch(
+                    checked = keepScreenOn,
+                    onCheckedChange = onToggleKeepScreenOn,
+                  )
+                }
               }
             }
           }

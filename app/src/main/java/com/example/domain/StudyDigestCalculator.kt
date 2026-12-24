@@ -175,9 +175,11 @@ object StudyDigestCalculator {
         focusSessionCount == 0 && completionPct == 0 -> "$rangeLabel 尚未累積專注紀錄，從 25 分鐘開始吧！"
         goalSummary.currentStreakDays >= 3 ->
           "已連續 ${goalSummary.currentStreakDays} 天達成每日目標，學習節奏非常穩定！"
-        totalMinutes >= goalSummary.weeklyGoalMinutes ->
-          "本週已超越 ${goalSummary.weeklyGoalMinutes} 分目標，持續保持！"
-        else -> "$rangeLabel 累計專注 ${StudyFormatters.formatDurationSeconds(totalFocusSecondsInRange)}，任務完成率 $completionPct%。"
+        goalSummary.weeklyGoalMinutes > 0 &&
+          goalSummary.weeklyFocusMinutes >= goalSummary.weeklyGoalMinutes ->
+          "本週已達成 ${goalSummary.weeklyFocusMinutes} / ${goalSummary.weeklyGoalMinutes} 分目標，持續保持！"
+        else ->
+          "$rangeLabel 累計專注 ${StudyFormatters.formatDurationSeconds(totalFocusSecondsInRange)}（本週 ${goalSummary.weeklyFocusMinutes} / ${goalSummary.weeklyGoalMinutes} 分），任務完成率 $completionPct%。"
       }
 
     val peakCell = heatmapCells.maxByOrNull { it.totalMinutes }?.takeIf { it.totalMinutes > 0 }

@@ -62,6 +62,7 @@ fun DailyFocusBarChartCard(
   totalSeconds: Int,
   totalDeviationSeconds: Int,
   totalSessions: Int,
+  rangeLabel: String = "",
   modifier: Modifier = Modifier,
 ) {
   var selectedIndex by remember(stats) {
@@ -101,7 +102,7 @@ fun DailyFocusBarChartCard(
       ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
-            text = "專注趨勢",
+            text = if (rangeLabel.isNotBlank()) "專注趨勢 · $rangeLabel" else "專注趨勢",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.ExtraBold,
           )
@@ -185,7 +186,7 @@ fun DailyFocusBarChartCard(
               )
               Text(
                 text =
-                  "${StudyFormatters.formatDurationSeconds(item.actualSeconds)} (${StudyFormatters.formatDeviationSeconds(item.deviationSeconds)})",
+                  "${StudyFormatters.formatDurationSeconds(item.actualSeconds)}（${StudyFormatters.formatDeviationSeconds(item.deviationSeconds)}）",
                 style = MonoBadgeTextStyle,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
               )
@@ -219,7 +220,34 @@ fun DailyFocusBarChartCard(
         val peakDotColor = MaterialTheme.colorScheme.tertiary
         val surfaceDotRing = MaterialTheme.colorScheme.surfaceContainerLow
 
-        Box(modifier = Modifier.fillMaxWidth().height(186.dp)) {
+        val maxLabel = "${maxMinutes.toInt()}分"
+        val midLabel = "${(maxMinutes / 2f).toInt()}分"
+        Row(
+          modifier = Modifier.fillMaxWidth().height(186.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Column(
+            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.End,
+          ) {
+            Text(
+              text = maxLabel,
+              style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = midLabel,
+              style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = "0",
+              style = MonoBadgeTextStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Box(modifier = Modifier.weight(1f).height(186.dp)) {
           Canvas(
             modifier =
               Modifier.fillMaxSize()
@@ -355,6 +383,7 @@ fun DailyFocusBarChartCard(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
               )
             }
+          }
           }
         }
 

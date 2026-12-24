@@ -7,6 +7,8 @@ import com.example.data.calendar.CalendarSyncManager
 import com.example.data.calendar.CalendarSyncWorker
 import com.example.data.local.CourseScheduleDao
 import com.example.data.local.CourseScheduleEntity
+import com.example.data.local.DistractionLogDao
+import com.example.data.local.DistractionLogEntity
 import com.example.data.local.PomodoroSessionDao
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyDatabase
@@ -14,10 +16,13 @@ import com.example.data.local.StudyTaskDao
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryDao
 import com.example.data.local.TaskCategoryEntity
+import com.example.data.local.TaskTemplateDao
+import com.example.data.local.TaskTemplateEntity
 import com.example.data.model.AppThemeMode
 import com.example.data.model.AppThemePalette
 import com.example.data.model.ConflictStrategy
 import com.example.data.model.DeviceCalendarInfo
+import com.example.data.model.DistractionReason
 import com.example.data.model.LocalCalendarEvent
 import com.example.data.model.PomodoroMode
 import com.example.data.model.ScreenOrientationMode
@@ -52,6 +57,8 @@ class StudyRepository(
   private val categoryDao: TaskCategoryDao,
   private val courseDao: CourseScheduleDao,
   private val pomodoroDao: PomodoroSessionDao,
+  private val distractionDao: DistractionLogDao = database.distractionLogDao(),
+  private val templateDao: TaskTemplateDao = database.taskTemplateDao(),
   private val preferencesRepository: SyncPreferencesRepository,
   private val calendarDataSource: CalendarProviderDataSource,
   private val syncManager: CalendarSyncManager,
@@ -61,6 +68,8 @@ class StudyRepository(
   val allCategories: Flow<List<TaskCategoryEntity>> = categoryDao.observeAll()
   val allCourses: Flow<List<CourseScheduleEntity>> = courseDao.observeAllCourses()
   val allSemesters: Flow<List<String>> = courseDao.observeAllSemesters()
+  val allDistractionLogs: Flow<List<DistractionLogEntity>> = distractionDao.observeAll()
+  val allTaskTemplates: Flow<List<TaskTemplateEntity>> = templateDao.observeAll()
 
   fun observeCoursesBySemester(semester: String): Flow<List<CourseScheduleEntity>> =
     courseDao.observeCoursesBySemester(semester)
@@ -241,6 +250,16 @@ class StudyRepository(
         startMillis = task.startTimeMillis,
         dueMillis = task.dueTimeMillis,
       )
+    saveTask(task.copy(startTimeMillis = newStart, dueTimeMillis = newDue))
+    return true
+  }
+
+  suspend fun rescheduleTaskByDays(taskId: Long, deltaDays: Int): Boolean {
+    if (deltaDays == 0) return false
+    val task = taskDao.getTaskById(taskId) ?: return false
+    if (task.isDeleted) return false
+    val newStart = shiftMillisByDays(task.startTimeMillis, deltaDays)
+    val newDue = shiftMillisByDays(task.dueTimeMillis, deltaDays)
     saveTask(task.copy(startTimeMillis = newStart, dueTimeMillis = newDue))
     return true
   }
@@ -659,8 +678,58 @@ class StudyRepository(
     )
   }
 
+  suspend fun logDistraction(
+    reason: DistractionReason,
+    note: String = "",
+    taskId: Long? = null,
+    taskTitleSnapshot: String? = null,
+    courseName: String = "",
+    timestampMillis: Long = System.currentTimeMillis(),
+  ): Long {
+    val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestampMillis))
+    val cal = Calendar.getInstance().apply { timeInMillis = timestampMillis }
+    val hourOfDay = cal.get(Calendar.HOUR_OF_DAY).coerceIn(0, 23)
+    return distractionDao.insert(
+      DistractionLogEntity(
+        timestampMillis = timestampMillis,
+        dateKey = dateKey,
+        hourOfDay = hourOfDay,
+        reason = reason,
+        note = note.trim(),
+        taskId = taskId,
+        taskTitleSnapshot = taskTitleSnapshot?.takeIf { it.isNotBlank() },
+        courseName = courseName.trim(),
+      )
+    )
+  }
+
+  suspend fun deleteDistractionLog(logId: Long) {
+    distractionDao.deleteById(logId)
+  }
+
+  suspend fun ensureTemplatesSeeded() {
+    templateDao.ensureBuiltInTemplatesSeeded()
+  }
+
+  suspend fun saveCustomTemplate(template: TaskTemplateEntity): Long {
+    templateDao.ensureBuiltInTemplatesSeeded()
+    return templateDao.insert(
+      template.copy(
+        id = 0L,
+        templateKey = null,
+        isBuiltIn = false,
+        createdAtMillis = System.currentTimeMillis(),
+      )
+    )
+  }
+
+  suspend fun deleteTemplate(templateId: Long) {
+    templateDao.deleteById(templateId)
+  }
+
   suspend fun exportFullBackupJson(): String {
     categoryDao.ensureDefaultCategoriesSeeded()
+    templateDao.ensureBuiltInTemplatesSeeded()
     val data =
       StudyBackupData(
         exportedAtMillis = System.currentTimeMillis(),
@@ -669,6 +738,8 @@ class StudyRepository(
         courses = courseDao.getAllCourses(),
         pomodoroSessions = pomodoroDao.getAllSessions(),
         preferences = preferencesRepository.getSnapshot(),
+        distractionLogs = distractionDao.getAll(),
+        taskTemplates = templateDao.getAll(),
       )
     return StudyBackupCodec.encode(data)
   }
@@ -702,6 +773,8 @@ class StudyRepository(
         taskDao.replaceAll(sanitizedTasks)
         courseDao.replaceAll(data.courses)
         pomodoroDao.replaceAll(data.pomodoroSessions)
+        distractionDao.replaceAll(data.distractionLogs)
+        templateDao.replaceAll(data.taskTemplates)
       }
 
       val prefs = data.preferences
@@ -824,6 +897,29 @@ class StudyRepository(
         if (newSessions.isNotEmpty()) {
           pomodoroDao.insertAll(newSessions)
           addedSessions = newSessions.size
+        }
+
+        if (data.distractionLogs.isNotEmpty()) {
+          val existingLogs = distractionDao.getAll().map { it.timestampMillis to it.reason }.toSet()
+          val newLogs =
+            data.distractionLogs
+              .filter { (it.timestampMillis to it.reason) !in existingLogs }
+              .map { it.copy(id = 0L, taskId = it.taskId?.let { oldId -> oldToNewTaskId[oldId] }) }
+          if (newLogs.isNotEmpty()) {
+            distractionDao.insertAll(newLogs)
+          }
+        }
+
+        if (data.taskTemplates.isNotEmpty()) {
+          templateDao.ensureBuiltInTemplatesSeeded()
+          val existingNames = templateDao.getAll().map { it.name.trim() }.toSet()
+          val newTemplates =
+            data.taskTemplates
+              .filter { !it.isBuiltIn && it.name.trim() !in existingNames }
+              .map { it.copy(id = 0L, templateKey = null, isBuiltIn = false) }
+          if (newTemplates.isNotEmpty()) {
+            templateDao.insertAll(newTemplates)
+          }
         }
       }
 

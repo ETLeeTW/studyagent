@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,14 +68,16 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
+import com.example.data.model.DistractionReason
 import com.example.domain.NotesChecklistCodec
 import com.example.ui.components.ExpressiveConnectedSegmentedRow
 import com.example.ui.components.ExpressiveWavyProgressBar
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MonoBadgeTextStyle
-import com.example.ui.theme.studySharedBounds
 import com.example.util.StudyFormatters
 import kotlin.math.roundToInt
 
@@ -445,15 +448,13 @@ internal fun PomodoroDurationsDialog(
 internal fun PomodoroQuickControlsSection(
   uiState: PomodoroUiState,
   onBindTask: (StudyTaskEntity?) -> Unit,
+  onOpenTaskPicker: () -> Unit = {},
   onSelectCycleCount: (Int) -> Unit,
   onSelectWhiteNoise: (WhiteNoiseMode) -> Unit,
   onSelectWhiteNoiseVolume: (Float) -> Unit = {},
   onToggleChecklistItem: (Int) -> Unit = {},
   onCompleteBoundTask: () -> Unit = {},
 ) {
-  val taskOptions: List<StudyTaskEntity?> = remember(uiState.unfinishedTasks) {
-    listOf(null) + uiState.unfinishedTasks
-  }
   val cycleOptions = remember { listOf(2, 3, 4, 6) }
   val selectedCycle =
     uiState.sessionsBeforeLongBreak.let { if (it in cycleOptions) it else 4 }
@@ -462,37 +463,32 @@ internal fun PomodoroQuickControlsSection(
     modifier = Modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
+    val pickerTitle =
+      uiState.boundTask?.title
+        ?: uiState.selectedFocusCourseName?.takeIf { it.isNotBlank() }?.let { "課程專注 · $it" }
+        ?: "自由專注"
+
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-      val useSideBySide = maxWidth >= 280.dp
+      val useSideBySide = maxWidth >= 300.dp
       if (useSideBySide) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          val boundTaskId = uiState.boundTask?.id
-          CompactPomodoroDropdownField<StudyTaskEntity?>(
-            label = "關聯任務",
-            options = taskOptions,
-            selectedOption = uiState.boundTask,
-            onSelect = onBindTask,
-            displayLabelOf = { it?.title ?: "自由專注" },
-            menuLabelOf = { it?.title ?: "自由專注" },
-            leadingIcon = Icons.Default.Link,
-            fieldTestTag = "bind_task_card",
-            itemTagOf = { _, task -> if (task == null) "bind_task_free" else "bind_task_${task.id}" },
+          PomodoroTaskPickerTriggerField(
+            selectedTitle = pickerTitle,
+            onClick = onOpenTaskPicker,
             modifier =
-              Modifier.weight(1.3f).let { base ->
-                if (boundTaskId != null) base.studySharedBounds("task_pomodoro_focus_$boundTaskId")
-                else base
-              },
+              Modifier.weight(1.25f)
+                .testTag("bind_task_card"),
           )
           CompactPomodoroDropdownField(
             label = "循環次數",
             options = cycleOptions,
             selectedOption = selectedCycle,
             onSelect = onSelectCycleCount,
-            displayLabelOf = { "每 $it 次" },
+            displayLabelOf = { "每 $it 次長休" },
             menuLabelOf = { "每 $it 次長休" },
             leadingIcon = Icons.Default.Loop,
             fieldTestTag = "pomodoro_cycle_dropdown",
@@ -505,22 +501,12 @@ internal fun PomodoroQuickControlsSection(
           modifier = Modifier.fillMaxWidth(),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          val boundTaskId = uiState.boundTask?.id
-          CompactPomodoroDropdownField<StudyTaskEntity?>(
-            label = "關聯任務",
-            options = taskOptions,
-            selectedOption = uiState.boundTask,
-            onSelect = onBindTask,
-            displayLabelOf = { it?.title ?: "自由專注" },
-            menuLabelOf = { it?.title ?: "自由專注" },
-            leadingIcon = Icons.Default.Link,
-            fieldTestTag = "bind_task_card",
-            itemTagOf = { _, task -> if (task == null) "bind_task_free" else "bind_task_${task.id}" },
+          PomodoroTaskPickerTriggerField(
+            selectedTitle = pickerTitle,
+            onClick = onOpenTaskPicker,
             modifier =
-              Modifier.fillMaxWidth().let { base ->
-                if (boundTaskId != null) base.studySharedBounds("task_pomodoro_focus_$boundTaskId")
-                else base
-              },
+              Modifier.fillMaxWidth()
+                .testTag("bind_task_card"),
           )
           CompactPomodoroDropdownField(
             label = "循環次數",
@@ -600,6 +586,14 @@ internal fun PomodoroQuickControlsSection(
                 value = uiState.whiteNoiseVolume.coerceIn(0.05f, 1f),
                 onValueChange = onSelectWhiteNoiseVolume,
                 valueRange = 0.05f..1.0f,
+                colors =
+                  SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    activeTickColor = Color.Transparent,
+                    inactiveTickColor = Color.Transparent,
+                  ),
                 modifier = Modifier.weight(1f).testTag("pomodoro_noise_volume_slider"),
               )
               Text(
@@ -748,6 +742,60 @@ private fun PomodoroBoundChecklistCard(
   }
 }
 
+@Composable
+private fun PomodoroTaskPickerTriggerField(
+  selectedTitle: String,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick),
+  ) {
+    Row(
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Default.Link,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(16.dp),
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "關聯任務",
+          style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = selectedTitle,
+          style = MaterialTheme.typography.labelLarge.copy(lineHeight = 16.sp),
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Icon(
+        imageVector = Icons.Default.KeyboardArrowDown,
+        contentDescription = "選擇關聯任務",
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(18.dp),
+      )
+    }
+  }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> CompactPomodoroDropdownField(
@@ -888,4 +936,98 @@ private fun <T> CompactPomodoroDropdownField(
       }
     }
   }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PomodoroDistractionReasonDialog(
+  todayCount: Int,
+  onConfirm: (DistractionReason, String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var selectedReason by remember { mutableStateOf(DistractionReason.PHONE) }
+  var noteText by remember { mutableStateOf("") }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    modifier = Modifier.testTag("distraction_reason_dialog"),
+    title = { Text("紀錄專注干擾") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+          text = "快速標記剛剛被打斷的原因（今日已紀錄 $todayCount 次），計時器會持續運作。",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          DistractionReason.entries.forEach { reason ->
+            val isSelected = selectedReason == reason
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color =
+                if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerLow,
+              border =
+                BorderStroke(
+                  width = if (isSelected) 1.5.dp else 1.dp,
+                  color =
+                    if (isSelected) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.outlineVariant,
+                ),
+              modifier =
+                Modifier.defaultMinSize(minHeight = 48.dp)
+                  .clickable { selectedReason = reason }
+                  .testTag("distraction_reason_${reason.name.lowercase()}"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                if (isSelected) {
+                  Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+                Text(
+                  text = reason.label,
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                  color =
+                    if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
+          }
+        }
+        OutlinedTextField(
+          value = noteText,
+          onValueChange = { noteText = it.take(60) },
+          label = { Text("備註（選填）") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("distraction_note_input"),
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onConfirm(selectedReason, noteText) },
+        modifier = Modifier.testTag("confirm_distraction_button"),
+      ) {
+        Text("紀錄")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("取消")
+      }
+    },
+  )
 }

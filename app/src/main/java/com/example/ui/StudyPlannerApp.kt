@@ -293,6 +293,14 @@ fun StudyPlannerApp(
               openAddTaskSignal += 1
               navigateToTab(ROUTE_SCHEDULE)
             },
+            onStartPomodoroForCourse = { courseName, taskId ->
+              if (taskId != null) {
+                pomodoroViewModel.bindTaskById(taskId)
+              } else {
+                pomodoroViewModel.preselectCourseForFocus(courseName)
+              }
+              navigateToTab(ROUTE_POMODORO)
+            },
             onNavigateToTab = ::navigateToTab,
             modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize(),
           )
@@ -355,6 +363,14 @@ fun StudyPlannerApp(
             openAddTaskSignal += 1
             navigateToTab(ROUTE_SCHEDULE)
           },
+          onStartPomodoroForCourse = { courseName, taskId ->
+            if (taskId != null) {
+              pomodoroViewModel.bindTaskById(taskId)
+            } else {
+              pomodoroViewModel.preselectCourseForFocus(courseName)
+            }
+            navigateToTab(ROUTE_POMODORO)
+          },
           onNavigateToTab = ::navigateToTab,
           modifier = Modifier.fillMaxSize().padding(innerPadding),
         )
@@ -379,6 +395,7 @@ private fun StudyNavHost(
   onConsumeAddTaskRequest: () -> Unit,
   onCreateTaskForCourse: (String) -> Unit,
   onScheduleTaskInWindow: (Long, Long) -> Unit,
+  onStartPomodoroForCourse: (String, Long?) -> Unit,
   onNavigateToTab: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -436,12 +453,21 @@ private fun StudyNavHost(
               viewModel = timetableViewModel,
               onCreateTaskForCourse = onCreateTaskForCourse,
               onScheduleTaskInWindow = onScheduleTaskInWindow,
+              onStartPomodoroForCourse = onStartPomodoroForCourse,
             )
           }
         }
         composable(ROUTE_ANALYTICS) {
           CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-            AnalyticsScreen(viewModel = analyticsViewModel)
+            AnalyticsScreen(
+              viewModel = analyticsViewModel,
+              onOpenTimetable = {
+                navController.navigate(ROUTE_TIMETABLE) {
+                  launchSingleTop = true
+                  restoreState = true
+                }
+              },
+            )
           }
         }
         composable(ROUTE_SETTINGS) {

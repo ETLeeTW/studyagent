@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
@@ -55,7 +56,7 @@ fun AddManualFocusSessionDialog(
   val parsedMinutes = durationInput.trim().toIntOrNull()
   val isValid = parsedMinutes != null && parsedMinutes in 1..360
 
-  val durationPresets = remember { listOf(15, 25, 45, 60, 90) }
+  val durationPresets = remember { listOf(15, 25, 30, 45, 60, 90) }
   val taskOptions = remember(tasks) { listOf<StudyTaskEntity?>(null) + tasks.take(40) }
 
   AlertDialog(
@@ -69,54 +70,69 @@ fun AddManualFocusSessionDialog(
     },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-          text = "專注日期：${StudyFormatters.formatDateTime(selectedDateMillis)}",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          FilterChip(
-            selected = selectedPresetIndex == 0,
-            onClick = {
-              selectedPresetIndex = 0
-              selectedDateMillis = System.currentTimeMillis()
-            },
-            label = { Text("今天") },
-            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("manual_focus_date_today"),
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "選擇日期",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
           )
-          FilterChip(
-            selected = selectedPresetIndex == 1,
-            onClick = {
-              selectedPresetIndex = 1
-              selectedDateMillis =
-                Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
-            },
-            label = { Text("昨天") },
-            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("manual_focus_date_yesterday"),
+          Text(
+            text = StudyFormatters.formatDateTime(selectedDateMillis),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          FilterChip(
-            selected = selectedPresetIndex == 2,
-            onClick = { showDatePicker = true },
-            label = { Text("選擇日期") },
-            modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("manual_focus_date_pick"),
-          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            FilterChip(
+              selected = selectedPresetIndex == 0,
+              onClick = {
+                selectedPresetIndex = 0
+                selectedDateMillis = System.currentTimeMillis()
+              },
+              label = { Text("今天", maxLines = 1, softWrap = false) },
+              modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("manual_focus_date_today"),
+            )
+            FilterChip(
+              selected = selectedPresetIndex == 1,
+              onClick = {
+                selectedPresetIndex = 1
+                selectedDateMillis =
+                  Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.timeInMillis
+              },
+              label = { Text("昨天", maxLines = 1, softWrap = false) },
+              modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("manual_focus_date_yesterday"),
+            )
+            FilterChip(
+              selected = selectedPresetIndex == 2,
+              onClick = { showDatePicker = true },
+              label = { Text("自訂", maxLines = 1, softWrap = false) },
+              modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("manual_focus_date_pick"),
+            )
+          }
         }
 
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-          durationPresets.forEach { mins ->
-            FilterChip(
-              selected = parsedMinutes == mins,
-              onClick = { durationInput = mins.toString() },
-              label = { Text("${mins} 分") },
-              modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("manual_focus_min_$mins"),
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "專注時長",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+          )
+          durationPresets.chunked(3).forEach { rowPresets ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              rowPresets.forEach { mins ->
+                FilterChip(
+                  selected = parsedMinutes == mins,
+                  onClick = { durationInput = mins.toString() },
+                  label = { Text("$mins 分", maxLines = 1, softWrap = false) },
+                  modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("manual_focus_min_$mins"),
+                )
+              }
+            }
           }
         }
 

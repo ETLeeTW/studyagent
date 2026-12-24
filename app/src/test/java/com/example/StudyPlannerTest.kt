@@ -286,6 +286,8 @@ class StudyPlannerTest {
     composeTestRule.onNodeWithTag("nav_tab_analytics").performClick()
     waitForTagDisplayed("analytics_hero_card")
     composeTestRule.onNodeWithTag("analytics_all_time_focus_text").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("analytics_range_dropdown").performClick()
+    waitForTagDisplayed("analytics_range_1")
     composeTestRule.onNodeWithTag("analytics_range_1").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("analytics_page_tab_2").performClick()
@@ -339,7 +341,7 @@ class StudyPlannerTest {
     assertEquals("01:30", StudyFormatters.formatTimerRemaining(90))
     assertEquals("+01:15", StudyFormatters.formatTimerRemaining(-75))
     assertEquals("2 分 32 秒", StudyFormatters.formatDurationSeconds(152))
-    assertEquals("準時 (0 秒)", StudyFormatters.formatDeviationSeconds(0))
+    assertEquals("準時（0 秒）", StudyFormatters.formatDeviationSeconds(0))
     assertEquals("+1 分 15 秒", StudyFormatters.formatDeviationSeconds(75))
     assertEquals("-45 秒", StudyFormatters.formatDeviationSeconds(-45))
 
@@ -456,6 +458,7 @@ class StudyPlannerTest {
           StudyDatabase.MIGRATION_5_6,
           StudyDatabase.MIGRATION_6_7,
           StudyDatabase.MIGRATION_7_8,
+          StudyDatabase.MIGRATION_8_9,
         )
         .allowMainThreadQueries()
         .build()
@@ -1117,6 +1120,7 @@ class StudyPlannerTest {
           StudyDatabase.MIGRATION_5_6,
           StudyDatabase.MIGRATION_6_7,
           StudyDatabase.MIGRATION_7_8,
+          StudyDatabase.MIGRATION_8_9,
         )
         .allowMainThreadQueries()
         .build()
@@ -2135,15 +2139,12 @@ class StudyPlannerTest {
   }
 
   @Test
-  fun `schedule filter sheet exposes scan duplicate tasks button`() {
+  fun `schedule split menu exposes scan duplicate tasks button`() {
     composeTestRule.waitForIdle()
+    waitForTagExists("add_task_split_menu_button")
     composeTestRule
-      .onNodeWithTag("schedule_lazy_column")
-      .performScrollToNode(hasTestTag("open_schedule_filter_button"))
-    composeTestRule
-      .onNodeWithTag("open_schedule_filter_button")
+      .onNodeWithTag("add_task_split_menu_button")
       .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-    waitForTagDisplayed("schedule_filter_sheet")
     waitForTagExists("scan_duplicate_tasks_button")
     composeTestRule
       .onNodeWithTag("scan_duplicate_tasks_button")
@@ -2519,6 +2520,7 @@ class StudyPlannerTest {
           StudyDatabase.MIGRATION_5_6,
           StudyDatabase.MIGRATION_6_7,
           StudyDatabase.MIGRATION_7_8,
+          StudyDatabase.MIGRATION_8_9,
         )
         .allowMainThreadQueries()
         .build()

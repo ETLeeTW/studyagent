@@ -25,25 +25,37 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.example.data.backup.AutoBackupScheduler
 import com.example.data.local.CourseScheduleEntity
+import com.example.data.local.DistractionLogEntity
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyDatabase
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
+import com.example.data.local.TaskTemplateEntity
+import com.example.data.model.DistractionReason
 import com.example.data.model.PomodoroMode
+import com.example.data.model.SyncPreferencesState
 import com.example.data.model.TaskCategory
 import com.example.data.model.TaskPriority
 import com.example.data.model.TaskRecurrence
 import com.example.data.repository.StudyRepository
+import com.example.domain.DistractionAnalyzer
+import com.example.domain.ExamReadinessCalculator
 import com.example.domain.FocusGoalCalculator
+import com.example.domain.FreeGapFinder
 import com.example.domain.IcsCalendarExporter
 import com.example.domain.NotesChecklistCodec
 import com.example.domain.RecurringTaskHelper
-import com.example.domain.SmartGapScheduler
+import com.example.domain.ScheduleHealthLevel
+import com.example.domain.SemesterComparisonCalculator
 import com.example.domain.SpacedRepetitionHelper
 import com.example.domain.SpacedRepetitionPreset
 import com.example.domain.StudyBackupCodec
+import com.example.domain.StudyBackupData
 import com.example.domain.StudyDigestCalculator
+import com.example.domain.SubjectEstimationInsight
 import com.example.domain.TimetablePngExporter
+import com.example.domain.WeeklyRecapCalculator
+import com.example.domain.WeeklyRecapPngExporter
 import com.example.ui.pomodoro.PomodoroTileService
 import com.example.ui.pomodoro.PomodoroTimerSnapshot
 import com.example.ui.pomodoro.WhiteNoiseMode
@@ -484,34 +496,42 @@ class StudyPlannerEnhancementsTest {
 
   @Test
   fun `ui flows cover schedule editor recurrence, timetable timeline mode, pomodoro checklist and analytics manual log`() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    val app = context.applicationContext as StudyPlannerApplication
+    val app = composeTestRule.activity.application as StudyPlannerApplication
     val now = System.currentTimeMillis()
-    runBlocking {
+    val tid = runBlocking {
       app.repository.activeTasks.first().forEach { app.repository.deleteTask(it.id) }
       app.repository.clearCourses()
-      val tid =
-        app.repository.saveTask(
-          StudyTaskEntity(
-            title = "UI 整合測試任務",
-            courseName = "數位邏輯",
-            categoryKey = TaskCategory.KEY_EXAM,
-            notes = "- [ ] 練習卡諾圖",
-            startTimeMillis = now + 3_600_000L,
-            dueTimeMillis = now + 7_200_000L,
-            recurrenceRule = TaskRecurrence.DAILY,
-            estimatedPomodoros = 2,
-          )
+      app.repository.addCourse(
+        CourseScheduleEntity(
+          courseName = "數位邏輯",
+          semester = "114-2",
+          dayOfWeek = 1,
+          startMinuteOfDay = 9 * 60,
+          endMinuteOfDay = 11 * 60,
+          classroom = "電資 101",
         )
-      app.pomodoroController.awaitInitialRestore()
-      app.pomodoroController.bindTaskById(tid, "UI 整合測試任務")
-      app.pomodoroController.setWhiteNoiseMode(WhiteNoiseMode.WHITE)
+      )
+      app.repository.saveTask(
+        StudyTaskEntity(
+          title = "UI 整合測試任務",
+          courseName = "數位邏輯",
+          categoryKey = TaskCategory.KEY_EXAM,
+          notes = "- [ ] 練習卡諾圖",
+          startTimeMillis = now + 3_600_000L,
+          dueTimeMillis = now + 7_200_000L,
+          recurrenceRule = TaskRecurrence.DAILY,
+          estimatedPomodoros = 2,
+        )
+      )
     }
 
     // 1. Schedule shows cross-module card & recurrence badge
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("today_cross_module_card").fetchSemanticsNodes().isNotEmpty()
+      composeTestRule.onAllNodesWithTag("schedule_lazy_column").fetchSemanticsNodes().isNotEmpty()
     }
+    composeTestRule
+      .onNodeWithTag("schedule_lazy_column")
+      .performScrollToNode(hasTestTag("today_cross_module_card"))
     composeTestRule.onNodeWithTag("today_cross_module_card").assertIsDisplayed()
 
     // Open Add Task editor and verify recurrence + estimated pomodoro chips exist
@@ -519,24 +539,45 @@ class StudyPlannerEnhancementsTest {
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithTag("task_recurrence_weekly").fetchSemanticsNodes().isNotEmpty()
     }
+    composeTestRule.onNodeWithText("艾賓浩斯間隔複習排程（儲存時自動產生）").performScrollTo()
     composeTestRule.onNodeWithTag("task_recurrence_weekly").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("task_est_pomodoro_3").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText("取消").performClick()
+    composeTestRule.onNodeWithText("取消").performScrollTo().performClick()
 
-    // 2. Switch to Pomodoro: inline checklist card + volume slider + fullscreen keepScreenOn toggle
+    // 2. Switch to Pomodoro: bind task via picker sheet, inline checklist card + volume slider + fullscreen keepScreenOn toggle
     composeTestRule.onNodeWithTag("nav_tab_pomodoro").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithTag("pomodoro_lazy_column").fetchSemanticsNodes().isNotEmpty()
     }
     composeTestRule
       .onNodeWithTag("pomodoro_lazy_column")
-      .performScrollToNode(hasTestTag("pomodoro_quick_controls"))
+      .performScrollToNode(hasTestTag("bind_task_card"))
+    composeTestRule.onNodeWithTag("bind_task_card").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("pomodoro_bound_checklist_card").fetchSemanticsNodes().isNotEmpty() &&
-        composeTestRule.onAllNodesWithTag("pomodoro_noise_volume_slider").fetchSemanticsNodes().isNotEmpty()
+      composeTestRule.onAllNodesWithTag("bind_task_$tid").fetchSemanticsNodes().isNotEmpty()
     }
+    composeTestRule.onNodeWithTag("bind_task_$tid").performScrollTo().performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      composeTestRule.onAllNodesWithTag("pomodoro_bound_checklist_card").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule
+      .onNodeWithTag("pomodoro_lazy_column")
+      .performScrollToNode(hasTestTag("pomodoro_bound_checklist_card"))
     composeTestRule.onNodeWithTag("pomodoro_bound_est_badge").assertIsDisplayed()
+    composeTestRule
+      .onNodeWithTag("pomodoro_lazy_column")
+      .performScrollToNode(hasTestTag("pomodoro_checklist_row_0"))
     composeTestRule.onNodeWithTag("pomodoro_checklist_row_0").performClick()
+    composeTestRule
+      .onNodeWithTag("pomodoro_lazy_column")
+      .performScrollToNode(hasTestTag("pomodoro_noise_1"))
+    composeTestRule.onNodeWithTag("pomodoro_noise_1").performClick()
+    composeTestRule
+      .onNodeWithTag("pomodoro_lazy_column")
+      .performScrollToNode(hasTestTag("pomodoro_noise_volume_slider"))
+    composeTestRule.onNodeWithTag("pomodoro_noise_volume_slider").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("pomodoro_noise_0").performClick()
     composeTestRule.onNodeWithTag("pomodoro_fullscreen_button").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithTag("fullscreen_keep_screen_on_toggle").fetchSemanticsNodes().isNotEmpty()
@@ -562,7 +603,7 @@ class StudyPlannerEnhancementsTest {
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithTag("analytics_digest_card").fetchSemanticsNodes().isNotEmpty()
     }
-    composeTestRule.onNodeWithTag("analytics_digest_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("analytics_digest_card").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("add_manual_focus_button").performScrollTo().performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithTag("manual_focus_dialog").fetchSemanticsNodes().isNotEmpty()
@@ -579,7 +620,7 @@ class StudyPlannerEnhancementsTest {
   }
 
   @Test
-  fun `smart gap scheduler finds gaps and places urgent tasks cleanly`() {
+  fun `free gap finder locates open slots and weekday averages cleanly`() {
     val morningCal =
       Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 8)
@@ -607,37 +648,30 @@ class StudyPlannerEnhancementsTest {
         startMinuteOfDay = 9 * 60,
         endMinuteOfDay = 12 * 60,
       )
-    val highTask =
+    val middayTask =
       StudyTaskEntity(
         id = 10L,
-        title = "高優先作業",
+        title = "演算法練習",
         courseName = "資料結構",
         priority = TaskPriority.HIGH,
-        startTimeMillis = nowMs + 86_400_000L,
-        dueTimeMillis = nowMs + 2 * 86_400_000L,
+        startTimeMillis = nowMs + 6 * 3_600_000L,
+        dueTimeMillis = nowMs + 7 * 3_600_000L,
         estimatedPomodoros = 2,
       )
 
     val gaps =
-      SmartGapScheduler.findFreeGapsForDate(
+      FreeGapFinder.findFreeGapsForDate(
         dateMillis = nowMs,
         courses = listOf(course),
-        activeTasks = listOf(highTask),
+        activeTasks = listOf(middayTask),
         nowMillis = nowMs,
       )
     assertTrue(gaps.any { it.startMinuteOfDay >= 12 * 60 && it.durationMinutes >= 60 })
 
-    val suggestions =
-      SmartGapScheduler.suggestGapPlacements(
-        courses = listOf(course),
-        activeTasks = listOf(highTask),
-        nowMillis = nowMs,
-      )
-    assertEquals(1, suggestions.size)
-    assertEquals(highTask.id, suggestions.first().task.id)
-    assertTrue(suggestions.first().plannedEndMillis > suggestions.first().plannedStartMillis)
+    val avgWeekdayFree = FreeGapFinder.calculateAverageWeekdayFreeMinutes(listOf(course))
+    assertTrue(avgWeekdayFree in 600..840)
 
-    val (winStart, winEnd) = SmartGapScheduler.nextOccurrenceWindowForGap(isoDay, 12 * 60, 13 * 60, nowMs)
+    val (winStart, winEnd) = FreeGapFinder.nextOccurrenceWindowForGap(isoDay, 12 * 60, 13 * 60, nowMs)
     assertTrue(winEnd > winStart)
     assertTrue(winStart >= nowMs)
   }
@@ -739,10 +773,16 @@ class StudyPlannerEnhancementsTest {
                       `lastSyncedAtMillis` INTEGER,
                       `lastSyncedHash` TEXT,
                       `reminderMinutesBefore` INTEGER,
-                      `recurrenceRule` TEXT NOT NULL DEFAULT 'NONE',
-                      `estimatedPomodoros` INTEGER NOT NULL DEFAULT 0
+                      `recurrenceRule` TEXT NOT NULL,
+                      `estimatedPomodoros` INTEGER NOT NULL
                     )
                     """.trimIndent()
+                  )
+                  db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_study_tasks_isDeleted_dueTimeMillis` ON `study_tasks` (`isDeleted`, `dueTimeMillis`)"
+                  )
+                  db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_study_tasks_calendarEventId` ON `study_tasks` (`calendarEventId`)"
                   )
                   db.execSQL(
                     """
@@ -761,6 +801,9 @@ class StudyPlannerEnhancementsTest {
                     """.trimIndent()
                   )
                   db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_course_schedules_semester_dayOfWeek` ON `course_schedules` (`semester`, `dayOfWeek`)"
+                  )
+                  db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `pomodoro_sessions` (
                       `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -776,17 +819,23 @@ class StudyPlannerEnhancementsTest {
                     """.trimIndent()
                   )
                   db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_pomodoro_sessions_dateKey_completedAtMillis` ON `pomodoro_sessions` (`dateKey`, `completedAtMillis`)"
+                  )
+                  db.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `task_categories` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
                       `categoryKey` TEXT NOT NULL,
                       `name` TEXT NOT NULL,
                       `colorHex` INTEGER NOT NULL,
                       `sortOrder` INTEGER NOT NULL,
                       `isSystemFallback` INTEGER NOT NULL,
-                      `createdAtMillis` INTEGER NOT NULL DEFAULT 0,
-                      PRIMARY KEY(`categoryKey`)
+                      `createdAtMillis` INTEGER NOT NULL
                     )
                     """.trimIndent()
+                  )
+                  db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_task_categories_categoryKey` ON `task_categories` (`categoryKey`)"
                   )
                   StudyDatabase.seedDefaultCategories(db)
                   db.execSQL(
@@ -803,7 +852,7 @@ class StudyPlannerEnhancementsTest {
 
     val migrated =
       Room.databaseBuilder(context, StudyDatabase::class.java, dbName)
-        .addMigrations(StudyDatabase.MIGRATION_7_8)
+        .addMigrations(StudyDatabase.MIGRATION_7_8, StudyDatabase.MIGRATION_8_9)
         .allowMainThreadQueries()
         .build()
 
@@ -843,7 +892,7 @@ class StudyPlannerEnhancementsTest {
   }
 
   @Test
-  fun `ui flows cover today timeline, smart gap sheet, timetable absence stepper, and onboarding wizard`() {
+  fun `ui flows cover today timeline, timetable absence stepper, and onboarding wizard`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val app = context.applicationContext as StudyPlannerApplication
     val cal = Calendar.getInstance()
@@ -914,7 +963,7 @@ class StudyPlannerEnhancementsTest {
       composeTestRule.onAllNodesWithText("缺課紀錄：1 次").fetchSemanticsNodes().isNotEmpty()
     }
     // Transition from detail sheet to edit dialog and cancel cleanly
-    composeTestRule.onNodeWithTag("course_detail_edit_button").performClick()
+    composeTestRule.onNodeWithTag("course_detail_edit_button").performScrollTo().performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithText("取消").fetchSemanticsNodes().isNotEmpty()
     }
@@ -931,25 +980,584 @@ class StudyPlannerEnhancementsTest {
     // 3. Settings -> Reopen 3-step Onboarding Wizard
     composeTestRule.onNodeWithTag("nav_tab_settings").performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
-      composeTestRule.onAllNodesWithTag("reopen_onboarding_button").fetchSemanticsNodes().isNotEmpty()
+      composeTestRule.onAllNodesWithTag("settings_lazy_column").fetchSemanticsNodes().isNotEmpty()
     }
+    composeTestRule
+      .onNodeWithTag("settings_lazy_column")
+      .performScrollToNode(hasTestTag("reopen_onboarding_button"))
     composeTestRule.onNodeWithTag("reopen_onboarding_button").performScrollTo().performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithTag("onboarding_step_1").fetchSemanticsNodes().isNotEmpty()
     }
-    composeTestRule.onNodeWithTag("onboarding_next_button").performClick()
+    composeTestRule.onNodeWithTag("onboarding_next_button").performScrollTo().performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithTag("onboarding_step_2").fetchSemanticsNodes().isNotEmpty()
     }
-    composeTestRule.onNodeWithTag("onboarding_next_button").performClick()
+    composeTestRule.onNodeWithTag("onboarding_next_button").performScrollTo().performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithTag("onboarding_finish_button").fetchSemanticsNodes().isNotEmpty()
     }
-    composeTestRule.onNodeWithTag("onboarding_finish_button").performClick()
+    composeTestRule.onNodeWithTag("onboarding_finish_button").performScrollTo().performClick()
     composeTestRule.waitUntil(timeoutMillis = 5_000L) {
       composeTestRule.onAllNodesWithTag("onboarding_wizard_sheet").fetchSemanticsNodes().isEmpty()
     }
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      runBlocking { app.repository.getPreferencesSnapshot().hasCompletedOnboarding }
+    }
     val completed = runBlocking { app.repository.getPreferencesSnapshot().hasCompletedOnboarding }
     assertTrue(completed)
+  }
+
+  @Test
+  fun `study digest does not claim weekly goal achieved when only rolling range exceeds target`() {
+    val summary =
+      com.example.domain.FocusGoalSummary(
+        todayFocusMinutes = 40,
+        dailyGoalMinutes = 60,
+        weeklyFocusMinutes = 314,
+        weeklyGoalMinutes = 450,
+        currentStreakDays = 1,
+      )
+    val digest =
+      StudyDigestCalculator.buildStudyDigest(
+        rangeLabel = "近 7 天",
+        totalFocusSecondsInRange = 1013 * 60,
+        focusSessionCount = 12,
+        completionRate = 0.6f,
+        goalSummary = summary,
+        heatmapCells = emptyList(),
+        subjectInsights = emptyList(),
+        subjectFocusStats = emptyList(),
+      )
+    assertTrue("Expected 本週 314 / 450 分 in headline: ${digest.headline}", digest.headline.contains("本週 314 / 450 分"))
+    org.junit.Assert.assertFalse(
+      "Must not falsely report weekly goal achieved: ${digest.headline}",
+      digest.headline.contains("已達成") || digest.headline.contains("已超越"),
+    )
+  }
+
+  @Test
+  fun `today timeline deduplicates matching courses, linked tasks, and synced calendar events`() {
+    val dayCal =
+      Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 10)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+      }
+    val startMs = dayCal.timeInMillis
+    val endMs = startMs + 3_600_000L
+    val examTask =
+      StudyTaskEntity(
+        id = 1L,
+        title = "熱力學期末考",
+        courseName = "熱力學",
+        categoryKey = TaskCategory.KEY_EXAM,
+        startTimeMillis = startMs,
+        dueTimeMillis = endMs,
+        calendarEventId = 50L,
+      )
+    val dupTask = examTask.copy(id = 2L, calendarEventId = null)
+    val course =
+      CourseScheduleEntity(
+        id = 10L,
+        courseName = "藝術概論",
+        semester = "114-2",
+        dayOfWeek = 1,
+        startMinuteOfDay = 10 * 60,
+        endMinuteOfDay = 11 * 60,
+        classroom = "二教 201",
+      )
+    val dupCourseEvent =
+      com.example.data.model.LocalCalendarEvent(
+        id = 51L,
+        calendarId = 1L,
+        calendarDisplayName = "個人日曆",
+        calendarColor = 0,
+        title = "[課程] 藝術概論",
+        description = "",
+        location = "二教 305",
+        startTimeMillis = startMs,
+        endTimeMillis = endMs,
+        allDay = false,
+        dirty = false,
+      )
+    val linkedExamEvent = dupCourseEvent.copy(id = 50L, title = "熱力學期末考")
+    val unlinkedMatchingExamEvent = dupCourseEvent.copy(id = 52L, title = "熱力學期末考")
+
+    val entries =
+      com.example.ui.schedule.buildTodayTimelineEntries(
+        uiState =
+          com.example.ui.schedule.ScheduleUiState(
+            allActiveTasks = listOf(examTask, dupTask),
+            todayCourses = listOf(course, course.copy(id = 11L)),
+            calendarEvents = listOf(dupCourseEvent, linkedExamEvent, unlinkedMatchingExamEvent),
+          ),
+        nowMillis = startMs,
+      )
+    assertEquals(1, entries.count { it is com.example.ui.schedule.TodayTimelineEntry.CourseEntry })
+    assertEquals(1, entries.count { it is com.example.ui.schedule.TodayTimelineEntry.TaskEntry })
+    assertEquals(0, entries.count { it is com.example.ui.schedule.TodayTimelineEntry.EventEntry })
+  }
+
+  @Test
+  fun `migration 8 to 9 creates distraction logs, seeds templates, and supports custom templates`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dbName = "migration_8_9_test.db"
+    context.deleteDatabase(dbName)
+
+    val helper =
+      FrameworkSQLiteOpenHelperFactory()
+        .create(
+          SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(
+              object : SupportSQLiteOpenHelper.Callback(8) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `study_tasks` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `title` TEXT NOT NULL,
+                      `courseName` TEXT NOT NULL,
+                      `category` TEXT NOT NULL,
+                      `priority` TEXT NOT NULL,
+                      `notes` TEXT NOT NULL,
+                      `startTimeMillis` INTEGER NOT NULL,
+                      `dueTimeMillis` INTEGER NOT NULL,
+                      `isCompleted` INTEGER NOT NULL,
+                      `calendarEventId` INTEGER,
+                      `syncEnabled` INTEGER NOT NULL,
+                      `isDeleted` INTEGER NOT NULL,
+                      `updatedAtMillis` INTEGER NOT NULL,
+                      `lastSyncedAtMillis` INTEGER,
+                      `lastSyncedHash` TEXT,
+                      `reminderMinutesBefore` INTEGER,
+                      `recurrenceRule` TEXT NOT NULL,
+                      `estimatedPomodoros` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_study_tasks_isDeleted_dueTimeMillis` ON `study_tasks` (`isDeleted`, `dueTimeMillis`)"
+                  )
+                  db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_study_tasks_calendarEventId` ON `study_tasks` (`calendarEventId`)"
+                  )
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `course_schedules` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `courseName` TEXT NOT NULL,
+                      `semester` TEXT NOT NULL,
+                      `dayOfWeek` INTEGER NOT NULL,
+                      `startMinuteOfDay` INTEGER NOT NULL,
+                      `endMinuteOfDay` INTEGER NOT NULL,
+                      `classroom` TEXT NOT NULL,
+                      `instructor` TEXT NOT NULL,
+                      `colorIndex` INTEGER NOT NULL,
+                      `createdAtMillis` INTEGER NOT NULL,
+                      `credits` REAL NOT NULL,
+                      `absenceCount` INTEGER NOT NULL,
+                      `maxAbsenceLimit` INTEGER NOT NULL,
+                      `targetScore` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_course_schedules_semester_dayOfWeek` ON `course_schedules` (`semester`, `dayOfWeek`)"
+                  )
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `pomodoro_sessions` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `taskId` INTEGER,
+                      `taskTitleSnapshot` TEXT,
+                      `mode` TEXT NOT NULL,
+                      `durationMinutes` INTEGER NOT NULL,
+                      `actualElapsedSeconds` INTEGER NOT NULL,
+                      `deviationSeconds` INTEGER NOT NULL,
+                      `completedAtMillis` INTEGER NOT NULL,
+                      `dateKey` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_pomodoro_sessions_dateKey_completedAtMillis` ON `pomodoro_sessions` (`dateKey`, `completedAtMillis`)"
+                  )
+                  db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `task_categories` (
+                      `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                      `categoryKey` TEXT NOT NULL,
+                      `name` TEXT NOT NULL,
+                      `colorHex` INTEGER NOT NULL,
+                      `sortOrder` INTEGER NOT NULL,
+                      `isSystemFallback` INTEGER NOT NULL,
+                      `createdAtMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                  )
+                  db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_task_categories_categoryKey` ON `task_categories` (`categoryKey`)"
+                  )
+                  StudyDatabase.seedDefaultCategories(db)
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+              }
+            )
+            .build()
+        )
+    helper.writableDatabase.close()
+
+    val migrated =
+      Room.databaseBuilder(context, StudyDatabase::class.java, dbName)
+        .addMigrations(StudyDatabase.MIGRATION_8_9)
+        .allowMainThreadQueries()
+        .build()
+
+    try {
+      runBlocking {
+        val templates = migrated.taskTemplateDao().getAll()
+        assertEquals(3, templates.size)
+        assertTrue(templates.any { it.recurrenceRule == TaskRecurrence.BIWEEKLY })
+
+        val customId =
+          migrated.taskTemplateDao().insert(
+            TaskTemplateEntity(
+              name = "自訂物理預習",
+              defaultTitle = "普通物理習題",
+              courseName = "普通物理",
+              categoryKey = TaskCategory.KEY_HOMEWORK,
+              priority = TaskPriority.HIGH,
+              recurrenceRule = TaskRecurrence.WEEKLY,
+              estimatedPomodoros = 2,
+              defaultDurationMinutes = 60,
+              isBuiltIn = false,
+            )
+          )
+        assertEquals(4, migrated.taskTemplateDao().getAll().size)
+        migrated.taskTemplateDao().deleteById(customId)
+        assertEquals(3, migrated.taskTemplateDao().getAll().size)
+
+        migrated.distractionLogDao().insert(
+          DistractionLogEntity(
+            dateKey = "2026-12-24",
+            hourOfDay = 14,
+            reason = DistractionReason.PHONE,
+            note = "訊息干擾",
+            courseName = "材料力學",
+          )
+        )
+        val logs = migrated.distractionLogDao().getAll()
+        assertEquals(1, logs.size)
+        assertEquals(DistractionReason.PHONE, logs.first().reason)
+      }
+    } finally {
+      migrated.close()
+      context.deleteDatabase(dbName)
+    }
+  }
+
+  @Test
+  fun `exam readiness, distraction analyzer, weekly recap png, and semester comparison compute accurately`() {
+    val cal =
+      Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 10)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+      }
+    val nowMs = cal.timeInMillis
+
+    val examTask =
+      StudyTaskEntity(
+        id = 101L,
+        title = "材料力學期末考",
+        courseName = "材料力學",
+        categoryKey = TaskCategory.KEY_EXAM,
+        priority = TaskPriority.HIGH,
+        startTimeMillis = nowMs + 2 * 86_400_000L,
+        dueTimeMillis = nowMs + 3 * 86_400_000L,
+        estimatedPomodoros = 10,
+      )
+    val recentFocus =
+      PomodoroSessionEntity(
+        id = 1L,
+        taskId = 101L,
+        taskTitleSnapshot = "材料力學期末考",
+        mode = PomodoroMode.FOCUS,
+        durationMinutes = 50,
+        actualElapsedSeconds = 3000,
+        deviationSeconds = 0,
+        completedAtMillis = nowMs - 86_400_000L,
+        dateKey = StudyRepository.todayDateKey(),
+      )
+    val examInsight =
+      SubjectEstimationInsight(
+        categoryKey = TaskCategory.KEY_EXAM,
+        categoryName = "考試",
+        colorHex = 0xFFB55464,
+        plannedSeconds = 3000,
+        actualSeconds = 3600,
+        sessionCount = 3,
+        errorRatePercent = 20,
+      )
+
+    val readiness =
+      ExamReadinessCalculator.compute(
+        tasks = listOf(examTask),
+        courses = emptyList(),
+        allFocusSessions = listOf(recentFocus),
+        subjectInsights = listOf(examInsight),
+        defaultPomodoroMinutes = 30,
+        nowMillis = nowMs,
+      )
+    assertEquals(1, readiness.forecasts.size)
+    assertTrue(readiness.forecasts.first().adjustedNeededHours > 5f)
+    assertTrue(readiness.forecasts.first().remainingHours > 4f)
+    assertTrue(readiness.forecasts.first().recommendedExtraDailyMinutes > 0)
+    assertNotEquals(ScheduleHealthLevel.HEALTHY, readiness.healthLevel)
+    assertTrue(readiness.headlineText.contains("材料力學期末考"))
+
+    val distractionSummary =
+      DistractionAnalyzer.summarize(
+        listOf(
+          DistractionLogEntity(dateKey = "2026-12-24", hourOfDay = 13, reason = DistractionReason.PHONE),
+          DistractionLogEntity(dateKey = "2026-12-24", hourOfDay = 15, reason = DistractionReason.PHONE),
+          DistractionLogEntity(dateKey = "2026-12-24", hourOfDay = 21, reason = DistractionReason.FATIGUE),
+        )
+      )
+    assertEquals(3, distractionSummary.totalCount)
+    assertEquals(DistractionReason.PHONE, distractionSummary.topReason)
+    assertEquals("12:00–16:00", distractionSummary.peakBucketLabel)
+    assertEquals(2, distractionSummary.peakBucketCount)
+
+    val doneTask = examTask.copy(id = 102L, title = "已完成作業", isCompleted = true, updatedAtMillis = nowMs)
+    val recap =
+      WeeklyRecapCalculator.computeForRollingWeek(
+        allSessions = listOf(recentFocus),
+        tasks = listOf(examTask, doneTask),
+        dailyGoalMinutes = 60,
+        weeklyGoalMinutes = 300,
+        nowMillis = nowMs,
+      )
+    assertEquals(3000, recap.totalFocusSeconds)
+    assertEquals(1, recap.completedTasksCount)
+    assertEquals("材料力學", recap.topCourseName)
+
+    val recapBitmap = WeeklyRecapPngExporter.renderRecapBitmap(recap)
+    val pngOut = ByteArrayOutputStream()
+    WeeklyRecapPngExporter.writeBitmapPng(recapBitmap, pngOut)
+    recapBitmap.recycle()
+    val pngBytes = pngOut.toByteArray()
+    assertEquals(0x89.toByte(), pngBytes[0])
+    assertEquals(0x50.toByte(), pngBytes[1])
+
+    val semComparison =
+      SemesterComparisonCalculator.computeComparison(
+        allCourses =
+          listOf(
+            CourseScheduleEntity(
+              id = 1L,
+              courseName = "高等微積分",
+              semester = "114-2",
+              dayOfWeek = 1,
+              startMinuteOfDay = 9 * 60,
+              endMinuteOfDay = 12 * 60,
+            ),
+            CourseScheduleEntity(
+              id = 2L,
+              courseName = "微積分甲",
+              semester = "114-1",
+              dayOfWeek = 1,
+              startMinuteOfDay = 9 * 60,
+              endMinuteOfDay = 11 * 60,
+            ),
+          ),
+        availableSemesters = listOf("114-2", "114-1"),
+        selectedSemester = "114-2",
+      )
+    assertNotNull(semComparison)
+    assertEquals("114-2", semComparison!!.currentSemester)
+    assertEquals("114-1", semComparison.previousSemester)
+    assertEquals(1.0f, semComparison.weeklyClassHoursDelta, 0.05f)
+  }
+
+  @Test
+  fun `backup codec roundtrips distraction logs and templates and repository shifts task dates`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val app = context.applicationContext as StudyPlannerApplication
+    val now = System.currentTimeMillis()
+
+    val backup =
+      StudyBackupData(
+        categories = TaskCategoryEntity.defaults(),
+        tasks = emptyList(),
+        courses = emptyList(),
+        pomodoroSessions = emptyList(),
+        preferences = SyncPreferencesState(),
+        distractionLogs =
+          listOf(
+            DistractionLogEntity(
+              id = 7L,
+              timestampMillis = now,
+              dateKey = "2026-12-24",
+              hourOfDay = 14,
+              reason = DistractionReason.INTERRUPTION,
+              note = "同學詢問實驗",
+              courseName = "材料力學",
+            )
+          ),
+        taskTemplates =
+          listOf(
+            TaskTemplateEntity(
+              id = 9L,
+              name = "雙週報告",
+              defaultTitle = "雙週進度報告",
+              courseName = "專題研究",
+              categoryKey = TaskCategory.KEY_PROJECT,
+              priority = TaskPriority.HIGH,
+              recurrenceRule = TaskRecurrence.BIWEEKLY,
+              estimatedPomodoros = 3,
+              defaultDurationMinutes = 90,
+            )
+          ),
+      )
+    val encoded = StudyBackupCodec.encode(backup)
+    val decoded = StudyBackupCodec.decode(encoded).getOrThrow().data
+    assertEquals(1, decoded.distractionLogs.size)
+    assertEquals(DistractionReason.INTERRUPTION, decoded.distractionLogs.first().reason)
+    assertEquals(1, decoded.taskTemplates.size)
+    assertEquals(TaskRecurrence.BIWEEKLY, decoded.taskTemplates.first().recurrenceRule)
+
+    runBlocking {
+      app.repository.activeTasks.first().forEach { app.repository.deleteTask(it.id) }
+      val savedId =
+        app.repository.saveTask(
+          StudyTaskEntity(
+            title = "甘特拖曳測試任務",
+            startTimeMillis = now,
+            dueTimeMillis = now + 3_600_000L,
+          )
+        )
+      val shifted = app.repository.rescheduleTaskByDays(savedId, 2)
+      assertTrue(shifted)
+      val updated = app.repository.getActiveTasksOnce().first { it.id == savedId }
+      assertTrue(updated.startTimeMillis >= now + 2 * 86_400_000L - 3_600_000L)
+    }
+  }
+
+  @Test
+  fun `ui flows cover course detail start pomodoro, template editor, distraction logging, and analytics cards`() {
+    val app = composeTestRule.activity.application as StudyPlannerApplication
+    val cal = Calendar.getInstance()
+    val isoDay =
+      when (cal.get(Calendar.DAY_OF_WEEK)) {
+        Calendar.MONDAY -> 1
+        Calendar.TUESDAY -> 2
+        Calendar.WEDNESDAY -> 3
+        Calendar.THURSDAY -> 4
+        Calendar.FRIDAY -> 5
+        Calendar.SATURDAY -> 6
+        else -> 7
+      }
+    val now = System.currentTimeMillis()
+    val courseId = runBlocking {
+      app.repository.activeTasks.first().forEach { app.repository.deleteTask(it.id) }
+      app.repository.clearCourses()
+      app.pomodoroController.awaitInitialRestore()
+      app.pomodoroController.resetTimer()
+      app.repository.ensureTemplatesSeeded()
+      app.repository.addCourse(
+        CourseScheduleEntity(
+          courseName = "材料力學",
+          semester = "114-2",
+          dayOfWeek = isoDay,
+          startMinuteOfDay = 9 * 60,
+          endMinuteOfDay = 11 * 60,
+          credits = 3f,
+        )
+      )
+      app.repository.saveTask(
+        StudyTaskEntity(
+          title = "材料力學期末考",
+          courseName = "材料力學",
+          categoryKey = TaskCategory.KEY_EXAM,
+          priority = TaskPriority.HIGH,
+          startTimeMillis = now + 86_400_000L,
+          dueTimeMillis = now + 2 * 86_400_000L,
+          estimatedPomodoros = 4,
+        )
+      )
+      app.repository.getAllCourses().first().id
+    }
+
+    // 1. Schedule editor shows built-in templates and biweekly recurrence
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("add_task_fab").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("add_task_fab").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("open_template_library_button").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("open_template_library_button").assertIsDisplayed()
+    composeTestRule.onNodeWithText("預估番茄鐘數").performScrollTo()
+    composeTestRule.onNodeWithTag("task_recurrence_biweekly").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("取消").performScrollTo().performClick()
+
+    // 2. Timetable CourseDetailBottomSheet shows unfinished task and launches Pomodoro
+    composeTestRule.onNodeWithTag("nav_tab_timetable").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("day_tab_$isoDay").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("day_tab_$isoDay").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("course_card_$courseId").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("course_card_$courseId").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("course_detail_start_pomodoro_button").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("course_detail_start_pomodoro_button").performScrollTo().performClick()
+
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("pomodoro_lazy_column").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("pomodoro_lazy_column").performScrollToNode(hasTestTag("bind_task_card"))
+    composeTestRule.onAllNodes(hasText("材料力學期末考", substring = true))[0].assertIsDisplayed()
+
+    // 3. Start Pomodoro & log a distraction via "被打斷" dialog
+    composeTestRule.onNodeWithTag("pomodoro_lazy_column").performScrollToNode(hasTestTag("pomodoro_start_pause_button"))
+    composeTestRule.onNodeWithTag("pomodoro_start_pause_button").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("pomodoro_distraction_button").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("pomodoro_lazy_column").performScrollToNode(hasTestTag("pomodoro_distraction_button"))
+    composeTestRule.onNodeWithTag("pomodoro_distraction_button").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("distraction_reason_dialog").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("distraction_reason_fatigue").performClick()
+    composeTestRule.onNodeWithTag("confirm_distraction_button").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("distraction_reason_dialog").fetchSemanticsNodes().isEmpty()
+    }
+    app.pomodoroController.resetTimer()
+
+    // 4. Analytics shows ExamReadinessCard, WeeklyRecapCard, and DistractionInsightsCard
+    composeTestRule.onNodeWithTag("nav_tab_analytics").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("analytics_exam_readiness_card").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("analytics_exam_readiness_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("analytics_weekly_recap_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("analytics_page_tab_4").performClick()
+    composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+      composeTestRule.onAllNodesWithTag("analytics_distraction_card").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("analytics_distraction_card").performScrollTo().assertIsDisplayed()
   }
 }

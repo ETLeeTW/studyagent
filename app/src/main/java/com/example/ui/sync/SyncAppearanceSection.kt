@@ -94,7 +94,7 @@ internal fun AppearanceAndDisplaySection(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Surface(
-          shape = RoundedCornerShape(999.dp),
+          shape = RoundedCornerShape(10.dp),
           color = MaterialTheme.colorScheme.primary,
           modifier = Modifier.weight(1.2f).height(28.dp),
         ) {
@@ -110,7 +110,7 @@ internal fun AppearanceAndDisplaySection(
           }
         }
         Surface(
-          shape = RoundedCornerShape(999.dp),
+          shape = RoundedCornerShape(10.dp),
           color = MaterialTheme.colorScheme.primaryContainer,
           modifier = Modifier.weight(1f).height(28.dp),
         ) {
@@ -125,7 +125,7 @@ internal fun AppearanceAndDisplaySection(
           }
         }
         Surface(
-          shape = RoundedCornerShape(999.dp),
+          shape = RoundedCornerShape(10.dp),
           color = MaterialTheme.colorScheme.secondaryContainer,
           modifier = Modifier.weight(1f).height(28.dp),
         ) {
@@ -140,7 +140,7 @@ internal fun AppearanceAndDisplaySection(
           }
         }
         Surface(
-          shape = RoundedCornerShape(999.dp),
+          shape = RoundedCornerShape(10.dp),
           color = MaterialTheme.colorScheme.tertiaryContainer,
           modifier = Modifier.weight(1f).height(28.dp),
         ) {
@@ -174,7 +174,7 @@ internal fun AppearanceAndDisplaySection(
             tint = MaterialTheme.colorScheme.primary,
           )
           Text(
-            text = "動態色彩 (Material You)",
+            text = "動態色彩（Material You）",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
           )

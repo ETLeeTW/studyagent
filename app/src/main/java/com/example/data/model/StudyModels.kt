@@ -79,6 +79,13 @@ enum class PomodoroMode(val label: String) {
   LONG_BREAK("長休息"),
 }
 
+enum class DistractionReason(val label: String) {
+  PHONE("手機分心"),
+  INTERRUPTION("臨時事件"),
+  FATIGUE("精神疲勞"),
+  OTHER("其他干擾"),
+}
+
 enum class AppThemeMode(val label: String) {
   SYSTEM("跟隨系統"),
   LIGHT("淺色"),

@@ -434,14 +434,24 @@ fun ExpressiveWavyProgressBar(
       label = "wavy_progress",
     )
 
-  LinearWavyProgressIndicator(
-    progress = { animatedProgress.coerceIn(0f, 1f) },
-    modifier = modifier.fillMaxWidth().height(10.dp),
-    color = activeColor,
-    trackColor = trackColor,
-    amplitude = { p -> if (p <= 0.01f || p >= 0.999f) 0f else 0.55f },
-    wavelength = 32.dp,
-  )
+  if (clamped < 0.15f) {
+    androidx.compose.material3.LinearProgressIndicator(
+      progress = { animatedProgress.coerceIn(0f, 1f) },
+      modifier = modifier.fillMaxWidth().height(8.dp),
+      color = activeColor,
+      trackColor = trackColor,
+      drawStopIndicator = {},
+    )
+  } else {
+    LinearWavyProgressIndicator(
+      progress = { animatedProgress.coerceIn(0f, 1f) },
+      modifier = modifier.fillMaxWidth().height(10.dp),
+      color = activeColor,
+      trackColor = trackColor,
+      amplitude = { p -> if (p >= 0.999f) 0f else 0.55f },
+      wavelength = 32.dp,
+    )
+  }
 }
 
 /**
