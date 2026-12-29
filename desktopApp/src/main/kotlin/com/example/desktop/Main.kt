@@ -89,6 +89,10 @@ fun main() {
     val windowState = rememberWindowState(width = 1200.dp, height = 800.dp)
     val statusTitle = remember(timerSnapshot) { formatDesktopTooltip(timerSnapshot) }
 
+    LaunchedEffect(isWindowVisible) {
+      container.cloudSyncEngine?.notifyAppForegroundChanged(isWindowVisible)
+    }
+
     LaunchedEffect(Unit) {
       container.notifications.collect { event ->
         if (traySupported) {

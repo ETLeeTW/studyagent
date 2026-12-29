@@ -39,11 +39,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.cloud.CloudSyncUiSnapshot
 import com.example.platform.LocalPlatformCapabilities
 import com.example.platform.rememberPlatformOpenTextFileLauncher
 import com.example.platform.rememberPlatformSaveTextFileLauncher
 import com.example.platform.rememberPlatformSelectDirectoryLauncher
 import com.example.platform.rememberPlatformSystemController
+import com.example.ui.cloud.CloudSyncStatusCard
 import com.example.ui.components.OnboardingWizardBottomSheet
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -54,6 +56,10 @@ import java.util.Locale
 fun SyncScreen(
   viewModel: SyncViewModel,
   modifier: Modifier = Modifier,
+  cloudSyncState: CloudSyncUiSnapshot? = null,
+  onCloudSyncNow: () -> Unit = {},
+  onCloudOpenConflicts: () -> Unit = {},
+  onCloudSignOut: () -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val capabilities = LocalPlatformCapabilities.current
@@ -163,6 +169,14 @@ fun SyncScreen(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
           ) {
+            if (cloudSyncState?.currentUser != null) {
+              CloudSyncStatusCard(
+                uiState = cloudSyncState,
+                onSyncNow = onCloudSyncNow,
+                onOpenConflicts = onCloudOpenConflicts,
+                onSignOut = onCloudSignOut,
+              )
+            }
             AppearanceAndDisplaySection(
               uiState = uiState,
               onSelectThemeMode = viewModel::setThemeMode,
@@ -276,6 +290,18 @@ fun SyncScreen(
           contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
           verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+          if (cloudSyncState?.currentUser != null) {
+            item(key = "cloud_sync_status_card") {
+              CloudSyncStatusCard(
+                uiState = cloudSyncState,
+                onSyncNow = onCloudSyncNow,
+                onOpenConflicts = onCloudOpenConflicts,
+                onSignOut = onCloudSignOut,
+                modifier = Modifier.animateItem(),
+              )
+            }
+          }
+
           item(key = "appearance_section") {
             AppearanceAndDisplaySection(
               uiState = uiState,

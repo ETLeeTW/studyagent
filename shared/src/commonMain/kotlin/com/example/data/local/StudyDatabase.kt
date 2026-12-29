@@ -24,8 +24,9 @@ expect object StudyDatabaseConstructor : RoomDatabaseConstructor<StudyDatabase> 
     TaskCategoryEntity::class,
     DistractionLogEntity::class,
     TaskTemplateEntity::class,
+    SyncConflictEntity::class,
   ],
-  version = 9,
+  version = 10,
   exportSchema = true,
 )
 @ConstructedBy(StudyDatabaseConstructor::class)
@@ -42,6 +43,8 @@ abstract class StudyDatabase : RoomDatabase() {
   abstract fun distractionLogDao(): DistractionLogDao
 
   abstract fun taskTemplateDao(): TaskTemplateDao
+
+  abstract fun syncConflictDao(): SyncConflictDao
 
   companion object {
     private fun hasColumn(
@@ -70,18 +73,28 @@ abstract class StudyDatabase : RoomDatabase() {
       }
     }
 
-    fun seedDefaultCategories(connection: SQLiteConnection) {
+    fun seedDefaultCategories(
+      connection: SQLiteConnection,
+      includeSyncColumns: Boolean = true,
+    ) {
       val now = platformCurrentTimeMillis()
       for (cat in TaskCategory.entries) {
         val isFallback = if (cat == TaskCategory.OTHER) 1L else 0L
-        val stmt =
-          connection.prepare(
+        val sql =
+          if (includeSyncColumns) {
+            """
+            INSERT OR IGNORE INTO `task_categories`
+            (`categoryKey`, `name`, `colorHex`, `sortOrder`, `isSystemFallback`, `createdAtMillis`, `syncId`, `updatedAtMillis`, `isDeleted`, `syncDirtyState`, `lastCloudSyncedHash`, `lastUpdatedByDevice`)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1, NULL, '')
+            """.trimIndent()
+          } else {
             """
             INSERT OR IGNORE INTO `task_categories`
             (`categoryKey`, `name`, `colorHex`, `sortOrder`, `isSystemFallback`, `createdAtMillis`)
             VALUES (?, ?, ?, ?, ?, ?)
             """.trimIndent()
-          )
+          }
+        val stmt = connection.prepare(sql)
         try {
           stmt.bindText(1, cat.name)
           stmt.bindText(2, cat.label)
@@ -89,6 +102,10 @@ abstract class StudyDatabase : RoomDatabase() {
           stmt.bindInt(4, cat.defaultSortOrder)
           stmt.bindLong(5, isFallback)
           stmt.bindLong(6, now)
+          if (includeSyncColumns) {
+            stmt.bindText(7, SyncConstants.defaultCategorySyncId(cat.name))
+            stmt.bindLong(8, now)
+          }
           stmt.step()
         } finally {
           stmt.close()
@@ -96,19 +113,30 @@ abstract class StudyDatabase : RoomDatabase() {
       }
     }
 
-    fun seedDefaultTemplates(connection: SQLiteConnection) {
+    fun seedDefaultTemplates(
+      connection: SQLiteConnection,
+      includeSyncColumns: Boolean = true,
+    ) {
       val now = platformCurrentTimeMillis()
       for (tpl in TaskTemplateEntity.builtInDefaults(now)) {
-        val stmt =
-          connection.prepare(
+        val sql =
+          if (includeSyncColumns) {
+            """
+            INSERT OR IGNORE INTO `task_templates`
+            (`templateKey`, `name`, `description`, `defaultTitle`, `courseName`, `categoryKey`, `priority`, `recurrenceRule`, `estimatedPomodoros`, `defaultDurationMinutes`, `notes`, `isBuiltIn`, `createdAtMillis`, `syncId`, `updatedAtMillis`, `isDeleted`, `syncDirtyState`, `lastCloudSyncedHash`, `lastUpdatedByDevice`)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, NULL, '')
+            """.trimIndent()
+          } else {
             """
             INSERT OR IGNORE INTO `task_templates`
             (`templateKey`, `name`, `description`, `defaultTitle`, `courseName`, `categoryKey`, `priority`, `recurrenceRule`, `estimatedPomodoros`, `defaultDurationMinutes`, `notes`, `isBuiltIn`, `createdAtMillis`)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent()
-          )
+          }
+        val stmt = connection.prepare(sql)
         try {
-          stmt.bindText(1, tpl.templateKey ?: "")
+          val tKey = tpl.templateKey ?: ""
+          stmt.bindText(1, tKey)
           stmt.bindText(2, tpl.name)
           stmt.bindText(3, tpl.description)
           stmt.bindText(4, tpl.defaultTitle)
@@ -121,6 +149,10 @@ abstract class StudyDatabase : RoomDatabase() {
           stmt.bindText(11, tpl.notes)
           stmt.bindLong(12, if (tpl.isBuiltIn) 1L else 0L)
           stmt.bindLong(13, tpl.createdAtMillis)
+          if (includeSyncColumns) {
+            stmt.bindText(14, tpl.syncId)
+            stmt.bindLong(15, tpl.createdAtMillis)
+          }
           stmt.step()
         } finally {
           stmt.close()
@@ -220,7 +252,7 @@ abstract class StudyDatabase : RoomDatabase() {
           connection.execSQL(
             "CREATE UNIQUE INDEX IF NOT EXISTS `index_task_categories_categoryKey` ON `task_categories` (`categoryKey`)"
           )
-          seedDefaultCategories(connection)
+          seedDefaultCategories(connection, includeSyncColumns = false)
           if (!hasColumn(connection, "study_tasks", "reminderMinutesBefore")) {
             connection.execSQL(
               "ALTER TABLE `study_tasks` ADD COLUMN `reminderMinutesBefore` INTEGER"
@@ -333,7 +365,154 @@ abstract class StudyDatabase : RoomDatabase() {
           connection.execSQL(
             "CREATE UNIQUE INDEX IF NOT EXISTS `index_task_templates_templateKey` ON `task_templates` (`templateKey`)"
           )
-          seedDefaultTemplates(connection)
+          seedDefaultTemplates(connection, includeSyncColumns = false)
+        }
+      }
+
+    val MIGRATION_9_10: Migration =
+      object : Migration(9, 10) {
+        override fun migrate(connection: SQLiteConnection) {
+          fun addColumnIfMissing(table: String, column: String, sqlDef: String) {
+            if (!hasColumn(connection, table, column)) {
+              connection.execSQL("ALTER TABLE `$table` ADD COLUMN `$column` $sqlDef")
+            }
+          }
+
+          // task_categories
+          addColumnIfMissing("task_categories", "syncId", "TEXT NOT NULL DEFAULT ''")
+          addColumnIfMissing("task_categories", "updatedAtMillis", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("task_categories", "isDeleted", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("task_categories", "syncDirtyState", "INTEGER NOT NULL DEFAULT 1")
+          addColumnIfMissing("task_categories", "lastCloudSyncedHash", "TEXT")
+          addColumnIfMissing("task_categories", "lastUpdatedByDevice", "TEXT NOT NULL DEFAULT ''")
+          connection.execSQL(
+            "UPDATE `task_categories` SET `syncId` = 'cat_' || `categoryKey`, `updatedAtMillis` = `createdAtMillis` WHERE `syncId` = ''"
+          )
+          connection.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_task_categories_syncId` ON `task_categories` (`syncId`)"
+          )
+
+          // study_tasks
+          addColumnIfMissing("study_tasks", "syncId", "TEXT NOT NULL DEFAULT ''")
+          addColumnIfMissing("study_tasks", "syncDirtyState", "INTEGER NOT NULL DEFAULT 1")
+          addColumnIfMissing("study_tasks", "lastCloudSyncedHash", "TEXT")
+          addColumnIfMissing("study_tasks", "lastUpdatedByDevice", "TEXT NOT NULL DEFAULT ''")
+          connection.execSQL(
+            "UPDATE `study_tasks` SET `syncId` = 'legacy_task_' || `id` || '_' || lower(hex(randomblob(6))) WHERE `syncId` = ''"
+          )
+          connection.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_study_tasks_syncId` ON `study_tasks` (`syncId`)"
+          )
+
+          // course_schedules
+          addColumnIfMissing("course_schedules", "syncId", "TEXT NOT NULL DEFAULT ''")
+          addColumnIfMissing("course_schedules", "updatedAtMillis", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("course_schedules", "isDeleted", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("course_schedules", "syncDirtyState", "INTEGER NOT NULL DEFAULT 1")
+          addColumnIfMissing("course_schedules", "lastCloudSyncedHash", "TEXT")
+          addColumnIfMissing("course_schedules", "lastUpdatedByDevice", "TEXT NOT NULL DEFAULT ''")
+          connection.execSQL(
+            "UPDATE `course_schedules` SET `syncId` = 'legacy_course_' || `id` || '_' || lower(hex(randomblob(6))), `updatedAtMillis` = `createdAtMillis` WHERE `syncId` = ''"
+          )
+          connection.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_course_schedules_syncId` ON `course_schedules` (`syncId`)"
+          )
+
+          // pomodoro_sessions
+          addColumnIfMissing("pomodoro_sessions", "syncId", "TEXT NOT NULL DEFAULT ''")
+          addColumnIfMissing("pomodoro_sessions", "taskSyncId", "TEXT")
+          addColumnIfMissing("pomodoro_sessions", "updatedAtMillis", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("pomodoro_sessions", "isDeleted", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("pomodoro_sessions", "syncDirtyState", "INTEGER NOT NULL DEFAULT 1")
+          addColumnIfMissing("pomodoro_sessions", "lastCloudSyncedHash", "TEXT")
+          addColumnIfMissing("pomodoro_sessions", "lastUpdatedByDevice", "TEXT NOT NULL DEFAULT ''")
+          connection.execSQL(
+            "UPDATE `pomodoro_sessions` SET `syncId` = 'legacy_session_' || `id` || '_' || lower(hex(randomblob(6))), `updatedAtMillis` = `completedAtMillis` WHERE `syncId` = ''"
+          )
+          connection.execSQL(
+            """
+            UPDATE `pomodoro_sessions`
+            SET `taskSyncId` = (
+              SELECT `syncId` FROM `study_tasks` WHERE `study_tasks`.`id` = `pomodoro_sessions`.`taskId` LIMIT 1
+            )
+            WHERE `taskId` IS NOT NULL AND `taskSyncId` IS NULL
+            """.trimIndent()
+          )
+          connection.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_pomodoro_sessions_syncId` ON `pomodoro_sessions` (`syncId`)"
+          )
+
+          // distraction_logs
+          addColumnIfMissing("distraction_logs", "syncId", "TEXT NOT NULL DEFAULT ''")
+          addColumnIfMissing("distraction_logs", "taskSyncId", "TEXT")
+          addColumnIfMissing("distraction_logs", "updatedAtMillis", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("distraction_logs", "isDeleted", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("distraction_logs", "syncDirtyState", "INTEGER NOT NULL DEFAULT 1")
+          addColumnIfMissing("distraction_logs", "lastCloudSyncedHash", "TEXT")
+          addColumnIfMissing("distraction_logs", "lastUpdatedByDevice", "TEXT NOT NULL DEFAULT ''")
+          connection.execSQL(
+            "UPDATE `distraction_logs` SET `syncId` = 'legacy_distraction_' || `id` || '_' || lower(hex(randomblob(6))), `updatedAtMillis` = `timestampMillis` WHERE `syncId` = ''"
+          )
+          connection.execSQL(
+            """
+            UPDATE `distraction_logs`
+            SET `taskSyncId` = (
+              SELECT `syncId` FROM `study_tasks` WHERE `study_tasks`.`id` = `distraction_logs`.`taskId` LIMIT 1
+            )
+            WHERE `taskId` IS NOT NULL AND `taskSyncId` IS NULL
+            """.trimIndent()
+          )
+          connection.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_distraction_logs_syncId` ON `distraction_logs` (`syncId`)"
+          )
+
+          // task_templates
+          addColumnIfMissing("task_templates", "syncId", "TEXT NOT NULL DEFAULT ''")
+          addColumnIfMissing("task_templates", "updatedAtMillis", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("task_templates", "isDeleted", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("task_templates", "syncDirtyState", "INTEGER NOT NULL DEFAULT 1")
+          addColumnIfMissing("task_templates", "lastCloudSyncedHash", "TEXT")
+          addColumnIfMissing("task_templates", "lastUpdatedByDevice", "TEXT NOT NULL DEFAULT ''")
+          connection.execSQL(
+            """
+            UPDATE `task_templates`
+            SET `syncId` = CASE
+              WHEN `templateKey` IS NOT NULL AND `templateKey` != '' THEN 'tpl_' || `templateKey`
+              ELSE 'legacy_tpl_' || `id` || '_' || lower(hex(randomblob(6)))
+            END,
+            `updatedAtMillis` = `createdAtMillis`
+            WHERE `syncId` = ''
+            """.trimIndent()
+          )
+          connection.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_task_templates_syncId` ON `task_templates` (`syncId`)"
+          )
+
+          // sync_conflicts
+          connection.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `sync_conflicts` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `entityType` TEXT NOT NULL,
+              `syncId` TEXT NOT NULL,
+              `displayTitle` TEXT NOT NULL,
+              `localJson` TEXT NOT NULL,
+              `remoteJson` TEXT NOT NULL,
+              `diffSummary` TEXT NOT NULL,
+              `localUpdatedAtMillis` INTEGER NOT NULL,
+              `remoteUpdatedAtMillis` INTEGER NOT NULL,
+              `localDeviceName` TEXT NOT NULL,
+              `remoteDeviceName` TEXT NOT NULL,
+              `isLocalDeleted` INTEGER NOT NULL,
+              `isRemoteDeleted` INTEGER NOT NULL,
+              `canKeepBoth` INTEGER NOT NULL,
+              `createdAtMillis` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          connection.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_sync_conflicts_entityType_syncId` ON `sync_conflicts` (`entityType`, `syncId`)"
+          )
         }
       }
 
@@ -347,6 +526,7 @@ abstract class StudyDatabase : RoomDatabase() {
         MIGRATION_6_7,
         MIGRATION_7_8,
         MIGRATION_8_9,
+        MIGRATION_9_10,
       )
   }
 }

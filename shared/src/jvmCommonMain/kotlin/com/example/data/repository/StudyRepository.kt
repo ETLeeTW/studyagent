@@ -9,6 +9,7 @@ import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyDatabase
 import com.example.data.local.StudyTaskDao
 import com.example.data.local.StudyTaskEntity
+import com.example.data.local.SyncConstants
 import com.example.data.local.TaskCategoryDao
 import com.example.data.local.TaskCategoryEntity
 import com.example.data.local.TaskTemplateDao
@@ -60,6 +61,18 @@ class StudyRepository(
   private val calendarBridge: PlatformCalendarBridge = NoOpPlatformCalendarBridge,
   private val platformHooks: PlatformStudyHooks = NoOpPlatformStudyHooks,
 ) {
+  @Volatile var onLocalMutation: (() -> Unit)? = null
+  @Volatile var onLocalSettingsMutation: (() -> Unit)? = null
+
+  private fun notifyLocalMutation() {
+    onLocalMutation?.invoke()
+  }
+
+  private suspend fun notifyLocalSettingsMutation() {
+    preferencesRepository.markCloudSettingsDirty(platformCurrentTimeMillis())
+    onLocalSettingsMutation?.invoke()
+  }
+
   val activeTasks: Flow<List<StudyTaskEntity>> = taskDao.observeActiveTasks()
   val unfinishedTasks: Flow<List<StudyTaskEntity>> = taskDao.observeUnfinishedTasks()
   val allCategories: Flow<List<TaskCategoryEntity>> = categoryDao.observeAll()
@@ -93,6 +106,7 @@ class StudyRepository(
 
   suspend fun createCategory(name: String, colorHex: Long): TaskCategoryEntity {
     categoryDao.ensureDefaultCategoriesSeeded()
+    val now = platformCurrentTimeMillis()
     val cleanName = name.trim()
     val nextSort = categoryDao.getMaxSortOrder() + 1
     val key = "CUSTOM_${platformRandomUuid().replace("-", "").take(10).uppercase()}"
@@ -103,8 +117,14 @@ class StudyRepository(
         colorHex = colorHex,
         sortOrder = nextSort,
         isSystemFallback = false,
+        createdAtMillis = now,
+        syncId = SyncConstants.newSyncId(),
+        updatedAtMillis = now,
+        isDeleted = false,
+        syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
       )
     val id = categoryDao.insertIgnore(entity)
+    notifyLocalMutation()
     return entity.copy(id = id)
   }
 
@@ -113,17 +133,34 @@ class StudyRepository(
     val existing = categoryDao.getByKey(categoryKey) ?: return
     val cleanName = name.trim()
     if (cleanName.isEmpty()) return
-    categoryDao.update(existing.copy(name = cleanName, colorHex = colorHex))
+    categoryDao.update(
+      existing.copy(
+        name = cleanName,
+        colorHex = colorHex,
+        updatedAtMillis = platformCurrentTimeMillis(),
+        syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+      )
+    )
+    notifyLocalMutation()
   }
 
   suspend fun deleteCategory(categoryKey: String): Boolean {
     categoryDao.ensureDefaultCategoriesSeeded()
-    return categoryDao.deleteCategoryWithReassignment(categoryKey, platformCurrentTimeMillis())
+    val deleted = categoryDao.softDeleteCategoryWithReassignment(categoryKey, platformCurrentTimeMillis())
+    if (deleted) {
+      notifyLocalMutation()
+    }
+    return deleted
   }
 
   suspend fun saveTask(task: StudyTaskEntity): Long {
     val now = platformCurrentTimeMillis()
-    var updatedTask = task.copy(updatedAtMillis = now, isDeleted = false)
+    var updatedTask =
+      task.copy(
+        updatedAtMillis = now,
+        isDeleted = false,
+        syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+      )
     val categoriesByKey = getAllCategories().associateBy { it.categoryKey }
 
     if (updatedTask.syncEnabled && calendarBridge.hasCalendarPermissions()) {
@@ -186,6 +223,7 @@ class StudyRepository(
       }
     platformHooks.scheduleOrCancelTaskReminder(updatedTask.copy(id = savedId))
     platformHooks.requestTasksWidgetUpdate()
+    notifyLocalMutation()
     return savedId
   }
 
@@ -232,6 +270,7 @@ class StudyRepository(
       }
     }
     platformHooks.requestTasksWidgetUpdate()
+    notifyLocalMutation()
     return spawnedTask
   }
 
@@ -280,15 +319,12 @@ class StudyRepository(
 
   private suspend fun deleteTaskInternal(taskId: Long, notifyWidget: Boolean = true) {
     platformHooks.cancelTaskReminder(taskId)
-    val task = taskDao.getTaskById(taskId) ?: return
-    if (task.calendarEventId != null) {
-      taskDao.softDelete(taskId, platformCurrentTimeMillis())
-    } else {
-      taskDao.hardDelete(taskId)
-    }
+    taskDao.getTaskById(taskId) ?: return
+    taskDao.softDelete(taskId, platformCurrentTimeMillis())
     if (notifyWidget) {
       platformHooks.requestTasksWidgetUpdate()
     }
+    notifyLocalMutation()
   }
 
   suspend fun getActiveTasksOnce(): List<StudyTaskEntity> = taskDao.getActiveTasksOnce()
@@ -335,21 +371,33 @@ class StudyRepository(
     deduplicateSyncedCalendarEventsDetailed().deletedIds.size
 
   suspend fun restoreTask(task: StudyTaskEntity) {
-    val restored = task.copy(isDeleted = false, updatedAtMillis = platformCurrentTimeMillis())
+    val restored =
+      task.copy(
+        isDeleted = false,
+        updatedAtMillis = platformCurrentTimeMillis(),
+        syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+      )
     val savedId = taskDao.insert(restored)
     platformHooks.scheduleOrCancelTaskReminder(restored.copy(id = savedId))
     platformHooks.requestTasksWidgetUpdate()
+    notifyLocalMutation()
   }
 
   suspend fun restoreTasks(tasks: List<StudyTaskEntity>) {
     if (tasks.isEmpty()) return
     val now = platformCurrentTimeMillis()
     tasks.forEach { task ->
-      val restored = task.copy(isDeleted = false, updatedAtMillis = now)
+      val restored =
+        task.copy(
+          isDeleted = false,
+          updatedAtMillis = now,
+          syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+        )
       val savedId = taskDao.insert(restored)
       platformHooks.scheduleOrCancelTaskReminder(restored.copy(id = savedId))
     }
     platformHooks.requestTasksWidgetUpdate()
+    notifyLocalMutation()
   }
 
   data class BatchUpdateResult(
@@ -412,6 +460,7 @@ class StudyRepository(
           reminderMinutesBefore =
             if (updateReminder) reminderMinutesBefore else task.reminderMinutesBefore,
           updatedAtMillis = now,
+          syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
         )
       val existingEventId = updated.calendarEventId
       if (updated.syncEnabled && existingEventId != null && hasCalendarAccess) {
@@ -437,6 +486,7 @@ class StudyRepository(
     }
     val removedDups = removeExactDuplicateTasks()
     platformHooks.requestTasksWidgetUpdate()
+    notifyLocalMutation()
     return BatchUpdateResult(updatedCount = targets.size, removedDuplicatesCount = removedDups)
   }
 
@@ -461,49 +511,86 @@ class StudyRepository(
   suspend fun getAllCourses(): List<CourseScheduleEntity> = courseDao.getAllCourses()
 
   suspend fun importCourses(courses: List<CourseScheduleEntity>, overwrite: Boolean) {
+    val now = platformCurrentTimeMillis()
+    val stamped =
+      courses.map {
+        it.copy(
+          updatedAtMillis = now,
+          isDeleted = false,
+          syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+        )
+      }
     if (overwrite) {
-      courseDao.replaceAll(courses)
+      courseDao.softDeleteAll(now)
+      if (stamped.isNotEmpty()) {
+        courseDao.insertAll(stamped.map { it.copy(id = 0L, syncId = SyncConstants.newSyncId()) })
+      }
     } else {
-      courseDao.insertAll(courses)
+      courseDao.insertAll(stamped)
     }
-    courses.map { it.semester.trim() }.filter { it.isNotEmpty() }.distinct().forEach {
+    stamped.map { it.semester.trim() }.filter { it.isNotEmpty() }.distinct().forEach {
       preferencesRepository.addSavedSemester(it)
     }
     platformHooks.requestTimetableWidgetUpdate()
+    notifyLocalMutation()
+    notifyLocalSettingsMutation()
   }
 
   suspend fun addCourse(course: CourseScheduleEntity) {
-    courseDao.insert(course)
+    val now = platformCurrentTimeMillis()
+    courseDao.insert(
+      course.copy(
+        updatedAtMillis = now,
+        isDeleted = false,
+        syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+      )
+    )
     preferencesRepository.addSavedSemester(course.semester)
     platformHooks.requestTimetableWidgetUpdate()
+    notifyLocalMutation()
+    notifyLocalSettingsMutation()
   }
 
   suspend fun updateCourse(course: CourseScheduleEntity) {
-    courseDao.insert(course)
+    val now = platformCurrentTimeMillis()
+    courseDao.insert(
+      course.copy(
+        updatedAtMillis = now,
+        isDeleted = false,
+        syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+      )
+    )
     preferencesRepository.addSavedSemester(course.semester)
     platformHooks.requestTimetableWidgetUpdate()
+    notifyLocalMutation()
+    notifyLocalSettingsMutation()
   }
 
   suspend fun deleteCourse(courseId: Long) {
-    courseDao.deleteById(courseId)
+    courseDao.softDeleteById(courseId, platformCurrentTimeMillis())
     platformHooks.requestTimetableWidgetUpdate()
+    notifyLocalMutation()
   }
 
   suspend fun clearCourses() {
-    courseDao.deleteAll()
+    courseDao.softDeleteAll(platformCurrentTimeMillis())
     platformHooks.requestTimetableWidgetUpdate()
+    notifyLocalMutation()
   }
 
   suspend fun addSavedSemester(semester: String) {
     preferencesRepository.addSavedSemester(semester)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun deleteEntireSemester(semester: String): Int {
     val clean = semester.trim()
     if (clean.isEmpty()) return 0
-    val deletedCount = courseDao.deleteBySemester(clean)
+    val deletedCount = courseDao.softDeleteBySemester(clean, platformCurrentTimeMillis())
     preferencesRepository.removeSavedSemester(clean)
     platformHooks.requestTimetableWidgetUpdate()
+    notifyLocalMutation()
+    notifyLocalSettingsMutation()
     return deletedCount
   }
 
@@ -511,8 +598,17 @@ class StudyRepository(
     courses: List<CourseScheduleEntity>,
     semesterToEnsure: String? = null,
   ) {
+    val now = platformCurrentTimeMillis()
     if (courses.isNotEmpty()) {
-      courseDao.insertAll(courses)
+      courseDao.insertAll(
+        courses.map {
+          it.copy(
+            isDeleted = false,
+            updatedAtMillis = now,
+            syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+          )
+        }
+      )
     }
     val semestersToRestore =
       (listOfNotNull(semesterToEnsure?.trim()?.takeIf { it.isNotEmpty() }) +
@@ -520,6 +616,8 @@ class StudyRepository(
         .distinct()
     semestersToRestore.forEach { preferencesRepository.addSavedSemester(it) }
     platformHooks.requestTimetableWidgetUpdate()
+    notifyLocalMutation()
+    notifyLocalSettingsMutation()
   }
 
   data class CourseCalendarSyncResult(
@@ -601,19 +699,26 @@ class StudyRepository(
     actualElapsedSeconds: Int,
     deviationSeconds: Int,
   ) {
+    val now = platformCurrentTimeMillis()
+    val taskSyncId = taskId?.let { taskDao.getTaskById(it)?.syncId }
     pomodoroDao.insert(
       PomodoroSessionEntity(
         taskId = taskId,
+        taskSyncId = taskSyncId,
         taskTitleSnapshot = taskTitleSnapshot,
         mode = mode,
         durationMinutes = durationMinutes,
         actualElapsedSeconds = actualElapsedSeconds,
         deviationSeconds = deviationSeconds,
-        completedAtMillis = platformCurrentTimeMillis(),
+        completedAtMillis = now,
         dateKey = todayDateKey(),
+        updatedAtMillis = now,
+        isDeleted = false,
+        syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
       )
     )
     platformHooks.requestTasksWidgetUpdate()
+    notifyLocalMutation()
   }
 
   suspend fun insertManualFocusSession(
@@ -622,11 +727,14 @@ class StudyRepository(
     durationMinutes: Int,
     completedAtMillis: Long,
   ) {
+    val now = platformCurrentTimeMillis()
+    val taskSyncId = taskId?.let { taskDao.getTaskById(it)?.syncId }
     val safeMinutes = durationMinutes.coerceIn(1, 360)
     val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(completedAtMillis))
     pomodoroDao.insert(
       PomodoroSessionEntity(
         taskId = taskId,
+        taskSyncId = taskSyncId,
         taskTitleSnapshot = taskTitleSnapshot?.takeIf { it.isNotBlank() },
         mode = PomodoroMode.FOCUS,
         durationMinutes = safeMinutes,
@@ -634,21 +742,33 @@ class StudyRepository(
         deviationSeconds = 0,
         completedAtMillis = completedAtMillis,
         dateKey = dateKey,
+        updatedAtMillis = now,
+        isDeleted = false,
+        syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
       )
     )
     platformHooks.requestTasksWidgetUpdate()
+    notifyLocalMutation()
   }
 
   suspend fun deletePomodoroSession(sessionId: Long): PomodoroSessionEntity? {
     val existing = pomodoroDao.getById(sessionId) ?: return null
-    pomodoroDao.deleteById(sessionId)
+    pomodoroDao.softDeleteById(sessionId, platformCurrentTimeMillis())
     platformHooks.requestTasksWidgetUpdate()
+    notifyLocalMutation()
     return existing
   }
 
   suspend fun restorePomodoroSession(session: PomodoroSessionEntity) {
-    pomodoroDao.insert(session)
+    pomodoroDao.insert(
+      session.copy(
+        isDeleted = false,
+        updatedAtMillis = platformCurrentTimeMillis(),
+        syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+      )
+    )
     platformHooks.requestTasksWidgetUpdate()
+    notifyLocalMutation()
   }
 
   suspend fun reassignPomodoroSessionTask(
@@ -656,11 +776,15 @@ class StudyRepository(
     taskId: Long?,
     taskTitleSnapshot: String?,
   ) {
+    val taskSyncId = taskId?.let { taskDao.getTaskById(it)?.syncId }
     pomodoroDao.updateTaskBinding(
       sessionId = sessionId,
       taskId = taskId,
+      taskSyncId = taskSyncId,
       taskTitleSnapshot = taskTitleSnapshot,
+      updatedAtMillis = platformCurrentTimeMillis(),
     )
+    notifyLocalMutation()
   }
 
   suspend fun logDistraction(
@@ -671,25 +795,35 @@ class StudyRepository(
     courseName: String = "",
     timestampMillis: Long = platformCurrentTimeMillis(),
   ): Long {
+    val now = platformCurrentTimeMillis()
+    val taskSyncId = taskId?.let { taskDao.getTaskById(it)?.syncId }
     val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(timestampMillis))
     val cal = Calendar.getInstance().apply { timeInMillis = timestampMillis }
     val hourOfDay = cal.get(Calendar.HOUR_OF_DAY).coerceIn(0, 23)
-    return distractionDao.insert(
-      DistractionLogEntity(
-        timestampMillis = timestampMillis,
-        dateKey = dateKey,
-        hourOfDay = hourOfDay,
-        reason = reason,
-        note = note.trim(),
-        taskId = taskId,
-        taskTitleSnapshot = taskTitleSnapshot?.takeIf { it.isNotBlank() },
-        courseName = courseName.trim(),
+    val id =
+      distractionDao.insert(
+        DistractionLogEntity(
+          timestampMillis = timestampMillis,
+          dateKey = dateKey,
+          hourOfDay = hourOfDay,
+          reason = reason,
+          note = note.trim(),
+          taskId = taskId,
+          taskSyncId = taskSyncId,
+          taskTitleSnapshot = taskTitleSnapshot?.takeIf { it.isNotBlank() },
+          courseName = courseName.trim(),
+          updatedAtMillis = now,
+          isDeleted = false,
+          syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+        )
       )
-    )
+    notifyLocalMutation()
+    return id
   }
 
   suspend fun deleteDistractionLog(logId: Long) {
-    distractionDao.deleteById(logId)
+    distractionDao.softDeleteById(logId, platformCurrentTimeMillis())
+    notifyLocalMutation()
   }
 
   suspend fun ensureTemplatesSeeded() {
@@ -698,18 +832,27 @@ class StudyRepository(
 
   suspend fun saveCustomTemplate(template: TaskTemplateEntity): Long {
     templateDao.ensureBuiltInTemplatesSeeded()
-    return templateDao.insert(
-      template.copy(
-        id = 0L,
-        templateKey = null,
-        isBuiltIn = false,
-        createdAtMillis = platformCurrentTimeMillis(),
+    val now = platformCurrentTimeMillis()
+    val id =
+      templateDao.insert(
+        template.copy(
+          id = 0L,
+          templateKey = null,
+          isBuiltIn = false,
+          createdAtMillis = now,
+          syncId = SyncConstants.newSyncId(),
+          updatedAtMillis = now,
+          isDeleted = false,
+          syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+        )
       )
-    )
+    notifyLocalMutation()
+    return id
   }
 
   suspend fun deleteTemplate(templateId: Long) {
-    templateDao.deleteById(templateId)
+    templateDao.softDeleteById(templateId, platformCurrentTimeMillis())
+    notifyLocalMutation()
   }
 
   suspend fun exportFullBackupJson(): String {
@@ -783,6 +926,8 @@ class StudyRepository(
       platformHooks.rescheduleAllTaskReminders(taskDao.getActiveTasksOnce())
       platformHooks.requestTasksWidgetUpdate()
       platformHooks.requestTimetableWidgetUpdate()
+      notifyLocalMutation()
+      notifyLocalSettingsMutation()
       return BackupRestoreResult(
         categoryCount = finalCategories.size,
         taskCount = sanitizedTasks.size,
@@ -912,6 +1057,8 @@ class StudyRepository(
       preferencesRepository.setSavedSemesters(mergedSemesters)
       platformHooks.rescheduleAllTaskReminders(taskDao.getActiveTasksOnce())
       platformHooks.requestTasksWidgetUpdate()
+      notifyLocalMutation()
+      notifyLocalSettingsMutation()
 
       return BackupRestoreResult(
         categoryCount = addedCategories,
@@ -967,6 +1114,7 @@ class StudyRepository(
 
   suspend fun setConflictStrategy(strategy: ConflictStrategy) {
     preferencesRepository.setConflictStrategy(strategy)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setAutoSync(enabled: Boolean, intervalHours: Int) {
@@ -980,31 +1128,38 @@ class StudyRepository(
 
   suspend fun setPomodoroFocusMinutes(minutes: Int) {
     preferencesRepository.setPomodoroFocusMinutes(minutes)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setPomodoroDurations(focusMinutes: Int, shortBreakMinutes: Int, longBreakMinutes: Int) {
     preferencesRepository.setPomodoroDurations(focusMinutes, shortBreakMinutes, longBreakMinutes)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setFocusGoals(dailyMinutes: Int, weeklyMinutes: Int) {
     preferencesRepository.setFocusGoals(dailyMinutes, weeklyMinutes)
     platformHooks.requestTasksWidgetUpdate()
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setDefaultReminderMinutesBefore(minutesBefore: Int?) {
     preferencesRepository.setDefaultReminderMinutesBefore(minutesBefore)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setThemeMode(mode: AppThemeMode) {
     preferencesRepository.setThemeMode(mode)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setThemePalette(palette: AppThemePalette) {
     preferencesRepository.setThemePalette(palette)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setDynamicColorEnabled(enabled: Boolean) {
     preferencesRepository.setDynamicColorEnabled(enabled)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setScreenOrientationMode(mode: ScreenOrientationMode) {
@@ -1013,35 +1168,43 @@ class StudyRepository(
 
   suspend fun setPomodoroCycleSettings(autoCycle: Boolean, sessionsBeforeLongBreak: Int) {
     preferencesRepository.setPomodoroCycleSettings(autoCycle, sessionsBeforeLongBreak)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setPomodoroWhiteNoiseMode(modeName: String) {
     preferencesRepository.setPomodoroWhiteNoiseMode(modeName)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setPomodoroWhiteNoiseVolume(volume: Float) {
     preferencesRepository.setPomodoroWhiteNoiseVolume(volume)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setSemesterStartDateMillis(startDateMillis: Long?) {
     preferencesRepository.setSemesterStartDateMillis(startDateMillis)
     platformHooks.requestTimetableWidgetUpdate()
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setPomodoroDndReminderEnabled(enabled: Boolean) {
     preferencesRepository.setPomodoroDndReminderEnabled(enabled)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setHasCompletedOnboarding(completed: Boolean) {
     preferencesRepository.setHasCompletedOnboarding(completed)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setPomodoroKeepScreenOn(enabled: Boolean) {
     preferencesRepository.setPomodoroKeepScreenOn(enabled)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setPomodoroStrictFocusEnabled(enabled: Boolean) {
     preferencesRepository.setPomodoroStrictFocusEnabled(enabled)
+    notifyLocalSettingsMutation()
   }
 
   suspend fun setDesktopAlwaysOnTop(enabled: Boolean) {
@@ -1055,9 +1218,15 @@ class StudyRepository(
   suspend fun adjustCourseAbsence(courseId: Long, delta: Int): CourseScheduleEntity? {
     val existing = courseDao.getAllCourses().firstOrNull { it.id == courseId } ?: return null
     val nextCount = (existing.absenceCount + delta).coerceIn(0, 99)
-    val updated = existing.copy(absenceCount = nextCount)
+    val updated =
+      existing.copy(
+        absenceCount = nextCount,
+        updatedAtMillis = platformCurrentTimeMillis(),
+        syncDirtyState = SyncConstants.SYNC_STATE_DIRTY,
+      )
     courseDao.insert(updated)
     platformHooks.requestTimetableWidgetUpdate()
+    notifyLocalMutation()
     return updated
   }
 

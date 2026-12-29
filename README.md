@@ -7,7 +7,7 @@
 
 ## 專案簡介
 
-**學程規劃（StudyPlanner）** 是一款以 **Kotlin Multiplatform + Compose Multiplatform + Material 3 Expressive（官方 API）** 打造的跨平台學習時間與課業管理應用（支援 **Android** 與 **Windows 桌面版**），支援單手、平板與寬螢幕桌面多欄自適應排版，並完整以 **Room KMP（`sqlite-bundled`）+ DataStore** 在本機運作。
+**學程規劃（StudyPlanner）** 是一款以 **Kotlin Multiplatform + Compose Multiplatform + Material 3 Expressive（官方 API）** 打造的跨平台學習時間與課業管理應用（支援 **Android** 與 **Windows 桌面版**），支援單手、平板與寬螢幕桌面多欄自適應排版，結合 **Room KMP（`sqlite-bundled`）+ DataStore** 離線運作與 **Firebase Firestore 即時跨裝置同步**。
 
 ### 核心功能一覽
 
@@ -36,7 +36,12 @@
    - 完整保留五大分頁（時程、番茄鐘、課表、統計、設定），預設 `1200×800` 寬螢幕多欄介面搭配可展開側邊導覽列（`WideNavigationRail`），視窗縮小時自動切換底部導覽列。
    - 支援 **系統匣駐留（System Tray）**：可於工作列即時顯示番茄鐘倒數、快速開始／暫停／重設、快速新增任務與顯示視窗。
    - 支援 **Windows Toast 桌面通知**（專注／休息時間到與背景駐留提醒）、**視窗保持最上層**、**關閉視窗時縮至系統匣**，以及純本機 `javax.sound.sampled` 合成白／粉／褐噪音與提示音。
-   - 本機資料獨立儲存於 `%LOCALAPPDATA%\StudyPlanner`，可透過原生存取檔對話框進行 CSV、JSON 備份、ICS 與 PNG 匯出／匯入，並附帶 GitHub Actions `windows-latest` 自動化打包 `.msi` / `.exe` 安裝檔流程。
+   - 本機資料獨立儲存於 `%LOCALAPPDATA%\StudyPlanner`，可透過原生存取檔對話框進行 CSV、JSON 備份、ICS 與 PNG 匯出／匯入，並透過 GitHub Actions `windows-latest` 自動編譯 `.exe` 安裝檔與 Android APK 一併發布至 GitHub Releases。
+7. **即時跨裝置同步（Android ＆ Windows 桌面版）**
+   - 透過 **Google 帳號登入**（Android 使用 Credential Manager；Windows 使用瀏覽器 OAuth2 + PKCE 本機回呼），將**全部資料**（任務、分類、範本、課表與學分／缺席、番茄鐘紀錄、分心紀錄、偏好設定及**進行中番茄鐘倒數狀態**）即時雙向同步至 Firebase Firestore（裝置專屬欄位如本機日曆 ID、自動備份路徑、螢幕方向與桌面視窗設定維持本機）。
+   - **首次登入自動合併**：保留既有本機 Room 資料並與雲端資料自動合併，不覆蓋或清空既有紀錄。
+   - **離線衝突手動選擇**：兩台裝置於離線狀態同時修改同一筆資料時，自動跳出衝突比較視窗，由使用者手動選擇「保留本機」、「採用雲端」或「兩者都保留」。
+   - **Windows 桌面版 OAuth 設定**：請於系統環境變數、`%LOCALAPPDATA%\StudyPlanner\cloud_sync.properties` 或桌面版登入頁的「設定 OAuth」視窗中填入 `DESKTOP_GOOGLE_OAUTH_CLIENT_ID`、`DESKTOP_GOOGLE_OAUTH_CLIENT_SECRET`（如有）與 `FIREBASE_WEB_API_KEY`（詳細欄位名稱請參考根目錄 `.env.example`）。
 
 ---
 
@@ -46,30 +51,34 @@
 StudyPlanner/
 ├── shared/src/
 │   ├── commonMain/kotlin/com/example/
-│   │   ├── data/                    # Room v9 資料庫、Entities、DAOs、DataStore Core 與資料模型
+│   │   ├── data/                    # Room v10 資料庫（含 sync_conflicts 與跨裝置同步欄位）、Entities、DAOs、DataStore Core 與資料模型
 │   │   └── platform/                # PlatformCapabilities、PlatformStudyHooks（跨平台能力與橋接介面）
 │   ├── jvmCommonMain/kotlin/com/example/
-│   │   ├── data/repository/         # StudyRepository 單一資料來源（CRUD、復原、日曆同步、備份還原）
+│   │   ├── data/cloud/              # CloudSyncModels、CloudSyncClient、CloudEntityMapper、CloudSyncEngine
+│   │   ├── data/repository/         # StudyRepository 單一資料來源（CRUD、復原、日曆同步、備份還原、同步異動回呼）
 │   │   ├── domain/                  # 純 Kotlin 商業邏輯（空檔計算、考前預測、分心分析、比較、PNG/ICS 匯出、週報摘要、重複與衝突檢測）
-│   │   ├── ui/                      # 完整五大分頁 Compose Multiplatform UI、ViewModels、Theme 與通用元件
+│   │   ├── ui/                      # 完整五大分頁 Compose Multiplatform UI、cloud/（登入、狀態列、衝突選擇視窗）、ViewModels、Theme
 │   │   └── platform/                # 跨平台 UI 橋接 expect（檔案對話框、分享、權限狀態、PNG 渲染）
 │   ├── androidMain/                 # Android expect/actual 實作
 │   ├── desktopMain/                 # Desktop BundledSQLite Room、DataStore Core、AWT/Swing 原生檔案對話框
-│   └── desktopTest/                 # Desktop JVM Room / DataStore / 備份 / Domain 單元測試
+│   └── desktopTest/                 # Desktop JVM Room / DataStore / 備份 / Domain / CloudSync 單元測試
 ├── app/src/main/java/com/example/
 │   ├── MainActivity.kt              # Android 單一 Activity、Edge-to-Edge、方向設定與通知 Intent 導頁
 │   ├── StudyPlannerApplication.kt   # Android 全域單例與依賴註冊
 │   ├── data/calendar/               # CalendarContract 讀寫與背景日曆同步
+│   ├── data/cloud/                  # AndroidGoogleAuthHelper、FirebaseCloudSyncClient、FirestoreErrorHandler
 │   ├── data/backup/                 # WorkManager 定期本機 JSON 自動備份
 │   ├── data/reminder/               # WorkManager 任務到期提醒與每週回顧排程
 │   ├── widget/                      # Jetpack Glance 桌面小工具（StudyPlannerWidget / TimetableWidget）
 │   └── ui/pomodoro/                 # Android 前景服務、Live Updates、AlarmManager 與音訊實作
 ├── desktopApp/
-│   ├── src/main/kotlin/com/example/desktop/  # DesktopAppContainer、DesktopPomodoroController、DesktopAudioPlayer、Main.kt（系統匣與視窗）
-│   ├── src/main/resources/                   # Windows icon.ico 與系統匣 icon.png
+│   ├── src/main/kotlin/com/example/desktop/
+│   │   ├── cloud/                   # DesktopCloudConfig、DesktopOAuthAuthClient、DesktopRestCloudSyncClient
+│   │   └── ...                      # DesktopAppContainer、DesktopPomodoroController、DesktopAudioPlayer、Main.kt
+│   ├── src/main/resources/          # Windows icon.ico 與系統匣 icon.png
 │   └── src/test/kotlin/com/example/desktop/  # 桌面端番茄鐘控制器單元測試
 └── .github/workflows/
-    ├── android-ci.yml               # Android 測試／Debug APK 與 Desktop JVM 測試 CI
+    ├── android-ci.yml               # Android 測試／Debug APK + windows-latest Windows .exe 安裝檔並自動發布至 GitHub Release
     ├── android-release.yml          # Android 簽章 Release APK
     └── windows-release.yml          # windows-latest 自動打包 MSI 與 EXE 安裝檔
 ```
@@ -202,6 +211,12 @@ StudyPlanner/
   - 專案重構為 `:shared`（共用資料庫、領域邏輯、ViewModels、完整五大分頁 UI 與跨平台資源）、`:app`（Android 專屬功能）與 `:desktopApp`（Windows 桌面版）。
   - Windows 版支援系統匣駐留、即時倒數提示、Toast 桌面通知、視窗保持最上層、關閉視窗縮至系統匣、本機合成專注白／粉／褐噪音與提示音、原生檔案對話框（CSV／JSON／ICS／PNG），以及 `windows-release.yml` 自動打包 `.msi` / `.exe` 安裝檔。
   - 新增桌面端資料庫／備份／偏好設定測試（`DesktopSharedTests`）與桌面番茄鐘控制器測試（`DesktopPomodoroControllerTest`）。
+
+- **即時跨裝置同步與自動編譯 Windows `.exe` 至 Release（2026-12）**：
+  - 導入 Firebase Firestore 即時跨裝置同步（Android 與 Windows 桌面版互通），涵蓋任務、分類、範本、課表、番茄鐘紀錄、分心紀錄、偏好設定與進行中番茄鐘倒數狀態；首次登入自動合併本機與雲端資料，離線衝突跳出視窗由使用者手動選擇保留本機、採用雲端或兩者都保留。
+  - Room 資料庫升級至 v10（`MIGRATION_9_10`），新增 `sync_conflicts` 衝突表與跨裝置識別欄位；修正舊版遷移（`MIGRATION_4_5`/`MIGRATION_8_9`）確保既有裝置可安全升級至 v10。
+  - 新增桌面端同步與衝突合併單元測試（`CloudSyncTests`），Android 71 項 Robolectric 測試與桌面端 JVM 測試皆全數通過，並完成 Firestore 安全規則部署。
+  - 更新 `.github/workflows/android-ci.yml`，在 `windows-latest` 自動編譯 Windows `.exe` 安裝檔，並將 Android APK 與 Windows `.exe` 一併自動發布至 GitHub Release。
 
 ## 待處理後續事項
 1. **Release 混淆實測**：於正式環境執行 `./gradlew :app:assembleRelease`（含 R8 與簽章金鑰）進行實機驗證。

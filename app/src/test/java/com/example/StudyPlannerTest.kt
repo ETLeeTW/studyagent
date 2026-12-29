@@ -462,6 +462,7 @@ class StudyPlannerTest {
           StudyDatabase.MIGRATION_6_7,
           StudyDatabase.MIGRATION_7_8,
           StudyDatabase.MIGRATION_8_9,
+          StudyDatabase.MIGRATION_9_10,
         )
         .allowMainThreadQueries()
         .build()
@@ -610,12 +611,25 @@ class StudyPlannerTest {
           )
         )
 
-    db.pomodoroSessionDao().updateTaskBinding(sessionId, taskBId, "演算法報告")
+    val taskBSyncId = db.studyTaskDao().getTaskById(taskBId)?.syncId
+    db.pomodoroSessionDao().updateTaskBinding(
+      sessionId = sessionId,
+      taskId = taskBId,
+      taskSyncId = taskBSyncId,
+      taskTitleSnapshot = "演算法報告",
+      updatedAtMillis = now + 10L,
+    )
     val afterReassign = db.pomodoroSessionDao().observeTodayFocusSessions(todayKey).first().single()
     assertEquals(taskBId, afterReassign.taskId)
     assertEquals("演算法報告", afterReassign.taskTitleSnapshot)
 
-    db.pomodoroSessionDao().updateTaskBinding(sessionId, null, null)
+    db.pomodoroSessionDao().updateTaskBinding(
+      sessionId = sessionId,
+      taskId = null,
+      taskSyncId = null,
+      taskTitleSnapshot = null,
+      updatedAtMillis = now + 1L,
+    )
     val afterClear = db.pomodoroSessionDao().observeTodayFocusSessions(todayKey).first().single()
     assertNull(afterClear.taskId)
     assertNull(afterClear.taskTitleSnapshot)
@@ -1124,6 +1138,7 @@ class StudyPlannerTest {
           StudyDatabase.MIGRATION_6_7,
           StudyDatabase.MIGRATION_7_8,
           StudyDatabase.MIGRATION_8_9,
+          StudyDatabase.MIGRATION_9_10,
         )
         .allowMainThreadQueries()
         .build()
@@ -1977,12 +1992,12 @@ class StudyPlannerTest {
         syncEnabled = false,
         reminderMinutesBefore = 15,
       )
-    // Insert 3 identical copies directly via DAO (simulating legacy duplicate imports)
-    appDao.insert(original)
-    appDao.insert(original.copy(calendarEventId = 777L))
-    appDao.insert(original)
+    // Insert 3 identical copies directly via DAO (simulating legacy duplicate imports with distinct syncIds)
+    appDao.insert(original.copy(syncId = com.example.data.local.SyncConstants.newSyncId()))
+    appDao.insert(original.copy(syncId = com.example.data.local.SyncConstants.newSyncId(), calendarEventId = 777L))
+    appDao.insert(original.copy(syncId = com.example.data.local.SyncConstants.newSyncId()))
     // Insert 1 task that differs only in notes (must NOT be removed)
-    appDao.insert(original.copy(notes = "不同備註"))
+    appDao.insert(original.copy(syncId = com.example.data.local.SyncConstants.newSyncId(), notes = "不同備註"))
 
     val removedCount = repo.removeExactDuplicateTasks()
     assertEquals(2, removedCount)
@@ -2525,6 +2540,7 @@ class StudyPlannerTest {
           StudyDatabase.MIGRATION_6_7,
           StudyDatabase.MIGRATION_7_8,
           StudyDatabase.MIGRATION_8_9,
+          StudyDatabase.MIGRATION_9_10,
         )
         .allowMainThreadQueries()
         .build()

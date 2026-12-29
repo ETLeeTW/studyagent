@@ -57,6 +57,13 @@ class SyncPreferencesRepository(private val dataStore: DataStore<Preferences>) {
     val POMODORO_STRICT_FOCUS_ENABLED = booleanPreferencesKey("pomodoro_strict_focus_enabled")
     val DESKTOP_ALWAYS_ON_TOP = booleanPreferencesKey("desktop_always_on_top")
     val DESKTOP_CLOSE_TO_TRAY = booleanPreferencesKey("desktop_close_to_tray")
+    val CLOUD_DEVICE_ID = stringPreferencesKey("cloud_device_id")
+    val CLOUD_DEVICE_NAME = stringPreferencesKey("cloud_device_name")
+    val CLOUD_LAST_USER_ID = stringPreferencesKey("cloud_last_user_id")
+    val CLOUD_LAST_SYNCED_AT_MILLIS = longPreferencesKey("cloud_last_synced_at_millis")
+    val CLOUD_SETTINGS_UPDATED_AT_MILLIS = longPreferencesKey("cloud_settings_updated_at_millis")
+    val CLOUD_SETTINGS_LAST_SYNCED_HASH = stringPreferencesKey("cloud_settings_last_synced_hash")
+    val CLOUD_SETTINGS_DIRTY = booleanPreferencesKey("cloud_settings_dirty")
   }
 
   val preferencesFlow: Flow<SyncPreferencesState> =
@@ -281,6 +288,135 @@ class SyncPreferencesRepository(private val dataStore: DataStore<Preferences>) {
     }
   }
 
+  suspend fun getOrCreateCloudDeviceId(defaultPrefix: String, generatedUuid: String): String {
+    var resolved = ""
+    dataStore.edit { prefs ->
+      val existing = prefs[Keys.CLOUD_DEVICE_ID]
+      if (!existing.isNullOrBlank()) {
+        resolved = existing
+      } else {
+        val next = "${defaultPrefix}_${generatedUuid.replace("-", "").take(16)}"
+        prefs[Keys.CLOUD_DEVICE_ID] = next
+        resolved = next
+      }
+    }
+    return resolved
+  }
+
+  suspend fun getCloudMeta(): CloudSyncLocalMeta {
+    val prefs = dataStore.data.first()
+    return CloudSyncLocalMeta(
+      deviceId = prefs[Keys.CLOUD_DEVICE_ID].orEmpty(),
+      deviceName = prefs[Keys.CLOUD_DEVICE_NAME].orEmpty(),
+      lastUserId = prefs[Keys.CLOUD_LAST_USER_ID].orEmpty(),
+      lastSyncedAtMillis = prefs[Keys.CLOUD_LAST_SYNCED_AT_MILLIS] ?: 0L,
+      settingsUpdatedAtMillis = prefs[Keys.CLOUD_SETTINGS_UPDATED_AT_MILLIS] ?: 0L,
+      settingsLastSyncedHash = prefs[Keys.CLOUD_SETTINGS_LAST_SYNCED_HASH],
+      settingsDirty = prefs[Keys.CLOUD_SETTINGS_DIRTY] ?: false,
+    )
+  }
+
+  suspend fun setCloudDeviceName(name: String) {
+    dataStore.edit { prefs -> prefs[Keys.CLOUD_DEVICE_NAME] = name.take(100) }
+  }
+
+  suspend fun setCloudLastUserId(uid: String) {
+    dataStore.edit { prefs -> prefs[Keys.CLOUD_LAST_USER_ID] = uid }
+  }
+
+  suspend fun setCloudLastSyncedAtMillis(timestampMillis: Long) {
+    dataStore.edit { prefs -> prefs[Keys.CLOUD_LAST_SYNCED_AT_MILLIS] = timestampMillis }
+  }
+
+  suspend fun markCloudSettingsDirty(updatedAtMillis: Long) {
+    dataStore.edit { prefs ->
+      prefs[Keys.CLOUD_SETTINGS_DIRTY] = true
+      prefs[Keys.CLOUD_SETTINGS_UPDATED_AT_MILLIS] = updatedAtMillis
+    }
+  }
+
+  suspend fun markCloudSettingsSynced(updatedAtMillis: Long, contentHash: String) {
+    dataStore.edit { prefs ->
+      prefs[Keys.CLOUD_SETTINGS_DIRTY] = false
+      prefs[Keys.CLOUD_SETTINGS_UPDATED_AT_MILLIS] = updatedAtMillis
+      prefs[Keys.CLOUD_SETTINGS_LAST_SYNCED_HASH] = contentHash
+    }
+  }
+
+  suspend fun applyRemoteSyncedPreferences(
+    conflictStrategy: ConflictStrategy?,
+    pomodoroFocusMinutes: Int,
+    pomodoroShortBreakMinutes: Int,
+    pomodoroLongBreakMinutes: Int,
+    dailyFocusGoalMinutes: Int,
+    weeklyFocusGoalMinutes: Int,
+    defaultReminderMinutesBefore: Int?,
+    savedSemesters: Set<String>?,
+    themeMode: AppThemeMode,
+    themePalette: AppThemePalette,
+    dynamicColorEnabled: Boolean?,
+    pomodoroAutoLongBreakCycle: Boolean?,
+    pomodoroSessionsBeforeLongBreak: Int?,
+    pomodoroWhiteNoiseMode: String?,
+    pomodoroWhiteNoiseVolume: Float?,
+    pomodoroDndReminderEnabled: Boolean?,
+    semesterStartDateMillis: Long?,
+    hasCompletedOnboarding: Boolean?,
+    pomodoroKeepScreenOn: Boolean?,
+    pomodoroStrictFocusEnabled: Boolean?,
+    updatedAtMillis: Long,
+    syncedHash: String,
+  ) {
+    dataStore.edit { prefs ->
+      if (conflictStrategy != null) prefs[Keys.CONFLICT_STRATEGY] = conflictStrategy.name
+      prefs[Keys.POMODORO_FOCUS_MINUTES] = pomodoroFocusMinutes.coerceIn(1, 180)
+      prefs[Keys.POMODORO_SHORT_BREAK_MINUTES] = pomodoroShortBreakMinutes.coerceIn(1, 60)
+      prefs[Keys.POMODORO_LONG_BREAK_MINUTES] = pomodoroLongBreakMinutes.coerceIn(1, 90)
+      prefs[Keys.DAILY_FOCUS_GOAL_MINUTES] = dailyFocusGoalMinutes.coerceIn(10, 720)
+      prefs[Keys.WEEKLY_FOCUS_GOAL_MINUTES] = weeklyFocusGoalMinutes.coerceIn(30, 5040)
+      prefs[Keys.DEFAULT_REMINDER_MINUTES_BEFORE] =
+        defaultReminderMinutesBefore ?: REMINDER_DISABLED_SENTINEL
+      if (savedSemesters != null) {
+        prefs[Keys.SAVED_SEMESTERS] =
+          savedSemesters.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+      }
+      prefs[Keys.THEME_MODE] = themeMode.name
+      prefs[Keys.THEME_PALETTE] = themePalette.name
+      if (dynamicColorEnabled != null) prefs[Keys.DYNAMIC_COLOR_ENABLED] = dynamicColorEnabled
+      if (pomodoroAutoLongBreakCycle != null) {
+        prefs[Keys.POMODORO_AUTO_LONG_BREAK_CYCLE] = pomodoroAutoLongBreakCycle
+      }
+      if (pomodoroSessionsBeforeLongBreak != null) {
+        prefs[Keys.POMODORO_SESSIONS_BEFORE_LONG_BREAK] =
+          pomodoroSessionsBeforeLongBreak.coerceIn(2, 8)
+      }
+      if (!pomodoroWhiteNoiseMode.isNullOrBlank()) {
+        prefs[Keys.POMODORO_WHITE_NOISE_MODE] = pomodoroWhiteNoiseMode
+      }
+      if (pomodoroWhiteNoiseVolume != null) {
+        prefs[Keys.POMODORO_WHITE_NOISE_VOLUME] = pomodoroWhiteNoiseVolume.coerceIn(0.05f, 1.0f)
+      }
+      if (pomodoroDndReminderEnabled != null) {
+        prefs[Keys.POMODORO_DND_REMINDER_ENABLED] = pomodoroDndReminderEnabled
+      }
+      if (semesterStartDateMillis != null) {
+        prefs[Keys.SEMESTER_START_DATE_MILLIS] = semesterStartDateMillis
+      } else {
+        prefs.remove(Keys.SEMESTER_START_DATE_MILLIS)
+      }
+      if (hasCompletedOnboarding != null) {
+        prefs[Keys.HAS_COMPLETED_ONBOARDING] = hasCompletedOnboarding
+      }
+      if (pomodoroKeepScreenOn != null) prefs[Keys.POMODORO_KEEP_SCREEN_ON] = pomodoroKeepScreenOn
+      if (pomodoroStrictFocusEnabled != null) {
+        prefs[Keys.POMODORO_STRICT_FOCUS_ENABLED] = pomodoroStrictFocusEnabled
+      }
+      prefs[Keys.CLOUD_SETTINGS_DIRTY] = false
+      prefs[Keys.CLOUD_SETTINGS_UPDATED_AT_MILLIS] = updatedAtMillis
+      prefs[Keys.CLOUD_SETTINGS_LAST_SYNCED_HASH] = syncedHash
+    }
+  }
+
   suspend fun applyBackupPreferences(
     pomodoroFocusMinutes: Int,
     pomodoroShortBreakMinutes: Int,
@@ -399,3 +535,14 @@ class SyncPreferencesRepository(private val dataStore: DataStore<Preferences>) {
     const val REMINDER_DISABLED_SENTINEL = -1
   }
 }
+
+data class CloudSyncLocalMeta(
+  val deviceId: String = "",
+  val deviceName: String = "",
+  val lastUserId: String = "",
+  val lastSyncedAtMillis: Long = 0L,
+  val settingsUpdatedAtMillis: Long = 0L,
+  val settingsLastSyncedHash: String? = null,
+  val settingsDirty: Boolean = false,
+)
+

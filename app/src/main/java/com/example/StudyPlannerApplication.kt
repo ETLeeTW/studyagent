@@ -1,9 +1,12 @@
 package com.example
 
 import android.app.Application
+import android.os.Build
 import androidx.work.Configuration
 import com.example.data.calendar.CalendarProviderDataSource
 import com.example.data.calendar.CalendarSyncManager
+import com.example.data.cloud.CloudSyncEngine
+import com.example.data.cloud.FirebaseCloudSyncClient
 import com.example.data.local.StudyDatabase
 import com.example.data.local.getInstance
 import com.example.data.preferences.SyncPreferencesRepository
@@ -14,12 +17,18 @@ import com.example.platform.StudyAppDependencies
 import com.example.platform.StudyAppDependencyRegistry
 import com.example.ui.pomodoro.PomodoroTimerController
 
+import com.google.firebase.FirebaseApp
+
 class StudyPlannerApplication : Application(), Configuration.Provider {
+  val isFirebaseAvailable: Boolean
+    get() = FirebaseApp.getApps(this).isNotEmpty()
+
   init {
     StudyAppDependencyRegistry.provider = {
       StudyAppDependencies(
         repository = repository,
         pomodoroController = pomodoroController,
+        cloudSyncEngine = if (isFirebaseAvailable) cloudSyncEngine else null,
       )
     }
   }
@@ -62,11 +71,32 @@ class StudyPlannerApplication : Application(), Configuration.Provider {
       repository = repository,
     )
   }
+  val cloudSyncClient: FirebaseCloudSyncClient by lazy {
+    FirebaseCloudSyncClient(this)
+  }
+  val cloudSyncEngine: CloudSyncEngine by lazy {
+    CloudSyncEngine(
+      database = database,
+      preferencesRepository = preferencesRepository,
+      client = cloudSyncClient,
+      defaultDeviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifEmpty { "Android 裝置" },
+      pomodoroController = pomodoroController,
+      platformHooks = AndroidStudyHooks(this),
+    )
+  }
 
   override fun onCreate() {
     super.onCreate()
     // Eagerly trigger controller restoration on process startup so timers survive updates & restarts.
     pomodoroController
+    if (isFirebaseAvailable) {
+      pomodoroController.setTaskSyncIdResolver { taskId ->
+        cloudSyncEngine.resolveTaskSyncIdByLocalId(taskId)
+      }
+      repository.onLocalMutation = { cloudSyncEngine.onLocalDataMutated() }
+      repository.onLocalSettingsMutation = { cloudSyncEngine.onLocalSettingsMutated() }
+      cloudSyncEngine.start()
+    }
     com.example.data.reminder.WeeklyRecapScheduler.scheduleWeeklySundayRecap(this)
   }
 }

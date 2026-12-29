@@ -64,6 +64,11 @@ class PomodoroTimerController(
   private var isPersistLoopRunning: Boolean = false
   private var persistLoopJob: Job? = null
 
+  @Volatile private var remoteSyncListener: ((RemotePomodoroSyncState) -> Unit)? = null
+  @Volatile private var suppressRemoteEmit: Boolean = false
+  @Volatile private var lastRemoteMutationEpochMs: Long = 0L
+  @Volatile private var taskSyncIdResolver: (suspend (Long?) -> String?)? = null
+
   init {
     scope.launch {
       try {
@@ -654,6 +659,168 @@ class PomodoroTimerController(
         isLiveNotificationDismissed = snapshot.isLiveNotificationDismissed,
       )
     enqueuePersist(persisted)
+    if (!suppressRemoteEmit) {
+      val nowEpoch = epochMillisProvider()
+      lastRemoteMutationEpochMs = nowEpoch
+      val listener = remoteSyncListener
+      if (listener != null) {
+        val resolver = taskSyncIdResolver
+        val snapshotCopy = snapshot
+        val statusStr = status.name
+        val targetEpochCopy = if (status == PersistedTimerStatus.RUNNING) activeTargetEpochMs else 0L
+        scope.launch(ioDispatcher) {
+          val resolvedSyncId = runCatching { resolver?.invoke(snapshotCopy.boundTaskId) }.getOrNull()
+          listener.invoke(
+            RemotePomodoroSyncState(
+              status = statusStr,
+              mode = snapshotCopy.mode,
+              targetEpochMillis = targetEpochCopy,
+              remainingSeconds = snapshotCopy.remainingSeconds,
+              totalSeconds = snapshotCopy.totalSeconds,
+              elapsedSeconds = snapshotCopy.elapsedSeconds,
+              overtime = snapshotCopy.isOvertime,
+              ended = snapshotCopy.isEnded,
+              boundTaskSyncId = resolvedSyncId,
+              boundTaskTitle = snapshotCopy.boundTaskTitle,
+              updatedAtMillis = nowEpoch,
+            )
+          )
+        }
+      }
+    }
+  }
+
+  fun setTaskSyncIdResolver(resolver: (suspend (Long?) -> String?)?) {
+    taskSyncIdResolver = resolver
+  }
+
+  override fun setOnRemoteSyncListener(listener: ((RemotePomodoroSyncState) -> Unit)?) {
+    remoteSyncListener = listener
+  }
+
+  override fun currentRemoteSyncState(): RemotePomodoroSyncState? {
+    val snapshot = _state.value
+    val statusStr =
+      when {
+        snapshot.isRunning -> "RUNNING"
+        snapshot.isActiveSession -> "PAUSED"
+        else -> "IDLE"
+      }
+    return RemotePomodoroSyncState(
+      status = statusStr,
+      mode = snapshot.mode,
+      targetEpochMillis = if (snapshot.isRunning) activeTargetEpochMs else 0L,
+      remainingSeconds = snapshot.remainingSeconds,
+      totalSeconds = snapshot.totalSeconds,
+      elapsedSeconds = snapshot.elapsedSeconds,
+      overtime = snapshot.isOvertime,
+      ended = snapshot.isEnded,
+      boundTaskSyncId = null,
+      boundTaskTitle = snapshot.boundTaskTitle,
+      updatedAtMillis = lastRemoteMutationEpochMs.takeIf { it > 0L } ?: epochMillisProvider(),
+    )
+  }
+
+  override fun applyRemoteSyncState(remote: RemotePomodoroSyncState, resolvedTaskId: Long?) {
+    if (remote.updatedAtMillis > 0L && remote.updatedAtMillis <= lastRemoteMutationEpochMs) return
+    scope.launch {
+      suppressRemoteEmit = true
+      try {
+        lastRemoteMutationEpochMs = remote.updatedAtMillis.coerceAtLeast(epochMillisProvider())
+        mutationVersion++
+        timerJob?.cancel()
+        timerJob = null
+        alarmScheduler.cancel()
+        val nowElapsed = elapsedRealtimeProvider()
+        val nowEpoch = epochMillisProvider()
+        when (remote.status) {
+          "RUNNING" -> {
+            val targetEpoch =
+              if (remote.targetEpochMillis > 0L) remote.targetEpochMillis
+              else nowEpoch + remote.remainingSeconds * 1000L
+            val remainingMs = targetEpoch - nowEpoch
+            val total = remote.totalSeconds.coerceAtLeast(1)
+            val elapsed = ((total * 1000L - remainingMs) / 1000L).toInt().coerceAtLeast(0)
+            val rem = total - elapsed
+            activeTargetEpochMs = targetEpoch
+            activeTargetElapsedRealtimeMs = nowElapsed + remainingMs
+            overtimeAlertPosted = rem <= 0
+            _state.update {
+              it.copy(
+                mode = remote.mode,
+                totalSeconds = total,
+                remainingSeconds = rem,
+                elapsedSeconds = elapsed,
+                isRunning = true,
+                isOvertime = remote.overtime || rem <= 0,
+                isEnded = false,
+                boundTaskId = resolvedTaskId,
+                boundTaskTitle = remote.boundTaskTitle,
+              )
+            }
+            persistCurrentState(nowElapsed = nowElapsed)
+            if (remainingMs > 0L) {
+              alarmScheduler.scheduleExpiry(activeTargetElapsedRealtimeMs)
+            }
+            ensureTimerLoopRunning()
+            if (!_state.value.isLiveNotificationDismissed) syncLiveService()
+          }
+          "PAUSED" -> {
+            activeTargetEpochMs = 0L
+            activeTargetElapsedRealtimeMs = 0L
+            whiteNoisePlayer.stop()
+            PomodoroDndHelper.restoreDndIfNeeded(appContext)
+            _state.update {
+              it.copy(
+                mode = remote.mode,
+                totalSeconds = remote.totalSeconds.coerceAtLeast(1),
+                remainingSeconds = remote.remainingSeconds,
+                elapsedSeconds = remote.elapsedSeconds.coerceAtLeast(0),
+                isRunning = false,
+                isOvertime = remote.overtime,
+                isEnded = remote.ended,
+                boundTaskId = resolvedTaskId,
+                boundTaskTitle = remote.boundTaskTitle,
+              )
+            }
+            persistCurrentState(nowElapsed = nowElapsed)
+          }
+          else -> {
+            activeTargetEpochMs = 0L
+            activeTargetElapsedRealtimeMs = 0L
+            overtimeAlertPosted = false
+            whiteNoisePlayer.stop()
+            PomodoroDndHelper.restoreDndIfNeeded(appContext)
+            val current = _state.value
+            val defaultTotal =
+              when (remote.mode) {
+                PomodoroMode.FOCUS -> current.focusDurationMinutes * 60
+                PomodoroMode.SHORT_BREAK -> current.shortBreakMinutes * 60
+                PomodoroMode.LONG_BREAK -> current.longBreakMinutes * 60
+              }
+            val total = remote.totalSeconds.takeIf { it > 0 } ?: defaultTotal
+            _state.update {
+              it.copy(
+                mode = remote.mode,
+                totalSeconds = total,
+                remainingSeconds = total,
+                elapsedSeconds = 0,
+                isRunning = false,
+                isOvertime = false,
+                isEnded = remote.ended,
+                boundTaskId = resolvedTaskId,
+                boundTaskTitle = remote.boundTaskTitle,
+              )
+            }
+            persistCurrentState(nowElapsed = nowElapsed)
+            stopLiveService()
+          }
+        }
+        StudyPlannerWidgetUpdater.requestUpdate(appContext)
+      } finally {
+        suppressRemoteEmit = false
+      }
+    }
   }
 
   private fun enqueuePersist(state: PersistedPomodoroState) {

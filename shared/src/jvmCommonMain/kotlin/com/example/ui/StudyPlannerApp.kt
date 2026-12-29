@@ -70,9 +70,19 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
+import androidx.compose.runtime.key
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.cloud.CloudAuthState
+import com.example.data.cloud.CloudSyncEngine
+import com.example.data.cloud.CloudSyncUiSnapshot
 import com.example.platform.rememberResolvedStudyAppDependencies
 import com.example.ui.analytics.AnalyticsScreen
 import com.example.ui.analytics.AnalyticsViewModel
+import com.example.ui.cloud.AuthScreen
+import com.example.ui.cloud.SyncConflictDialog
+import com.example.ui.cloud.SyncStatusBanner
 import com.example.ui.pomodoro.PomodoroScreen
 import com.example.ui.pomodoro.PomodoroViewModel
 import com.example.ui.schedule.ScheduleScreen
@@ -147,21 +157,89 @@ fun StudyPlannerApp(
   onRequestedTabConsumed: () -> Unit = {},
 ) {
   val deps = rememberResolvedStudyAppDependencies()
+  val cloudEngine = deps.cloudSyncEngine
+  if (cloudEngine != null) {
+    val cloudState by cloudEngine.uiState.collectAsStateWithLifecycle()
+    val authScope = rememberCoroutineScope()
+    val currentUser = cloudState.currentUser
+    if (currentUser == null) {
+      AuthScreen(
+        uiState = cloudState,
+        initialDesktopConfig = remember(cloudEngine) { cloudEngine.client.currentDesktopOAuthConfig() },
+        onSignInClick = { authScope.launch { cloudEngine.signInWithGoogle() } },
+        onCancelSignIn = { cloudEngine.cancelInteractiveSignIn() },
+        onSaveDesktopConfig = { cfg -> cloudEngine.saveDesktopOAuthConfig(cfg) },
+      )
+      return
+    }
+    key(currentUser.uid) {
+      StudyPlannerAuthenticatedContent(
+        sessionKey = currentUser.uid,
+        cloudEngine = cloudEngine,
+        cloudState = cloudState,
+        requestedTab = requestedTab,
+        requestedPomodoroTaskId = requestedPomodoroTaskId,
+        requestedOpenAddTask = requestedOpenAddTask,
+        onRequestedTabConsumed = onRequestedTabConsumed,
+      )
+    }
+  } else {
+    StudyPlannerAuthenticatedContent(
+      sessionKey = "local",
+      cloudEngine = null,
+      cloudState = null,
+      requestedTab = requestedTab,
+      requestedPomodoroTaskId = requestedPomodoroTaskId,
+      requestedOpenAddTask = requestedOpenAddTask,
+      onRequestedTabConsumed = onRequestedTabConsumed,
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun StudyPlannerAuthenticatedContent(
+  sessionKey: String,
+  cloudEngine: CloudSyncEngine?,
+  cloudState: CloudSyncUiSnapshot?,
+  requestedTab: String?,
+  requestedPomodoroTaskId: Long?,
+  requestedOpenAddTask: Boolean,
+  onRequestedTabConsumed: () -> Unit,
+) {
+  val deps = rememberResolvedStudyAppDependencies()
   val navController = rememberNavController()
   val navBackStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_SCHEDULE
+  val appScope = rememberCoroutineScope()
 
-  val scheduleViewModel: ScheduleViewModel = viewModel { ScheduleViewModel(deps.repository) }
+  val scheduleViewModel: ScheduleViewModel =
+    viewModel(key = "schedule_$sessionKey") { ScheduleViewModel(deps.repository) }
   val pomodoroViewModel: PomodoroViewModel =
-    viewModel { PomodoroViewModel(deps.repository, deps.pomodoroController) }
-  val timetableViewModel: TimetableViewModel = viewModel { TimetableViewModel(deps.repository) }
-  val analyticsViewModel: AnalyticsViewModel = viewModel { AnalyticsViewModel(deps.repository) }
-  val syncViewModel: SyncViewModel = viewModel { SyncViewModel(deps.repository) }
+    viewModel(key = "pomodoro_$sessionKey") { PomodoroViewModel(deps.repository, deps.pomodoroController) }
+  val timetableViewModel: TimetableViewModel =
+    viewModel(key = "timetable_$sessionKey") { TimetableViewModel(deps.repository) }
+  val analyticsViewModel: AnalyticsViewModel =
+    viewModel(key = "analytics_$sessionKey") { AnalyticsViewModel(deps.repository) }
+  val syncViewModel: SyncViewModel =
+    viewModel(key = "sync_$sessionKey") { SyncViewModel(deps.repository) }
 
   var pendingAddTaskCourse by remember { mutableStateOf<String?>(null) }
   var pendingAddTaskStartMillis by remember { mutableStateOf<Long?>(null) }
   var pendingAddTaskDueMillis by remember { mutableStateOf<Long?>(null) }
   var openAddTaskSignal by remember { mutableIntStateOf(0) }
+  var showConflictDialog by remember { mutableStateOf(false) }
+  var lastPromptedConflictCount by remember { mutableIntStateOf(0) }
+
+  val conflictCount = cloudState?.conflictCount ?: 0
+  LaunchedEffect(conflictCount) {
+    if (conflictCount > lastPromptedConflictCount) {
+      showConflictDialog = true
+    } else if (conflictCount == 0) {
+      showConflictDialog = false
+    }
+    lastPromptedConflictCount = conflictCount
+  }
 
   fun navigateToTab(route: String) {
     navController.navigate(route) {
@@ -254,10 +332,19 @@ fun StudyPlannerApp(
               selected = selected,
               onClick = { navigateToTab(tab.route) },
               icon = {
-                Icon(
-                  imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                  contentDescription = tab.label,
-                )
+                if (tab.route == ROUTE_SETTINGS && conflictCount > 0) {
+                  BadgedBox(badge = { Badge { Text(conflictCount.toString()) } }) {
+                    Icon(
+                      imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                      contentDescription = tab.label,
+                    )
+                  }
+                } else {
+                  Icon(
+                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                    contentDescription = tab.label,
+                  )
+                }
               },
               label = { Text(tab.label) },
               modifier = Modifier.testTag(tab.testTag),
@@ -266,6 +353,103 @@ fun StudyPlannerApp(
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+          Column(modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize()) {
+            if (cloudState != null) {
+              SyncStatusBanner(
+                uiState = cloudState,
+                onConflictClick = { showConflictDialog = true },
+              )
+            }
+            StudyNavHost(
+              navController = navController,
+              scheduleViewModel = scheduleViewModel,
+              pomodoroViewModel = pomodoroViewModel,
+              timetableViewModel = timetableViewModel,
+              analyticsViewModel = analyticsViewModel,
+              syncViewModel = syncViewModel,
+              cloudEngine = cloudEngine,
+              cloudState = cloudState,
+              onOpenConflicts = { showConflictDialog = true },
+              pendingAddTaskCourse = pendingAddTaskCourse,
+              pendingAddTaskStartMillis = pendingAddTaskStartMillis,
+              pendingAddTaskDueMillis = pendingAddTaskDueMillis,
+              openAddTaskSignal = openAddTaskSignal,
+              onConsumeAddTaskRequest = {
+                pendingAddTaskCourse = null
+                pendingAddTaskStartMillis = null
+                pendingAddTaskDueMillis = null
+                openAddTaskSignal = 0
+              },
+              onCreateTaskForCourse = { courseName ->
+                pendingAddTaskCourse = courseName
+                pendingAddTaskStartMillis = null
+                pendingAddTaskDueMillis = null
+                openAddTaskSignal += 1
+                navigateToTab(ROUTE_SCHEDULE)
+              },
+              onScheduleTaskInWindow = { startMs, dueMs ->
+                pendingAddTaskCourse = null
+                pendingAddTaskStartMillis = startMs
+                pendingAddTaskDueMillis = dueMs
+                openAddTaskSignal += 1
+                navigateToTab(ROUTE_SCHEDULE)
+              },
+              onStartPomodoroForCourse = { courseName, taskId ->
+                if (taskId != null) {
+                  pomodoroViewModel.bindTaskById(taskId)
+                } else {
+                  pomodoroViewModel.preselectCourseForFocus(courseName)
+                }
+                navigateToTab(ROUTE_POMODORO)
+              },
+              onNavigateToTab = ::navigateToTab,
+              modifier = Modifier.weight(1f).fillMaxSize(),
+            )
+          }
+        }
+      }
+    } else {
+      Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+          ShortNavigationBar(
+            windowInsets = WindowInsets.navigationBars,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+          ) {
+            NAV_TABS.forEach { tab ->
+              val selected = currentRoute == tab.route
+              ShortNavigationBarItem(
+                selected = selected,
+                onClick = { navigateToTab(tab.route) },
+                icon = {
+                  if (tab.route == ROUTE_SETTINGS && conflictCount > 0) {
+                    BadgedBox(badge = { Badge { Text(conflictCount.toString()) } }) {
+                      Icon(
+                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                        contentDescription = tab.label,
+                      )
+                    }
+                  } else {
+                    Icon(
+                      imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                      contentDescription = tab.label,
+                    )
+                  }
+                },
+                label = { Text(tab.label) },
+                modifier = Modifier.testTag(tab.testTag),
+              )
+            }
+          }
+        },
+      ) { innerPadding ->
+        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+          if (cloudState != null) {
+            SyncStatusBanner(
+              uiState = cloudState,
+              onConflictClick = { showConflictDialog = true },
+            )
+          }
           StudyNavHost(
             navController = navController,
             scheduleViewModel = scheduleViewModel,
@@ -273,6 +457,9 @@ fun StudyPlannerApp(
             timetableViewModel = timetableViewModel,
             analyticsViewModel = analyticsViewModel,
             syncViewModel = syncViewModel,
+            cloudEngine = cloudEngine,
+            cloudState = cloudState,
+            onOpenConflicts = { showConflictDialog = true },
             pendingAddTaskCourse = pendingAddTaskCourse,
             pendingAddTaskStartMillis = pendingAddTaskStartMillis,
             pendingAddTaskDueMillis = pendingAddTaskDueMillis,
@@ -306,80 +493,21 @@ fun StudyPlannerApp(
               navigateToTab(ROUTE_POMODORO)
             },
             onNavigateToTab = ::navigateToTab,
-            modifier = Modifier.widthIn(max = 1040.dp).fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxSize(),
           )
         }
       }
-    } else {
-      Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-          ShortNavigationBar(
-            windowInsets = WindowInsets.navigationBars,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-          ) {
-            NAV_TABS.forEach { tab ->
-              val selected = currentRoute == tab.route
-              ShortNavigationBarItem(
-                selected = selected,
-                onClick = { navigateToTab(tab.route) },
-                icon = {
-                  Icon(
-                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                    contentDescription = tab.label,
-                  )
-                },
-                label = { Text(tab.label) },
-                modifier = Modifier.testTag(tab.testTag),
-              )
-            }
-          }
-        },
-      ) { innerPadding ->
-        StudyNavHost(
-          navController = navController,
-          scheduleViewModel = scheduleViewModel,
-          pomodoroViewModel = pomodoroViewModel,
-          timetableViewModel = timetableViewModel,
-          analyticsViewModel = analyticsViewModel,
-          syncViewModel = syncViewModel,
-          pendingAddTaskCourse = pendingAddTaskCourse,
-          pendingAddTaskStartMillis = pendingAddTaskStartMillis,
-          pendingAddTaskDueMillis = pendingAddTaskDueMillis,
-          openAddTaskSignal = openAddTaskSignal,
-          onConsumeAddTaskRequest = {
-            pendingAddTaskCourse = null
-            pendingAddTaskStartMillis = null
-            pendingAddTaskDueMillis = null
-            openAddTaskSignal = 0
-          },
-          onCreateTaskForCourse = { courseName ->
-            pendingAddTaskCourse = courseName
-            pendingAddTaskStartMillis = null
-            pendingAddTaskDueMillis = null
-            openAddTaskSignal += 1
-            navigateToTab(ROUTE_SCHEDULE)
-          },
-          onScheduleTaskInWindow = { startMs, dueMs ->
-            pendingAddTaskCourse = null
-            pendingAddTaskStartMillis = startMs
-            pendingAddTaskDueMillis = dueMs
-            openAddTaskSignal += 1
-            navigateToTab(ROUTE_SCHEDULE)
-          },
-          onStartPomodoroForCourse = { courseName, taskId ->
-            if (taskId != null) {
-              pomodoroViewModel.bindTaskById(taskId)
-            } else {
-              pomodoroViewModel.preselectCourseForFocus(courseName)
-            }
-            navigateToTab(ROUTE_POMODORO)
-          },
-          onNavigateToTab = ::navigateToTab,
-          modifier = Modifier.fillMaxSize().padding(innerPadding),
-        )
-      }
     }
+  }
+
+  if (showConflictDialog && cloudEngine != null && cloudState != null && cloudState.unresolvedConflicts.isNotEmpty()) {
+    SyncConflictDialog(
+      conflicts = cloudState.unresolvedConflicts,
+      onResolve = { conflictId, resolution ->
+        appScope.launch { cloudEngine.resolveConflict(conflictId, resolution) }
+      },
+      onDismiss = { showConflictDialog = false },
+    )
   }
 }
 
@@ -392,6 +520,9 @@ private fun StudyNavHost(
   timetableViewModel: TimetableViewModel,
   analyticsViewModel: AnalyticsViewModel,
   syncViewModel: SyncViewModel,
+  cloudEngine: CloudSyncEngine?,
+  cloudState: CloudSyncUiSnapshot?,
+  onOpenConflicts: () -> Unit,
   pendingAddTaskCourse: String?,
   pendingAddTaskStartMillis: Long?,
   pendingAddTaskDueMillis: Long?,
@@ -404,6 +535,7 @@ private fun StudyNavHost(
   modifier: Modifier = Modifier,
 ) {
   val expressiveMotion = MotionScheme.expressive()
+  val navScope = rememberCoroutineScope()
   SharedTransitionLayout(modifier = modifier) {
     CompositionLocalProvider(LocalSharedTransitionScope provides this) {
       NavHost(
@@ -476,7 +608,13 @@ private fun StudyNavHost(
         }
         composable(ROUTE_SETTINGS) {
           CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-            SyncScreen(viewModel = syncViewModel)
+            SyncScreen(
+              viewModel = syncViewModel,
+              cloudSyncState = cloudState,
+              onCloudSyncNow = { navScope.launch { cloudEngine?.syncNow() } },
+              onCloudOpenConflicts = onOpenConflicts,
+              onCloudSignOut = { navScope.launch { cloudEngine?.signOut() } },
+            )
           }
         }
       }

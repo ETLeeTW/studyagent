@@ -1,0 +1,246 @@
+{
+  "entities": {
+    "StudyTask": {
+      "title": "StudyTask",
+      "description": "Synced study task or schedule entry with soft-delete tombstone and cross-device metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string" },
+        "courseName": { "type": "string" },
+        "categoryKey": { "type": "string" },
+        "priority": { "type": "string", "enum": ["HIGH", "MEDIUM", "LOW"] },
+        "notes": { "type": "string" },
+        "startTimeMillis": { "type": "integer" },
+        "dueTimeMillis": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "syncEnabled": { "type": "boolean" },
+        "reminderMinutesBefore": { "type": "integer" },
+        "recurrenceRule": { "type": "string", "enum": ["NONE", "DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY"] },
+        "estimatedPomodoros": { "type": "integer" },
+        "deleted": { "type": "boolean" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedByDeviceId": { "type": "string" },
+        "updatedByDeviceName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." }
+      },
+      "required": ["userId", "title", "categoryKey", "priority", "startTimeMillis", "dueTimeMillis", "completed", "syncEnabled", "recurrenceRule", "estimatedPomodoros", "deleted", "updatedAtMillis", "updatedByDeviceId", "createdAt", "updatedAt"]
+    },
+    "TaskCategory": {
+      "title": "TaskCategory",
+      "description": "Default or custom task category synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "categoryKey": { "type": "string" },
+        "name": { "type": "string" },
+        "colorHex": { "type": "integer" },
+        "sortOrder": { "type": "integer" },
+        "systemFallback": { "type": "boolean" },
+        "createdAtMillis": { "type": "integer" },
+        "deleted": { "type": "boolean" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedByDeviceId": { "type": "string" },
+        "updatedByDeviceName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." }
+      },
+      "required": ["userId", "categoryKey", "name", "colorHex", "sortOrder", "systemFallback", "createdAtMillis", "deleted", "updatedAtMillis", "updatedByDeviceId", "createdAt", "updatedAt"]
+    },
+    "TaskTemplate": {
+      "title": "TaskTemplate",
+      "description": "Built-in or custom reusable task template.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "templateKey": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "defaultTitle": { "type": "string" },
+        "courseName": { "type": "string" },
+        "categoryKey": { "type": "string" },
+        "priority": { "type": "string", "enum": ["HIGH", "MEDIUM", "LOW"] },
+        "recurrenceRule": { "type": "string", "enum": ["NONE", "DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY"] },
+        "estimatedPomodoros": { "type": "integer" },
+        "defaultDurationMinutes": { "type": "integer" },
+        "notes": { "type": "string" },
+        "builtIn": { "type": "boolean" },
+        "createdAtMillis": { "type": "integer" },
+        "deleted": { "type": "boolean" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedByDeviceId": { "type": "string" },
+        "updatedByDeviceName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." }
+      },
+      "required": ["userId", "name", "defaultTitle", "categoryKey", "priority", "recurrenceRule", "estimatedPomodoros", "defaultDurationMinutes", "builtIn", "createdAtMillis", "deleted", "updatedAtMillis", "updatedByDeviceId", "createdAt", "updatedAt"]
+    },
+    "CourseSchedule": {
+      "title": "CourseSchedule",
+      "description": "Weekly timetable course entry including credits and absence tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "courseName": { "type": "string" },
+        "semester": { "type": "string" },
+        "dayOfWeek": { "type": "integer" },
+        "startMinuteOfDay": { "type": "integer" },
+        "endMinuteOfDay": { "type": "integer" },
+        "classroom": { "type": "string" },
+        "instructor": { "type": "string" },
+        "colorIndex": { "type": "integer" },
+        "createdAtMillis": { "type": "integer" },
+        "credits": { "type": "number" },
+        "absenceCount": { "type": "integer" },
+        "maxAbsenceLimit": { "type": "integer" },
+        "targetScore": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedByDeviceId": { "type": "string" },
+        "updatedByDeviceName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." }
+      },
+      "required": ["userId", "courseName", "semester", "dayOfWeek", "startMinuteOfDay", "endMinuteOfDay", "colorIndex", "createdAtMillis", "credits", "absenceCount", "maxAbsenceLimit", "deleted", "updatedAtMillis", "updatedByDeviceId", "createdAt", "updatedAt"]
+    },
+    "PomodoroSession": {
+      "title": "PomodoroSession",
+      "description": "Completed focus or break Pomodoro session.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "taskSyncId": { "type": "string" },
+        "taskTitleSnapshot": { "type": "string" },
+        "mode": { "type": "string", "enum": ["FOCUS", "SHORT_BREAK", "LONG_BREAK"] },
+        "durationMinutes": { "type": "integer" },
+        "actualElapsedSeconds": { "type": "integer" },
+        "deviationSeconds": { "type": "integer" },
+        "completedAtMillis": { "type": "integer" },
+        "dateKey": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedByDeviceId": { "type": "string" },
+        "updatedByDeviceName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." }
+      },
+      "required": ["userId", "mode", "durationMinutes", "actualElapsedSeconds", "deviationSeconds", "completedAtMillis", "dateKey", "deleted", "updatedAtMillis", "updatedByDeviceId", "createdAt", "updatedAt"]
+    },
+    "DistractionLog": {
+      "title": "DistractionLog",
+      "description": "Focus distraction log entry synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "timestampMillis": { "type": "integer" },
+        "dateKey": { "type": "string" },
+        "hourOfDay": { "type": "integer" },
+        "reason": { "type": "string", "enum": ["PHONE", "INTERRUPTION", "FATIGUE", "OTHER"] },
+        "note": { "type": "string" },
+        "taskSyncId": { "type": "string" },
+        "taskTitleSnapshot": { "type": "string" },
+        "courseName": { "type": "string" },
+        "deleted": { "type": "boolean" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedByDeviceId": { "type": "string" },
+        "updatedByDeviceName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." }
+      },
+      "required": ["userId", "timestampMillis", "dateKey", "hourOfDay", "reason", "deleted", "updatedAtMillis", "updatedByDeviceId", "createdAt", "updatedAt"]
+    },
+    "SyncSettingsState": {
+      "title": "SyncSettingsState",
+      "description": "Cross-device synchronized user preferences (excluding device-local hardware settings).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "conflictStrategy": { "type": "string", "enum": ["LATEST_WINS", "APP_WINS", "CALENDAR_WINS"] },
+        "pomodoroFocusMinutes": { "type": "integer" },
+        "pomodoroShortBreakMinutes": { "type": "integer" },
+        "pomodoroLongBreakMinutes": { "type": "integer" },
+        "dailyFocusGoalMinutes": { "type": "integer" },
+        "weeklyFocusGoalMinutes": { "type": "integer" },
+        "defaultReminderMinutesBefore": { "type": "integer" },
+        "savedSemesters": { "type": "array" },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "themePalette": { "type": "string", "enum": ["OCEAN", "TERRACOTTA", "FOREST", "LAVENDER"] },
+        "dynamicColorEnabled": { "type": "boolean" },
+        "pomodoroAutoLongBreakCycle": { "type": "boolean" },
+        "pomodoroSessionsBeforeLongBreak": { "type": "integer" },
+        "pomodoroWhiteNoiseMode": { "type": "string" },
+        "pomodoroWhiteNoiseVolume": { "type": "number" },
+        "pomodoroDndReminderEnabled": { "type": "boolean" },
+        "semesterStartDateMillis": { "type": "integer" },
+        "hasCompletedOnboarding": { "type": "boolean" },
+        "pomodoroKeepScreenOn": { "type": "boolean" },
+        "pomodoroStrictFocusEnabled": { "type": "boolean" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedByDeviceId": { "type": "string" },
+        "updatedByDeviceName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." }
+      },
+      "required": ["userId", "themeMode", "themePalette", "pomodoroFocusMinutes", "pomodoroShortBreakMinutes", "pomodoroLongBreakMinutes", "dailyFocusGoalMinutes", "weeklyFocusGoalMinutes", "updatedAtMillis", "updatedByDeviceId", "createdAt", "updatedAt"]
+    },
+    "ActivePomodoroState": {
+      "title": "ActivePomodoroState",
+      "description": "Real-time active Pomodoro countdown state synchronized across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "status": { "type": "string", "enum": ["IDLE", "RUNNING", "PAUSED"] },
+        "mode": { "type": "string", "enum": ["FOCUS", "SHORT_BREAK", "LONG_BREAK"] },
+        "targetEpochMillis": { "type": "integer" },
+        "remainingSeconds": { "type": "integer" },
+        "totalSeconds": { "type": "integer" },
+        "elapsedSeconds": { "type": "integer" },
+        "overtime": { "type": "boolean" },
+        "ended": { "type": "boolean" },
+        "boundTaskSyncId": { "type": "string" },
+        "boundTaskTitle": { "type": "string" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedByDeviceId": { "type": "string" },
+        "updatedByDeviceName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp() / REQUEST_TIME." }
+      },
+      "required": ["userId", "status", "mode", "targetEpochMillis", "remainingSeconds", "totalSeconds", "elapsedSeconds", "overtime", "ended", "updatedAtMillis", "updatedByDeviceId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/tasks/{syncId}": {
+      "schema": { "$ref": "#/entities/StudyTask" },
+      "description": "User-scoped study tasks with tombstone soft deletes."
+    },
+    "/users/{userId}/categories/{syncId}": {
+      "schema": { "$ref": "#/entities/TaskCategory" },
+      "description": "User-scoped task categories (default keys prefixed cat_)."
+    },
+    "/users/{userId}/templates/{syncId}": {
+      "schema": { "$ref": "#/entities/TaskTemplate" },
+      "description": "User-scoped task templates (built-in keys prefixed tpl_)."
+    },
+    "/users/{userId}/courses/{syncId}": {
+      "schema": { "$ref": "#/entities/CourseSchedule" },
+      "description": "User-scoped course schedule entries."
+    },
+    "/users/{userId}/pomodoroSessions/{syncId}": {
+      "schema": { "$ref": "#/entities/PomodoroSession" },
+      "description": "User-scoped completed Pomodoro focus and break sessions."
+    },
+    "/users/{userId}/distractionLogs/{syncId}": {
+      "schema": { "$ref": "#/entities/DistractionLog" },
+      "description": "User-scoped focus distraction logs."
+    },
+    "/users/{userId}/state/settings": {
+      "schema": { "$ref": "#/entities/SyncSettingsState" },
+      "description": "Cross-device user preferences document."
+    },
+    "/users/{userId}/state/activePomodoro": {
+      "schema": { "$ref": "#/entities/ActivePomodoroState" },
+      "description": "Real-time active Pomodoro timer state document."
+    }
+  }
+}

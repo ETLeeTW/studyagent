@@ -13,10 +13,35 @@ import com.example.data.model.TaskPriority
 import com.example.data.model.TaskRecurrence
 import com.example.platform.platformCurrentTimeMillis
 
+object SyncConstants {
+  const val SYNC_STATE_CLEAN = 0
+  const val SYNC_STATE_DIRTY = 1
+  const val SYNC_STATE_CONFLICT = 2
+
+  fun defaultCategorySyncId(categoryKey: String): String =
+    sanitizeSyncId("cat_$categoryKey")
+
+  fun defaultTemplateSyncId(templateKey: String): String =
+    sanitizeSyncId("tpl_$templateKey")
+
+  fun newSyncId(): String = sanitizeSyncId(platformRandomUuidCompat())
+
+  fun sanitizeSyncId(raw: String): String {
+    val cleaned = raw.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+    return cleaned.take(128).ifEmpty { "id_${platformCurrentTimeMillis()}" }
+  }
+
+  private fun platformRandomUuidCompat(): String =
+    com.example.platform.platformRandomUuid()
+}
+
 @Immutable
 @Entity(
   tableName = "task_categories",
-  indices = [Index(value = ["categoryKey"], unique = true)],
+  indices = [
+    Index(value = ["categoryKey"], unique = true),
+    Index(value = ["syncId"], unique = true),
+  ],
 )
 data class TaskCategoryEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -26,6 +51,12 @@ data class TaskCategoryEntity(
   val sortOrder: Int = 0,
   val isSystemFallback: Boolean = false,
   val createdAtMillis: Long = platformCurrentTimeMillis(),
+  val syncId: String = SyncConstants.defaultCategorySyncId(categoryKey),
+  val updatedAtMillis: Long = createdAtMillis,
+  val isDeleted: Boolean = false,
+  val syncDirtyState: Int = SyncConstants.SYNC_STATE_DIRTY,
+  val lastCloudSyncedHash: String? = null,
+  val lastUpdatedByDevice: String = "",
 ) {
   fun tagPrefix(): String =
     if (categoryKey == TaskCategory.KEY_OTHER && name == TaskCategory.OTHER.label) {
@@ -78,6 +109,7 @@ data class TaskCategoryEntity(
   indices = [
     Index(value = ["isDeleted", "dueTimeMillis"]),
     Index(value = ["calendarEventId"]),
+    Index(value = ["syncId"], unique = true),
   ],
 )
 data class StudyTaskEntity(
@@ -99,6 +131,10 @@ data class StudyTaskEntity(
   val reminderMinutesBefore: Int? = null,
   val recurrenceRule: TaskRecurrence = TaskRecurrence.NONE,
   val estimatedPomodoros: Int = 0,
+  val syncId: String = SyncConstants.newSyncId(),
+  val syncDirtyState: Int = SyncConstants.SYNC_STATE_DIRTY,
+  val lastCloudSyncedHash: String? = null,
+  val lastUpdatedByDevice: String = "",
 ) {
   fun calendarTitle(categoriesByKey: Map<String, TaskCategoryEntity> = emptyMap()): String {
     val prefix = TaskCategoryEntity.resolveTagPrefix(categoryKey, categoriesByKey)
@@ -122,7 +158,10 @@ data class StudyTaskEntity(
 @Immutable
 @Entity(
   tableName = "course_schedules",
-  indices = [Index(value = ["semester", "dayOfWeek"])],
+  indices = [
+    Index(value = ["semester", "dayOfWeek"]),
+    Index(value = ["syncId"], unique = true),
+  ],
 )
 data class CourseScheduleEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -139,12 +178,21 @@ data class CourseScheduleEntity(
   val absenceCount: Int = 0,
   val maxAbsenceLimit: Int = 0,
   val targetScore: String = "",
+  val syncId: String = SyncConstants.newSyncId(),
+  val updatedAtMillis: Long = createdAtMillis,
+  val isDeleted: Boolean = false,
+  val syncDirtyState: Int = SyncConstants.SYNC_STATE_DIRTY,
+  val lastCloudSyncedHash: String? = null,
+  val lastUpdatedByDevice: String = "",
 )
 
 @Immutable
 @Entity(
   tableName = "pomodoro_sessions",
-  indices = [Index(value = ["dateKey", "completedAtMillis"])],
+  indices = [
+    Index(value = ["dateKey", "completedAtMillis"]),
+    Index(value = ["syncId"], unique = true),
+  ],
 )
 data class PomodoroSessionEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -156,6 +204,13 @@ data class PomodoroSessionEntity(
   val deviationSeconds: Int = 0,
   val completedAtMillis: Long = platformCurrentTimeMillis(),
   val dateKey: String,
+  val syncId: String = SyncConstants.newSyncId(),
+  val taskSyncId: String? = null,
+  val updatedAtMillis: Long = completedAtMillis,
+  val isDeleted: Boolean = false,
+  val syncDirtyState: Int = SyncConstants.SYNC_STATE_DIRTY,
+  val lastCloudSyncedHash: String? = null,
+  val lastUpdatedByDevice: String = "",
 ) {
   fun effectiveActualSeconds(): Int =
     if (actualElapsedSeconds > 0) actualElapsedSeconds else (durationMinutes * 60).coerceAtLeast(0)
@@ -166,7 +221,10 @@ data class PomodoroSessionEntity(
 @Immutable
 @Entity(
   tableName = "distraction_logs",
-  indices = [Index(value = ["dateKey", "timestampMillis"])],
+  indices = [
+    Index(value = ["dateKey", "timestampMillis"]),
+    Index(value = ["syncId"], unique = true),
+  ],
 )
 data class DistractionLogEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -178,12 +236,22 @@ data class DistractionLogEntity(
   val taskId: Long? = null,
   val taskTitleSnapshot: String? = null,
   val courseName: String = "",
+  val syncId: String = SyncConstants.newSyncId(),
+  val taskSyncId: String? = null,
+  val updatedAtMillis: Long = timestampMillis,
+  val isDeleted: Boolean = false,
+  val syncDirtyState: Int = SyncConstants.SYNC_STATE_DIRTY,
+  val lastCloudSyncedHash: String? = null,
+  val lastUpdatedByDevice: String = "",
 )
 
 @Immutable
 @Entity(
   tableName = "task_templates",
-  indices = [Index(value = ["templateKey"], unique = true)],
+  indices = [
+    Index(value = ["templateKey"], unique = true),
+    Index(value = ["syncId"], unique = true),
+  ],
 )
 data class TaskTemplateEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -200,6 +268,14 @@ data class TaskTemplateEntity(
   val notes: String = "",
   val isBuiltIn: Boolean = false,
   val createdAtMillis: Long = platformCurrentTimeMillis(),
+  val syncId: String =
+    templateKey?.takeIf { it.isNotBlank() }?.let(SyncConstants::defaultTemplateSyncId)
+      ?: SyncConstants.newSyncId(),
+  val updatedAtMillis: Long = createdAtMillis,
+  val isDeleted: Boolean = false,
+  val syncDirtyState: Int = SyncConstants.SYNC_STATE_DIRTY,
+  val lastCloudSyncedHash: String? = null,
+  val lastUpdatedByDevice: String = "",
 ) {
   companion object {
     fun builtInDefaults(nowMillis: Long = platformCurrentTimeMillis()): List<TaskTemplateEntity> =
@@ -252,6 +328,29 @@ data class TaskTemplateEntity(
       )
   }
 }
+
+@Immutable
+@Entity(
+  tableName = "sync_conflicts",
+  indices = [Index(value = ["entityType", "syncId"], unique = true)],
+)
+data class SyncConflictEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val entityType: String,
+  val syncId: String,
+  val displayTitle: String,
+  val localJson: String,
+  val remoteJson: String,
+  val diffSummary: String,
+  val localUpdatedAtMillis: Long,
+  val remoteUpdatedAtMillis: Long,
+  val localDeviceName: String = "",
+  val remoteDeviceName: String = "",
+  val isLocalDeleted: Boolean = false,
+  val isRemoteDeleted: Boolean = false,
+  val canKeepBoth: Boolean = false,
+  val createdAtMillis: Long = platformCurrentTimeMillis(),
+)
 
 class StudyTypeConverters {
   @TypeConverter

@@ -32,6 +32,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.swing)
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.sqlite.bundled)
+  implementation(libs.org.json)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
@@ -48,7 +49,7 @@ compose.desktop {
       description = "學程規劃 StudyPlanner — 課表、時程、番茄鐘與學習統計桌面版"
       vendor = "StudyPlanner"
 
-      modules("java.desktop", "java.sql", "java.logging", "jdk.unsupported")
+      modules("java.desktop", "java.sql", "java.logging", "java.net.http", "jdk.httpserver", "jdk.unsupported")
 
       windows {
         menu = true

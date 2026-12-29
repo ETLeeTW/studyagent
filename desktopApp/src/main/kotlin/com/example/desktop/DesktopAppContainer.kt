@@ -1,14 +1,17 @@
 package com.example.desktop
 
+import com.example.data.cloud.CloudSyncEngine
 import com.example.data.local.StudyDatabase
 import com.example.data.local.createDesktopStudyDatabase
 import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.preferences.createDesktopPreferencesRepository
 import com.example.data.repository.StudyRepository
+import com.example.desktop.cloud.DesktopRestCloudSyncClient
 import com.example.platform.NoOpPlatformCalendarBridge
 import com.example.platform.PlatformStudyHooks
 import com.example.platform.StudyAppDependencies
 import java.io.File
+import java.net.InetAddress
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -20,6 +23,7 @@ data class DesktopNotificationEvent(
 
 class DesktopAppContainer(
   dataDir: File = resolveDefaultDataDirectory(),
+  enableCloudSync: Boolean = true,
 ) {
   private val _notifications = MutableSharedFlow<DesktopNotificationEvent>(extraBufferCapacity = 16)
   val notifications: SharedFlow<DesktopNotificationEvent> = _notifications.asSharedFlow()
@@ -56,17 +60,47 @@ class DesktopAppContainer(
       onNotify = ::emitNotification,
     )
 
+  val cloudSyncClient: DesktopRestCloudSyncClient? =
+    if (enableCloudSync) DesktopRestCloudSyncClient(dataDir) else null
+
+  val cloudSyncEngine: CloudSyncEngine? =
+    cloudSyncClient?.let { client ->
+      val hostName = runCatching { InetAddress.getLocalHost().hostName }.getOrNull().orEmpty()
+      val deviceName = if (hostName.isNotBlank()) "Windows ($hostName)" else "Windows 桌面版"
+      CloudSyncEngine(
+        database = database,
+        preferencesRepository = preferencesRepository,
+        client = client,
+        defaultDeviceName = deviceName,
+        pomodoroController = pomodoroController,
+        platformHooks = hooks,
+      )
+    }
+
   val dependencies: StudyAppDependencies =
     StudyAppDependencies(
       repository = repository,
       pomodoroController = pomodoroController,
+      cloudSyncEngine = cloudSyncEngine,
     )
+
+  init {
+    cloudSyncEngine?.let { engine ->
+      pomodoroController.setTaskSyncIdResolver { taskId ->
+        engine.resolveTaskSyncIdByLocalId(taskId)
+      }
+      repository.onLocalMutation = { engine.onLocalDataMutated() }
+      repository.onLocalSettingsMutation = { engine.onLocalSettingsMutated() }
+      engine.start()
+    }
+  }
 
   fun emitNotification(title: String, message: String) {
     _notifications.tryEmit(DesktopNotificationEvent(title = title, message = message))
   }
 
   fun dispose() {
+    cloudSyncEngine?.cancelInteractiveSignIn()
     pomodoroController.dispose()
     runCatching { database.close() }
   }

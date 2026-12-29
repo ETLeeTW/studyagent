@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.cloud.CloudSyncEngine
 import com.example.data.repository.StudyRepository
 import com.example.ui.pomodoro.PomodoroControllerContract
 import kotlinx.coroutines.flow.Flow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 data class StudyAppDependencies(
   val repository: StudyRepository,
   val pomodoroController: PomodoroControllerContract,
+  val cloudSyncEngine: CloudSyncEngine? = null,
 )
 
 object StudyAppDependencyRegistry {

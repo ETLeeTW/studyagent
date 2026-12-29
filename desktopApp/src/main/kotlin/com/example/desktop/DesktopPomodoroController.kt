@@ -4,6 +4,7 @@ import com.example.data.model.PomodoroMode
 import com.example.data.repository.StudyRepository
 import com.example.ui.pomodoro.PomodoroControllerContract
 import com.example.ui.pomodoro.PomodoroTimerSnapshot
+import com.example.ui.pomodoro.RemotePomodoroSyncState
 import com.example.ui.pomodoro.WhiteNoiseMode
 import com.example.util.StudyFormatters
 import kotlinx.coroutines.CoroutineDispatcher
@@ -40,6 +41,167 @@ class DesktopPomodoroController(
   private var sessionsBeforeLongBreak: Int = 4
   private var whiteNoiseMode: WhiteNoiseMode = WhiteNoiseMode.OFF
   private var whiteNoiseVolume: Float = 0.28f
+
+  @Volatile private var remoteSyncListener: ((RemotePomodoroSyncState) -> Unit)? = null
+  @Volatile private var suppressRemoteEmit: Boolean = false
+  @Volatile private var lastRemoteMutationEpochMs: Long = 0L
+  @Volatile private var taskSyncIdResolver: (suspend (Long?) -> String?)? = null
+
+  fun setTaskSyncIdResolver(resolver: (suspend (Long?) -> String?)?) {
+    taskSyncIdResolver = resolver
+  }
+
+  override fun setOnRemoteSyncListener(listener: ((RemotePomodoroSyncState) -> Unit)?) {
+    remoteSyncListener = listener
+  }
+
+  override fun currentRemoteSyncState(): RemotePomodoroSyncState {
+    val snapshot = _state.value
+    val statusStr =
+      when {
+        snapshot.isRunning -> "RUNNING"
+        snapshot.isActiveSession -> "PAUSED"
+        else -> "IDLE"
+      }
+    return RemotePomodoroSyncState(
+      status = statusStr,
+      mode = snapshot.mode,
+      targetEpochMillis = if (snapshot.isRunning) activeTargetEpochMs else 0L,
+      remainingSeconds = snapshot.remainingSeconds,
+      totalSeconds = snapshot.totalSeconds,
+      elapsedSeconds = snapshot.elapsedSeconds,
+      overtime = snapshot.isOvertime,
+      ended = snapshot.isEnded,
+      boundTaskSyncId = null,
+      boundTaskTitle = snapshot.boundTaskTitle,
+      updatedAtMillis = lastRemoteMutationEpochMs.takeIf { it > 0L } ?: nowMillisProvider(),
+    )
+  }
+
+  private fun emitRemoteState() {
+    if (suppressRemoteEmit) return
+    val now = nowMillisProvider()
+    lastRemoteMutationEpochMs = now
+    val listener = remoteSyncListener ?: return
+    val snapshot = _state.value
+    val statusStr =
+      when {
+        snapshot.isRunning -> "RUNNING"
+        snapshot.isActiveSession -> "PAUSED"
+        else -> "IDLE"
+      }
+    val targetEpoch = if (snapshot.isRunning) activeTargetEpochMs else 0L
+    val resolver = taskSyncIdResolver
+    scope.launch(Dispatchers.IO) {
+      val resolvedSyncId = runCatching { resolver?.invoke(snapshot.boundTaskId) }.getOrNull()
+      listener.invoke(
+        RemotePomodoroSyncState(
+          status = statusStr,
+          mode = snapshot.mode,
+          targetEpochMillis = targetEpoch,
+          remainingSeconds = snapshot.remainingSeconds,
+          totalSeconds = snapshot.totalSeconds,
+          elapsedSeconds = snapshot.elapsedSeconds,
+          overtime = snapshot.isOvertime,
+          ended = snapshot.isEnded,
+          boundTaskSyncId = resolvedSyncId,
+          boundTaskTitle = snapshot.boundTaskTitle,
+          updatedAtMillis = now,
+        )
+      )
+    }
+  }
+
+  override fun applyRemoteSyncState(remote: RemotePomodoroSyncState, resolvedTaskId: Long?) {
+    if (remote.updatedAtMillis > 0L && remote.updatedAtMillis <= lastRemoteMutationEpochMs) return
+    scope.launch {
+      suppressRemoteEmit = true
+      try {
+        lastRemoteMutationEpochMs = remote.updatedAtMillis.coerceAtLeast(nowMillisProvider())
+        timerJob?.cancel()
+        timerJob = null
+        val now = nowMillisProvider()
+        when (remote.status) {
+          "RUNNING" -> {
+            val targetEpoch =
+              if (remote.targetEpochMillis > 0L) remote.targetEpochMillis
+              else now + remote.remainingSeconds * 1000L
+            val remainingMs = targetEpoch - now
+            val total = remote.totalSeconds.coerceAtLeast(1)
+            val elapsed = ((total * 1000L - remainingMs) / 1000L).toInt().coerceAtLeast(0)
+            val rem = total - elapsed
+            activeTargetEpochMs = targetEpoch
+            overtimeAlertPosted = rem <= 0
+            _state.update {
+              it.copy(
+                mode = remote.mode,
+                totalSeconds = total,
+                remainingSeconds = rem,
+                elapsedSeconds = elapsed,
+                isRunning = true,
+                isOvertime = remote.overtime || rem <= 0,
+                isEnded = false,
+                boundTaskId = resolvedTaskId,
+                boundTaskTitle = remote.boundTaskTitle,
+              )
+            }
+            timerJob =
+              scope.launch {
+                while (_state.value.isRunning) {
+                  syncClockTick()
+                  delay(250L)
+                }
+              }
+          }
+          "PAUSED" -> {
+            activeTargetEpochMs = 0L
+            audioPlayer.stop()
+            _state.update {
+              it.copy(
+                mode = remote.mode,
+                totalSeconds = remote.totalSeconds.coerceAtLeast(1),
+                remainingSeconds = remote.remainingSeconds,
+                elapsedSeconds = remote.elapsedSeconds.coerceAtLeast(0),
+                isRunning = false,
+                isOvertime = remote.overtime,
+                isEnded = remote.ended,
+                boundTaskId = resolvedTaskId,
+                boundTaskTitle = remote.boundTaskTitle,
+              )
+            }
+          }
+          else -> {
+            activeTargetEpochMs = 0L
+            overtimeAlertPosted = false
+            audioPlayer.stop()
+            val current = _state.value
+            val defaultTotal =
+              when (remote.mode) {
+                PomodoroMode.FOCUS -> current.focusDurationMinutes * 60
+                PomodoroMode.SHORT_BREAK -> current.shortBreakMinutes * 60
+                PomodoroMode.LONG_BREAK -> current.longBreakMinutes * 60
+              }
+            val total = remote.totalSeconds.takeIf { it > 0 } ?: defaultTotal
+            _state.update {
+              it.copy(
+                mode = remote.mode,
+                totalSeconds = total,
+                remainingSeconds = total,
+                elapsedSeconds = 0,
+                isRunning = false,
+                isOvertime = false,
+                isEnded = remote.ended,
+                boundTaskId = resolvedTaskId,
+                boundTaskTitle = remote.boundTaskTitle,
+              )
+            }
+          }
+        }
+      } finally {
+        suppressRemoteEmit = false
+      }
+    }
+  }
 
   init {
     scope.launch {
@@ -121,6 +283,7 @@ class DesktopPomodoroController(
         isEnded = false,
       )
     }
+    emitRemoteState()
   }
 
   override fun selectFocusDuration(minutes: Int) {
@@ -178,6 +341,7 @@ class DesktopPomodoroController(
 
   override fun bindTask(taskId: Long?, taskTitle: String?) {
     _state.update { it.copy(boundTaskId = taskId, boundTaskTitle = taskTitle) }
+    emitRemoteState()
   }
 
   override fun bindTaskById(taskId: Long?, taskTitle: String?) {
@@ -191,6 +355,7 @@ class DesktopPomodoroController(
         boundTaskTitle = taskTitle ?: if (taskId == it.boundTaskId) it.boundTaskTitle else null,
       )
     }
+    emitRemoteState()
   }
 
   override fun syncBoundTaskTitle(taskId: Long?, resolvedTitle: String?) {
@@ -234,6 +399,7 @@ class DesktopPomodoroController(
         isEnded = false,
       )
     }
+    emitRemoteState()
   }
 
   override fun finishCurrentSessionNow() {
@@ -391,6 +557,7 @@ class DesktopPomodoroController(
           }
         }
     }
+    emitRemoteState()
   }
 
   private fun pauseTimer() {
@@ -402,6 +569,7 @@ class DesktopPomodoroController(
     activeTargetEpochMs = 0L
     audioPlayer.stop()
     _state.update { it.copy(isRunning = false) }
+    emitRemoteState()
   }
 
   private fun recordAndAdvance(finishedSnapshot: PomodoroTimerSnapshot, actualSec: Int) {
@@ -477,6 +645,7 @@ class DesktopPomodoroController(
       }
       onNotify("學程規劃 · 休息結束", message)
     }
+    emitRemoteState()
   }
 
   private fun effectiveWhiteNoiseVolume(snapshot: PomodoroTimerSnapshot): Float {

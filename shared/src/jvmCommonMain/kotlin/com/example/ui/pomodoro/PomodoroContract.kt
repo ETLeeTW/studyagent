@@ -95,6 +95,21 @@ object PomodoroLiveFormatter {
   }
 }
 
+@Immutable
+data class RemotePomodoroSyncState(
+  val status: String, // "IDLE" | "RUNNING" | "PAUSED"
+  val mode: PomodoroMode,
+  val targetEpochMillis: Long,
+  val remainingSeconds: Int,
+  val totalSeconds: Int,
+  val elapsedSeconds: Int,
+  val overtime: Boolean,
+  val ended: Boolean,
+  val boundTaskSyncId: String? = null,
+  val boundTaskTitle: String? = null,
+  val updatedAtMillis: Long = 0L,
+)
+
 interface PomodoroControllerContract {
   val state: StateFlow<PomodoroTimerSnapshot>
 
@@ -131,4 +146,10 @@ interface PomodoroControllerContract {
   fun setCycleSettings(autoCycle: Boolean, sessionsCount: Int)
 
   fun setDndReminderEnabled(enabled: Boolean)
+
+  fun setOnRemoteSyncListener(listener: ((RemotePomodoroSyncState) -> Unit)?) {}
+
+  fun applyRemoteSyncState(remote: RemotePomodoroSyncState, resolvedTaskId: Long?) {}
+
+  fun currentRemoteSyncState(): RemotePomodoroSyncState? = null
 }

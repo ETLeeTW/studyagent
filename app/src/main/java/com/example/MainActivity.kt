@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.cloud.AndroidGoogleAuthHelper
 import com.example.data.model.ScreenOrientationMode
 import com.example.data.model.SyncPreferencesState
 import com.example.ui.StudyPlannerApp
@@ -27,9 +28,11 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    AndroidGoogleAuthHelper.activityProvider = { this }
     enableEdgeToEdge()
     consumeIntentExtras(intent)
-    val preferencesRepository = (application as StudyPlannerApplication).preferencesRepository
+    val app = application as StudyPlannerApplication
+    val preferencesRepository = app.preferencesRepository
     setContent {
       val prefs by
         preferencesRepository.preferencesFlow.collectAsStateWithLifecycle(
@@ -82,6 +85,30 @@ class MainActivity : ComponentActivity() {
         )
       }
     }
+  }
+
+  override fun onStart() {
+    super.onStart()
+    AndroidGoogleAuthHelper.activityProvider = { this }
+    val app = application as StudyPlannerApplication
+    if (app.isFirebaseAvailable) {
+      app.cloudSyncEngine.notifyAppForegroundChanged(true)
+    }
+  }
+
+  override fun onStop() {
+    val app = application as StudyPlannerApplication
+    if (app.isFirebaseAvailable) {
+      app.cloudSyncEngine.notifyAppForegroundChanged(false)
+    }
+    super.onStop()
+  }
+
+  override fun onDestroy() {
+    if (AndroidGoogleAuthHelper.activityProvider?.invoke() === this) {
+      AndroidGoogleAuthHelper.activityProvider = null
+    }
+    super.onDestroy()
   }
 
   override fun onNewIntent(intent: Intent) {

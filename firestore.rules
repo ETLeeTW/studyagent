@@ -1,0 +1,314 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidServerTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalInt(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null || (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function isValidCommonMeta(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.updatedAtMillis is int && data.updatedAtMillis >= 0 &&
+        data.updatedByDeviceId is string && data.updatedByDeviceId.size() >= 1 && data.updatedByDeviceId.size() <= 128 &&
+        isOptionalString(data, 'updatedByDeviceName', 100) &&
+        isValidServerTimestamp(data.createdAt) &&
+        isValidServerTimestamp(data.updatedAt);
+    }
+
+    function isValidPriority(value) {
+      return value in ['HIGH', 'MEDIUM', 'LOW'];
+    }
+
+    function isValidRecurrence(value) {
+      return value in ['NONE', 'DAILY', 'WEEKLY', 'BIWEEKLY', 'MONTHLY'];
+    }
+
+    function isValidPomodoroMode(value) {
+      return value in ['FOCUS', 'SHORT_BREAK', 'LONG_BREAK'];
+    }
+
+    function isValidTask(data, userId) {
+      return isValidCommonMeta(data, userId) &&
+        data.title is string && data.title.size() <= 300 &&
+        isOptionalString(data, 'courseName', 200) &&
+        data.categoryKey is string && data.categoryKey.size() >= 1 && data.categoryKey.size() <= 100 &&
+        data.priority is string && isValidPriority(data.priority) &&
+        isOptionalString(data, 'notes', 20000) &&
+        data.startTimeMillis is int && data.startTimeMillis >= 0 &&
+        data.dueTimeMillis is int && data.dueTimeMillis >= 0 &&
+        data.completed is bool &&
+        data.syncEnabled is bool &&
+        isOptionalInt(data, 'reminderMinutesBefore', 0, 10080) &&
+        data.recurrenceRule is string && isValidRecurrence(data.recurrenceRule) &&
+        data.estimatedPomodoros is int && data.estimatedPomodoros >= 0 && data.estimatedPomodoros <= 99 &&
+        data.deleted is bool;
+    }
+
+    function isValidCategory(data, userId) {
+      return isValidCommonMeta(data, userId) &&
+        data.categoryKey is string && data.categoryKey.size() >= 1 && data.categoryKey.size() <= 100 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.colorHex is int &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+        data.systemFallback is bool &&
+        data.createdAtMillis is int && data.createdAtMillis >= 0 &&
+        data.deleted is bool;
+    }
+
+    function isValidTemplate(data, userId) {
+      return isValidCommonMeta(data, userId) &&
+        isOptionalString(data, 'templateKey', 100) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isOptionalString(data, 'description', 500) &&
+        data.defaultTitle is string && data.defaultTitle.size() <= 300 &&
+        isOptionalString(data, 'courseName', 200) &&
+        data.categoryKey is string && data.categoryKey.size() >= 1 && data.categoryKey.size() <= 100 &&
+        data.priority is string && isValidPriority(data.priority) &&
+        data.recurrenceRule is string && isValidRecurrence(data.recurrenceRule) &&
+        data.estimatedPomodoros is int && data.estimatedPomodoros >= 0 && data.estimatedPomodoros <= 99 &&
+        data.defaultDurationMinutes is int && data.defaultDurationMinutes >= 1 && data.defaultDurationMinutes <= 1440 &&
+        isOptionalString(data, 'notes', 20000) &&
+        data.builtIn is bool &&
+        data.createdAtMillis is int && data.createdAtMillis >= 0 &&
+        data.deleted is bool;
+    }
+
+    function isValidCourse(data, userId) {
+      return isValidCommonMeta(data, userId) &&
+        data.courseName is string && data.courseName.size() >= 1 && data.courseName.size() <= 200 &&
+        data.semester is string && data.semester.size() >= 1 && data.semester.size() <= 40 &&
+        data.dayOfWeek is int && data.dayOfWeek >= 1 && data.dayOfWeek <= 7 &&
+        data.startMinuteOfDay is int && data.startMinuteOfDay >= 0 && data.startMinuteOfDay <= 1440 &&
+        data.endMinuteOfDay is int && data.endMinuteOfDay >= 0 && data.endMinuteOfDay <= 1440 &&
+        isOptionalString(data, 'classroom', 120) &&
+        isOptionalString(data, 'instructor', 120) &&
+        data.colorIndex is int && data.colorIndex >= 0 && data.colorIndex <= 32 &&
+        data.createdAtMillis is int && data.createdAtMillis >= 0 &&
+        (data.credits is float || data.credits is int) && data.credits >= 0 && data.credits <= 30 &&
+        data.absenceCount is int && data.absenceCount >= 0 && data.absenceCount <= 200 &&
+        data.maxAbsenceLimit is int && data.maxAbsenceLimit >= 0 && data.maxAbsenceLimit <= 200 &&
+        isOptionalString(data, 'targetScore', 40) &&
+        data.deleted is bool;
+    }
+
+    function isValidPomodoroSession(data, userId) {
+      return isValidCommonMeta(data, userId) &&
+        isOptionalString(data, 'taskSyncId', 128) &&
+        isOptionalString(data, 'taskTitleSnapshot', 300) &&
+        data.mode is string && isValidPomodoroMode(data.mode) &&
+        data.durationMinutes is int && data.durationMinutes >= 0 && data.durationMinutes <= 600 &&
+        data.actualElapsedSeconds is int && data.actualElapsedSeconds >= 0 && data.actualElapsedSeconds <= 86400 &&
+        data.deviationSeconds is int && data.deviationSeconds >= -86400 && data.deviationSeconds <= 86400 &&
+        data.completedAtMillis is int && data.completedAtMillis >= 0 &&
+        data.dateKey is string && data.dateKey.size() == 10 &&
+        data.deleted is bool;
+    }
+
+    function isValidDistractionLog(data, userId) {
+      return isValidCommonMeta(data, userId) &&
+        data.timestampMillis is int && data.timestampMillis >= 0 &&
+        data.dateKey is string && data.dateKey.size() == 10 &&
+        data.hourOfDay is int && data.hourOfDay >= 0 && data.hourOfDay <= 23 &&
+        data.reason is string && data.reason in ['PHONE', 'INTERRUPTION', 'FATIGUE', 'OTHER'] &&
+        isOptionalString(data, 'note', 1000) &&
+        isOptionalString(data, 'taskSyncId', 128) &&
+        isOptionalString(data, 'taskTitleSnapshot', 300) &&
+        isOptionalString(data, 'courseName', 200) &&
+        data.deleted is bool;
+    }
+
+    function isValidSettings(data, userId) {
+      return isValidCommonMeta(data, userId) &&
+        (!('conflictStrategy' in data) || data.conflictStrategy in ['LATEST_WINS', 'APP_WINS', 'CALENDAR_WINS']) &&
+        data.pomodoroFocusMinutes is int && data.pomodoroFocusMinutes >= 1 && data.pomodoroFocusMinutes <= 180 &&
+        data.pomodoroShortBreakMinutes is int && data.pomodoroShortBreakMinutes >= 1 && data.pomodoroShortBreakMinutes <= 60 &&
+        data.pomodoroLongBreakMinutes is int && data.pomodoroLongBreakMinutes >= 1 && data.pomodoroLongBreakMinutes <= 90 &&
+        data.dailyFocusGoalMinutes is int && data.dailyFocusGoalMinutes >= 10 && data.dailyFocusGoalMinutes <= 720 &&
+        data.weeklyFocusGoalMinutes is int && data.weeklyFocusGoalMinutes >= 30 && data.weeklyFocusGoalMinutes <= 5040 &&
+        isOptionalInt(data, 'defaultReminderMinutesBefore', 0, 10080) &&
+        (!('savedSemesters' in data) || (data.savedSemesters is list && data.savedSemesters.size() <= 50 && (data.savedSemesters.size() == 0 || data.savedSemesters[0] is string))) &&
+        data.themeMode is string && data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+        data.themePalette is string && data.themePalette in ['OCEAN', 'TERRACOTTA', 'FOREST', 'LAVENDER'] &&
+        isOptionalBool(data, 'dynamicColorEnabled') &&
+        isOptionalBool(data, 'pomodoroAutoLongBreakCycle') &&
+        isOptionalInt(data, 'pomodoroSessionsBeforeLongBreak', 2, 8) &&
+        isOptionalString(data, 'pomodoroWhiteNoiseMode', 30) &&
+        (!('pomodoroWhiteNoiseVolume' in data) || data.pomodoroWhiteNoiseVolume == null || ((data.pomodoroWhiteNoiseVolume is float || data.pomodoroWhiteNoiseVolume is int) && data.pomodoroWhiteNoiseVolume >= 0 && data.pomodoroWhiteNoiseVolume <= 1)) &&
+        isOptionalBool(data, 'pomodoroDndReminderEnabled') &&
+        (!('semesterStartDateMillis' in data) || data.semesterStartDateMillis == null || (data.semesterStartDateMillis is int && data.semesterStartDateMillis >= 0)) &&
+        isOptionalBool(data, 'hasCompletedOnboarding') &&
+        isOptionalBool(data, 'pomodoroKeepScreenOn') &&
+        isOptionalBool(data, 'pomodoroStrictFocusEnabled');
+    }
+
+    function isValidActivePomodoro(data, userId) {
+      return isValidCommonMeta(data, userId) &&
+        data.status is string && data.status in ['IDLE', 'RUNNING', 'PAUSED'] &&
+        data.mode is string && isValidPomodoroMode(data.mode) &&
+        data.targetEpochMillis is int && data.targetEpochMillis >= 0 &&
+        data.remainingSeconds is int && data.remainingSeconds >= -86400 && data.remainingSeconds <= 86400 &&
+        data.totalSeconds is int && data.totalSeconds >= 0 && data.totalSeconds <= 86400 &&
+        data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 86400 &&
+        data.overtime is bool &&
+        data.ended is bool &&
+        isOptionalString(data, 'boundTaskSyncId', 128) &&
+        isOptionalString(data, 'boundTaskTitle', 300);
+    }
+
+    match /users/{userId} {
+      match /tasks/{syncId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(syncId);
+        allow create: if isOwner(userId) && isValidId(syncId) &&
+          incoming().keys().hasAll(['userId', 'title', 'categoryKey', 'priority', 'startTimeMillis', 'dueTimeMillis', 'completed', 'syncEnabled', 'recurrenceRule', 'estimatedPomodoros', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'courseName', 'categoryKey', 'priority', 'notes', 'startTimeMillis', 'dueTimeMillis', 'completed', 'syncEnabled', 'reminderMinutesBefore', 'recurrenceRule', 'estimatedPomodoros', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'createdAt', 'updatedAt']) &&
+          isValidTask(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(syncId) &&
+          isValidTask(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'courseName', 'categoryKey', 'priority', 'notes', 'startTimeMillis', 'dueTimeMillis', 'completed', 'syncEnabled', 'reminderMinutesBefore', 'recurrenceRule', 'estimatedPomodoros', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(syncId);
+      }
+
+      match /categories/{syncId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(syncId);
+        allow create: if isOwner(userId) && isValidId(syncId) &&
+          incoming().keys().hasAll(['userId', 'categoryKey', 'name', 'colorHex', 'sortOrder', 'systemFallback', 'createdAtMillis', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'categoryKey', 'name', 'colorHex', 'sortOrder', 'systemFallback', 'createdAtMillis', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'createdAt', 'updatedAt']) &&
+          isValidCategory(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(syncId) &&
+          isValidCategory(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['categoryKey', 'name', 'colorHex', 'sortOrder', 'systemFallback', 'createdAtMillis', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(syncId);
+      }
+
+      match /templates/{syncId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(syncId);
+        allow create: if isOwner(userId) && isValidId(syncId) &&
+          incoming().keys().hasAll(['userId', 'name', 'defaultTitle', 'categoryKey', 'priority', 'recurrenceRule', 'estimatedPomodoros', 'defaultDurationMinutes', 'builtIn', 'createdAtMillis', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'templateKey', 'name', 'description', 'defaultTitle', 'courseName', 'categoryKey', 'priority', 'recurrenceRule', 'estimatedPomodoros', 'defaultDurationMinutes', 'notes', 'builtIn', 'createdAtMillis', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'createdAt', 'updatedAt']) &&
+          isValidTemplate(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(syncId) &&
+          isValidTemplate(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['templateKey', 'name', 'description', 'defaultTitle', 'courseName', 'categoryKey', 'priority', 'recurrenceRule', 'estimatedPomodoros', 'defaultDurationMinutes', 'notes', 'builtIn', 'createdAtMillis', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(syncId);
+      }
+
+      match /courses/{syncId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(syncId);
+        allow create: if isOwner(userId) && isValidId(syncId) &&
+          incoming().keys().hasAll(['userId', 'courseName', 'semester', 'dayOfWeek', 'startMinuteOfDay', 'endMinuteOfDay', 'colorIndex', 'createdAtMillis', 'credits', 'absenceCount', 'maxAbsenceLimit', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'courseName', 'semester', 'dayOfWeek', 'startMinuteOfDay', 'endMinuteOfDay', 'classroom', 'instructor', 'colorIndex', 'createdAtMillis', 'credits', 'absenceCount', 'maxAbsenceLimit', 'targetScore', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'createdAt', 'updatedAt']) &&
+          isValidCourse(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(syncId) &&
+          isValidCourse(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['courseName', 'semester', 'dayOfWeek', 'startMinuteOfDay', 'endMinuteOfDay', 'classroom', 'instructor', 'colorIndex', 'createdAtMillis', 'credits', 'absenceCount', 'maxAbsenceLimit', 'targetScore', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(syncId);
+      }
+
+      match /pomodoroSessions/{syncId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(syncId);
+        allow create: if isOwner(userId) && isValidId(syncId) &&
+          incoming().keys().hasAll(['userId', 'mode', 'durationMinutes', 'actualElapsedSeconds', 'deviationSeconds', 'completedAtMillis', 'dateKey', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'taskSyncId', 'taskTitleSnapshot', 'mode', 'durationMinutes', 'actualElapsedSeconds', 'deviationSeconds', 'completedAtMillis', 'dateKey', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'createdAt', 'updatedAt']) &&
+          isValidPomodoroSession(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(syncId) &&
+          isValidPomodoroSession(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['taskSyncId', 'taskTitleSnapshot', 'mode', 'durationMinutes', 'actualElapsedSeconds', 'deviationSeconds', 'completedAtMillis', 'dateKey', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(syncId);
+      }
+
+      match /distractionLogs/{syncId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(syncId);
+        allow create: if isOwner(userId) && isValidId(syncId) &&
+          incoming().keys().hasAll(['userId', 'timestampMillis', 'dateKey', 'hourOfDay', 'reason', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'timestampMillis', 'dateKey', 'hourOfDay', 'reason', 'note', 'taskSyncId', 'taskTitleSnapshot', 'courseName', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'createdAt', 'updatedAt']) &&
+          isValidDistractionLog(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(syncId) &&
+          isValidDistractionLog(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['timestampMillis', 'dateKey', 'hourOfDay', 'reason', 'note', 'taskSyncId', 'taskTitleSnapshot', 'courseName', 'deleted', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(syncId);
+      }
+
+      match /state/settings {
+        allow get: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'themeMode', 'themePalette', 'pomodoroFocusMinutes', 'pomodoroShortBreakMinutes', 'pomodoroLongBreakMinutes', 'dailyFocusGoalMinutes', 'weeklyFocusGoalMinutes', 'updatedAtMillis', 'updatedByDeviceId', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'conflictStrategy', 'pomodoroFocusMinutes', 'pomodoroShortBreakMinutes', 'pomodoroLongBreakMinutes', 'dailyFocusGoalMinutes', 'weeklyFocusGoalMinutes', 'defaultReminderMinutesBefore', 'savedSemesters', 'themeMode', 'themePalette', 'dynamicColorEnabled', 'pomodoroAutoLongBreakCycle', 'pomodoroSessionsBeforeLongBreak', 'pomodoroWhiteNoiseMode', 'pomodoroWhiteNoiseVolume', 'pomodoroDndReminderEnabled', 'semesterStartDateMillis', 'hasCompletedOnboarding', 'pomodoroKeepScreenOn', 'pomodoroStrictFocusEnabled', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'createdAt', 'updatedAt']) &&
+          isValidSettings(incoming(), userId);
+        allow update: if isOwner(userId) &&
+          isValidSettings(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['conflictStrategy', 'pomodoroFocusMinutes', 'pomodoroShortBreakMinutes', 'pomodoroLongBreakMinutes', 'dailyFocusGoalMinutes', 'weeklyFocusGoalMinutes', 'defaultReminderMinutesBefore', 'savedSemesters', 'themeMode', 'themePalette', 'dynamicColorEnabled', 'pomodoroAutoLongBreakCycle', 'pomodoroSessionsBeforeLongBreak', 'pomodoroWhiteNoiseMode', 'pomodoroWhiteNoiseVolume', 'pomodoroDndReminderEnabled', 'semesterStartDateMillis', 'hasCompletedOnboarding', 'pomodoroKeepScreenOn', 'pomodoroStrictFocusEnabled', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'updatedAt']);
+        allow delete: if isOwner(userId);
+      }
+
+      match /state/activePomodoro {
+        allow get: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'status', 'mode', 'targetEpochMillis', 'remainingSeconds', 'totalSeconds', 'elapsedSeconds', 'overtime', 'ended', 'updatedAtMillis', 'updatedByDeviceId', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'status', 'mode', 'targetEpochMillis', 'remainingSeconds', 'totalSeconds', 'elapsedSeconds', 'overtime', 'ended', 'boundTaskSyncId', 'boundTaskTitle', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'createdAt', 'updatedAt']) &&
+          isValidActivePomodoro(incoming(), userId);
+        allow update: if isOwner(userId) &&
+          isValidActivePomodoro(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'mode', 'targetEpochMillis', 'remainingSeconds', 'totalSeconds', 'elapsedSeconds', 'overtime', 'ended', 'boundTaskSyncId', 'boundTaskTitle', 'updatedAtMillis', 'updatedByDeviceId', 'updatedByDeviceName', 'updatedAt']);
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}
