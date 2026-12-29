@@ -41,12 +41,13 @@ dependencies {
 compose.desktop {
   application {
     mainClass = "com.example.desktop.MainKt"
+    javaHome = System.getenv("JAVA_HOME") ?: System.getProperty("java.home")
 
     nativeDistributions {
       targetFormats(TargetFormat.Msi, TargetFormat.Exe)
       packageName = "StudyPlanner"
       packageVersion = "1.0.0"
-      description = "學程規劃 StudyPlanner — 課表、時程、番茄鐘與學習統計桌面版"
+      description = "StudyPlanner - Timetable, Schedule, Pomodoro and Study Analytics"
       vendor = "StudyPlanner"
 
       modules("java.desktop", "java.sql", "java.logging", "java.net.http", "jdk.httpserver", "jdk.unsupported")
