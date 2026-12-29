@@ -130,7 +130,24 @@ jobs:
           }
 
       - name: Build Windows EXE Installer
-        run: .\gradlew.bat :desktopApp:packageExe --stacktrace
+        run: .\gradlew.bat :desktopApp:packageExe --info --stacktrace
+
+      - name: Print jpackage logs on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem "desktopApp/build/compose/logs" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host "=== $($_.FullName) ==="
+            Get-Content $_.FullName
+          }
+
+      - name: Upload jpackage logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: jpackage-error-logs
+          path: desktopApp/build/compose/logs/**
+          if-no-files-found: ignore
 
       - name: Upload Windows EXE
         uses: actions/upload-artifact@v6
