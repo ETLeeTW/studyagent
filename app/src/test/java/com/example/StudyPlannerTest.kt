@@ -36,6 +36,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyDatabase
+import com.example.data.local.getInstance
+import com.example.data.local.seedDefaultCategories
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
 import com.example.data.backup.AutoBackupRetention
@@ -247,11 +249,12 @@ class StudyPlannerTest {
     // Switch to Gantt View and test zoom range switching
     composeTestRule.onNodeWithTag("schedule_view_gantt").performClick()
     waitForTagDisplayed("gantt_controls_card")
-    waitForTagDisplayed("gantt_chart_board")
     composeTestRule.onNodeWithTag("gantt_zoom_7").performClick()
     composeTestRule.onNodeWithTag("gantt_zoom_30").performClick()
     composeTestRule.onNodeWithTag("gantt_today_button").performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("schedule_lazy_column").performScrollToNode(hasTestTag("gantt_chart_board"))
+    waitForTagDisplayed("gantt_chart_board")
 
     // Switch to Calendar View in Schedule tab and open Calendar Visibility Filter sheet
     composeTestRule.onNodeWithTag("schedule_view_calendar").performClick()
@@ -1211,6 +1214,7 @@ class StudyPlannerTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val app = context.applicationContext as StudyPlannerApplication
     val repo = app.repository
+    repo.clearCourses()
 
     repo.addCourse(
       CourseScheduleEntity(
@@ -2972,6 +2976,9 @@ class StudyPlannerTest {
     composeTestRule
       .onNodeWithTag("edit_category_$customKey")
       .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    composeTestRule
+      .onNodeWithTag("category_list_lazy_column")
+      .performScrollToNode(hasTestTag("category_name_input"))
     composeTestRule.onNodeWithTag("category_name_input").performTextReplacement("實驗實作II")
     composeTestRule.waitForIdle()
     composeTestRule

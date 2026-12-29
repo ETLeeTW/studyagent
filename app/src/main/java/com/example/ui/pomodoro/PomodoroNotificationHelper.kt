@@ -22,14 +22,6 @@ import com.example.data.model.PomodoroMode
 import com.example.util.StudyFormatters
 import kotlin.math.abs
 
-enum class PomodoroLiveState(val label: String) {
-  NORMAL("正常"),
-  ENDING_SOON("即將結束"),
-  ENDED("已結束"),
-  OVERTIME("超時"),
-  PAUSED("已暫停"),
-}
-
 object PomodoroNotificationHelper {
   const val CHANNEL_LIVE_ID = "pomodoro_live_channel"
   const val CHANNEL_ALERT_ID = "pomodoro_overtime_alert_channel"
@@ -50,57 +42,16 @@ object PomodoroNotificationHelper {
   val COLOR_OVERTIME: Int = Color.parseColor("#BA1A1A")
   val COLOR_PAUSED: Int = Color.parseColor("#5F6368")
 
-  fun endingSoonThresholdSeconds(totalSeconds: Int): Int {
-    if (totalSeconds <= 0) return 0
-    return (totalSeconds * 0.2).toInt().coerceIn(30, 120).coerceAtMost(totalSeconds - 1).coerceAtLeast(0)
-  }
+  fun endingSoonThresholdSeconds(totalSeconds: Int): Int =
+    PomodoroLiveFormatter.endingSoonThresholdSeconds(totalSeconds)
 
-  fun resolveLiveState(state: PomodoroTimerSnapshot): PomodoroLiveState {
-    if (state.isEnded) return PomodoroLiveState.ENDED
-    if (state.isOvertime) return PomodoroLiveState.OVERTIME
-    if (!state.isRunning && state.elapsedSeconds > 0) return PomodoroLiveState.PAUSED
-    val threshold = endingSoonThresholdSeconds(state.totalSeconds)
-    if (state.isRunning && threshold > 0 && state.remainingSeconds in 1..threshold) {
-      return PomodoroLiveState.ENDING_SOON
-    }
-    return PomodoroLiveState.NORMAL
-  }
+  fun resolveLiveState(state: PomodoroTimerSnapshot): PomodoroLiveState =
+    PomodoroLiveFormatter.resolveLiveState(state)
 
   fun formatChipText(
     state: PomodoroTimerSnapshot,
     liveState: PomodoroLiveState = resolveLiveState(state),
-  ): String {
-    return when (liveState) {
-      PomodoroLiveState.NORMAL -> {
-        val rem = state.remainingSeconds.coerceAtLeast(0)
-        if (rem >= 3600) {
-          val h = rem / 3600
-          val m = (rem % 3600) / 60
-          "${h}h${m.toString().padStart(2, '0')}m"
-        } else {
-          val m = rem / 60
-          val s = rem % 60
-          "${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
-        }
-      }
-      PomodoroLiveState.ENDING_SOON -> {
-        val rem = state.remainingSeconds.coerceAtLeast(0)
-        if (rem < 60) {
-          "剩${rem}s"
-        } else {
-          val m = rem / 60
-          val s = rem % 60
-          "剩${m}:${s.toString().padStart(2, '0')}"
-        }
-      }
-      PomodoroLiveState.ENDED -> "已結束"
-      PomodoroLiveState.OVERTIME -> {
-        val timeLabel = StudyFormatters.formatTimerRemaining(state.remainingSeconds)
-        if (timeLabel.length <= 6) timeLabel else "超時"
-      }
-      PomodoroLiveState.PAUSED -> "已暫停"
-    }
-  }
+  ): String = PomodoroLiveFormatter.formatChipText(state, liveState)
 
   fun iconResForState(liveState: PomodoroLiveState): Int {
     return when (liveState) {

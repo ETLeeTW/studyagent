@@ -9,7 +9,6 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import androidx.compose.runtime.Immutable
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.data.model.PomodoroMode
@@ -30,27 +29,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@Immutable
-data class PomodoroTimerSnapshot(
-  val mode: PomodoroMode = PomodoroMode.FOCUS,
-  val focusDurationMinutes: Int = 25,
-  val shortBreakMinutes: Int = 5,
-  val longBreakMinutes: Int = 15,
-  val totalSeconds: Int = 25 * 60,
-  val remainingSeconds: Int = 25 * 60,
-  val elapsedSeconds: Int = 0,
-  val isRunning: Boolean = false,
-  val isOvertime: Boolean = false,
-  val boundTaskId: Long? = null,
-  val boundTaskTitle: String? = null,
-  val lastCompletedMessage: String? = null,
-  val isLiveNotificationDismissed: Boolean = false,
-  val isEnded: Boolean = false,
-) {
-  val isActiveSession: Boolean
-    get() = isRunning || elapsedSeconds > 0
-}
-
 class PomodoroTimerController(
   private val appContext: Context,
   private val repository: StudyRepository,
@@ -59,11 +37,11 @@ class PomodoroTimerController(
   private val elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() },
   private val epochMillisProvider: () -> Long = { System.currentTimeMillis() },
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) {
+) : PomodoroControllerContract {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
   private val _state = MutableStateFlow(PomodoroTimerSnapshot())
-  val state: StateFlow<PomodoroTimerSnapshot> = _state.asStateFlow()
+  override val state: StateFlow<PomodoroTimerSnapshot> = _state.asStateFlow()
 
   private var timerJob: Job? = null
   private var latestTodayFocusCount: Int = 0
@@ -212,7 +190,7 @@ class PomodoroTimerController(
     }
   }
 
-  fun selectMode(newMode: PomodoroMode) {
+  override fun selectMode(newMode: PomodoroMode) {
     val current = _state.value
     if (newMode == current.mode || current.isActiveSession) {
       return
@@ -246,7 +224,7 @@ class PomodoroTimerController(
     StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
-  fun selectFocusDuration(minutes: Int) {
+  override fun selectFocusDuration(minutes: Int) {
     val safeMinutes = minutes.coerceIn(1, 180)
     mutationVersion++
     scope.launch { repository.setPomodoroFocusMinutes(safeMinutes) }
@@ -271,7 +249,7 @@ class PomodoroTimerController(
     }
   }
 
-  fun updateDurations(focusMinutes: Int, shortBreakMinutes: Int, longBreakMinutes: Int) {
+  override fun updateDurations(focusMinutes: Int, shortBreakMinutes: Int, longBreakMinutes: Int) {
     val safeFocus = focusMinutes.coerceIn(1, 180)
     val safeShort = shortBreakMinutes.coerceIn(1, 60)
     val safeLong = longBreakMinutes.coerceIn(1, 90)
@@ -306,13 +284,13 @@ class PomodoroTimerController(
     persistCurrentState()
   }
 
-  fun bindTask(taskId: Long?, taskTitle: String?) {
+  override fun bindTask(taskId: Long?, taskTitle: String?) {
     mutationVersion++
     _state.update { it.copy(boundTaskId = taskId, boundTaskTitle = taskTitle) }
     persistCurrentState()
   }
 
-  fun bindTaskById(taskId: Long?, taskTitle: String? = null) {
+  override fun bindTaskById(taskId: Long?, taskTitle: String?) {
     val current = _state.value
     if (current.mode != PomodoroMode.FOCUS && !current.isActiveSession) {
       selectMode(PomodoroMode.FOCUS)
@@ -327,7 +305,7 @@ class PomodoroTimerController(
     persistCurrentState()
   }
 
-  fun syncBoundTaskTitle(taskId: Long?, resolvedTitle: String?) {
+  override fun syncBoundTaskTitle(taskId: Long?, resolvedTitle: String?) {
     val current = _state.value
     if (current.boundTaskId == taskId && current.boundTaskTitle != resolvedTitle) {
       _state.update { it.copy(boundTaskTitle = resolvedTitle) }
@@ -337,7 +315,7 @@ class PomodoroTimerController(
     }
   }
 
-  fun startOrPause() {
+  override fun startOrPause() {
     if (_state.value.isRunning) {
       pauseTimer(keepService = true)
     } else {
@@ -345,7 +323,7 @@ class PomodoroTimerController(
     }
   }
 
-  fun pauseForStrictFocus(): Boolean {
+  override fun pauseForStrictFocus(): Boolean {
     val current = _state.value
     if (!current.isRunning || current.mode != PomodoroMode.FOCUS) return false
     pauseTimer(keepService = true)
@@ -355,7 +333,7 @@ class PomodoroTimerController(
     return true
   }
 
-  fun resetTimer() {
+  override fun resetTimer() {
     mutationVersion++
     pauseTimer(keepService = false, persistAfterPause = false)
     PomodoroNotificationHelper.cancelOvertimeAlert(appContext)
@@ -382,7 +360,7 @@ class PomodoroTimerController(
     StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
-  fun finishCurrentSessionNow() {
+  override fun finishCurrentSessionNow() {
     mutationVersion++
     if (_state.value.isRunning && activeTargetElapsedRealtimeMs != 0L) {
       syncRunningClockTick(allowPersist = false)
@@ -403,7 +381,7 @@ class PomodoroTimerController(
     StudyPlannerWidgetUpdater.requestUpdate(appContext)
   }
 
-  fun completeBoundTask() {
+  override fun completeBoundTask() {
     mutationVersion++
     val taskId = _state.value.boundTaskId ?: return
     scope.launch {
@@ -425,7 +403,7 @@ class PomodoroTimerController(
     }
   }
 
-  fun dismissCompletedMessage() {
+  override fun dismissCompletedMessage() {
     _state.update { it.copy(lastCompletedMessage = null) }
   }
 
@@ -437,7 +415,7 @@ class PomodoroTimerController(
     }
   }
 
-  fun reshowLiveNotification() {
+  override fun reshowLiveNotification() {
     mutationVersion++
     _state.update { it.copy(isLiveNotificationDismissed = false) }
     if (_state.value.isActiveSession) {
@@ -808,7 +786,7 @@ class PomodoroTimerController(
     }
   }
 
-  fun setWhiteNoiseMode(mode: WhiteNoiseMode) {
+  override fun setWhiteNoiseMode(mode: WhiteNoiseMode) {
     whiteNoiseMode = mode
     scope.launch { repository.setPomodoroWhiteNoiseMode(mode.name) }
     whiteNoisePlayer.setVolume(effectiveWhiteNoiseVolume(_state.value))
@@ -819,7 +797,7 @@ class PomodoroTimerController(
     }
   }
 
-  fun setWhiteNoiseVolume(volume: Float) {
+  override fun setWhiteNoiseVolume(volume: Float) {
     val safe = volume.coerceIn(0.05f, 1f)
     whiteNoiseVolume = safe
     whiteNoisePlayer.setVolume(effectiveWhiteNoiseVolume(_state.value))
@@ -839,14 +817,14 @@ class PomodoroTimerController(
     }
   }
 
-  fun setCycleSettings(autoCycle: Boolean, sessionsCount: Int) {
+  override fun setCycleSettings(autoCycle: Boolean, sessionsCount: Int) {
     val safeCount = sessionsCount.coerceIn(2, 8)
     autoLongBreakCycle = autoCycle
     sessionsBeforeLongBreak = safeCount
     scope.launch { repository.setPomodoroCycleSettings(autoCycle, safeCount) }
   }
 
-  fun setDndReminderEnabled(enabled: Boolean) {
+  override fun setDndReminderEnabled(enabled: Boolean) {
     dndReminderEnabled = enabled
     if (enabled && _state.value.isRunning && _state.value.mode == PomodoroMode.FOCUS) {
       PomodoroDndHelper.enableFocusDnd(appContext)

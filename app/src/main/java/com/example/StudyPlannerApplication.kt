@@ -5,11 +5,25 @@ import androidx.work.Configuration
 import com.example.data.calendar.CalendarProviderDataSource
 import com.example.data.calendar.CalendarSyncManager
 import com.example.data.local.StudyDatabase
+import com.example.data.local.getInstance
 import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.repository.StudyRepository
+import com.example.platform.AndroidCalendarBridge
+import com.example.platform.AndroidStudyHooks
+import com.example.platform.StudyAppDependencies
+import com.example.platform.StudyAppDependencyRegistry
 import com.example.ui.pomodoro.PomodoroTimerController
 
 class StudyPlannerApplication : Application(), Configuration.Provider {
+  init {
+    StudyAppDependencyRegistry.provider = {
+      StudyAppDependencies(
+        repository = repository,
+        pomodoroController = pomodoroController,
+      )
+    }
+  }
+
   override val workManagerConfiguration: Configuration
     get() = Configuration.Builder().build()
 
@@ -30,7 +44,6 @@ class StudyPlannerApplication : Application(), Configuration.Provider {
   }
   val repository: StudyRepository by lazy {
     StudyRepository(
-      appContext = this,
       database = database,
       taskDao = database.studyTaskDao(),
       categoryDao = database.taskCategoryDao(),
@@ -39,8 +52,8 @@ class StudyPlannerApplication : Application(), Configuration.Provider {
       distractionDao = database.distractionLogDao(),
       templateDao = database.taskTemplateDao(),
       preferencesRepository = preferencesRepository,
-      calendarDataSource = calendarDataSource,
-      syncManager = calendarSyncManager,
+      calendarBridge = AndroidCalendarBridge(this, calendarDataSource, calendarSyncManager),
+      platformHooks = AndroidStudyHooks(this),
     )
   }
   val pomodoroController: PomodoroTimerController by lazy {

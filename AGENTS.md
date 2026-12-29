@@ -8,18 +8,22 @@
 
 ## 1. Project Snapshot & Commands
 
+- **Modules**: `:app` (Android entry, `CalendarContract` sync, Glance Widgets, Quick Settings Tile, Foreground Service + Android 16 Live Updates, WorkManager, Robolectric tests), `:shared` (`com.android.kotlin.multiplatform.library` + `jvm("desktop")` — Room KMP v9 + `sqlite-bundled`, DataStore Core, pure domain, ViewModels, Compose Multiplatform UI & `Res`), `:desktopApp` (Windows Desktop Compose app, System Tray, toast notifications, `javax.sound.sampled` audio synthesizer, MSI/EXE packaging).
 - **Package / Namespace**: `com.example` (`applicationId = "com.aistudio.studyplanner.krmvtz"`)
-- **Stack**: Kotlin + Jetpack Compose + Material 3 (`composeBom = 2026.12.00`) + Navigation Compose + Room (`version = 9`, KSP) + DataStore Preferences + WorkManager + Coroutines/Flow.
-- **SDK**: `compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 24`.
-- **Tests**: Robolectric 4.16.1 `@Config(sdk = [36])` in `app/src/test/java/com/example/StudyPlannerTest.kt` and `StudyPlannerEnhancementsTest.kt`.
+- **Stack**: Kotlin `2.4.21` + Compose Multiplatform `1.13.0` + Material 3 (`composeBom = 2026.12.00`) + Navigation Compose + Room `2.7.0` (`version = 9`, KSP) + `sqlite-bundled:2.7.0` + DataStore Preferences Core + WorkManager (Android) + Coroutines/Flow.
+- **SDK**: `compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 24`; Desktop JVM 17.
+- **Tests**: Robolectric 4.16.1 `@Config(sdk = [36])` in `app/src/test/java/com/example/StudyPlannerTest.kt` and `StudyPlannerEnhancementsTest.kt`; JVM desktop tests in `shared/src/desktopTest/kotlin/com/example/DesktopSharedTests.kt` and `desktopApp/src/test/kotlin/com/example/desktop/DesktopPomodoroControllerTest.kt`.
 
 ### Fast Build & Test Commands
-- **Compile**: use `compile_applet` (or `./gradlew :app:assembleDebug`).
-- **Run all unit + Compose UI tests (offline Robolectric)**:
+- **Compile Android**: use `compile_applet` (or `./gradlew :app:assembleDebug`).
+- **Compile Desktop**: `./gradlew :shared:compileKotlinDesktop :desktopApp:compileKotlin --console=plain`
+- **Run Desktop tests**: `./gradlew :shared:desktopTest :desktopApp:test --console=plain`
+- **Run all Android unit + Compose UI tests (offline Robolectric)**:
   ```bash
   JAVA_TOOL_OPTIONS="-Drobolectric.offline=true -Drobolectric.dependency.dir=/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7" ./gradlew :app:testDebugUnitTest --console=plain
   ```
 - **Run single test**: append `--tests "com.example.StudyPlannerTest.<test name>"`.
+- **Package Windows installers (on `windows-latest` CI)**: `./gradlew :desktopApp:packageMsi :desktopApp:packageExe`
 
 ### Hard Constraints (Do Not Break)
 - **Keep Docs Updated**: Any code/behavior/schema/`testTag` change requires updating **both `AGENTS.md` and `README.md`**.
@@ -122,7 +126,7 @@
 - **Pomodoro**: `pomodoro_lazy_column`, `pomodoro_timer_text`, `pomodoro_fullscreen_button`, `bind_task_card`, `pomodoro_bound_checklist_card`, `complete_bound_task_button`, `pomodoro_goal_achieved_badge`, `pomodoro_goal_achieved_banner`, `pomodoro_distraction_button`, `fullscreen_distraction_button`, `distraction_reason_dialog`, `distraction_reason_<reason>`, `confirm_distraction_button`, `pomodoro_enhancements_card`, `pomodoro_auto_cycle_switch`, `pomodoro_dnd_switch`, `pomodoro_load_more_focus_button`, `pomodoro_collapse_focus_button`, `pomodoro_load_more_break_button`, `pomodoro_collapse_break_button`
 - **Timetable**: `toggle_timetable_view_button`, `open_csv_import_button`, `add_course_button`, `open_semester_manager_button`, `delete_current_semester_button`, `semester_chip_<sem>`, `manage_semesters_button`, `export_ics_button`, `export_png_button`, `share_png_button`, `weekly_mode_compact`, `weekly_mode_timeline`, `weekly_export_png_button`, `weekly_share_png_button`, `weekly_timeline_grid`, `timetable_gap_schedule_button_<idx>`, `course_card_<id>`, `course_conflict_badge_<id>`, `course_absence_badge_<id>`, `course_detail_sheet`, `course_detail_start_pomodoro_button`, `course_task_start_pomodoro_<id>`, `course_absence_card`, `course_absence_dec_button`, `course_absence_inc_button`, `course_credits_input`, `course_max_absence_input`, `course_target_score_input`, `course_import_conflict_notice`, `course_conflict_warning_card`
 - **Analytics**: `analytics_lazy_column`, `analytics_hero_card`, `analytics_range_0/1/2`, `analytics_custom_span_button`, `clear_custom_span_button`, `daily_focus_chart_card`, `focus_deviation_card`, `focus_recent_toggle_button`, `break_recent_toggle_button`, `analytics_session_row_<id>`, `category_donut_chart_card`, `category_completion_chart_card`, `weekly_course_chart_card`, `analytics_subject_error_card`, `analytics_focus_heatmap_card`, `analytics_digest_card`, `add_manual_focus_button`, `share_study_digest_button`, `export_analytics_csv_button`, `analytics_subject_focus_card`, `analytics_course_credit_card`, `analytics_exam_readiness_card`, `analytics_weekly_recap_card`, `weekly_recap_export_png_button`, `weekly_recap_share_png_button`, `analytics_distraction_card`, `analytics_semester_comparison_card`, `analytics_semester_delta_chip`, `manual_focus_dialog`
-- **Settings**: `settings_lazy_column`, `settings_screen_title`, `export_backup_button`, `import_backup_button`, `auto_backup_switch`, `select_auto_backup_folder_button`, `settings_pomodoro_auto_cycle_switch`, `settings_pomodoro_dnd_switch`, `settings_keep_screen_on_switch`, `settings_strict_focus_switch`, `reopen_onboarding_button`
+- **Settings**: `settings_lazy_column`, `settings_screen_title`, `export_backup_button`, `import_backup_button`, `auto_backup_switch`, `select_auto_backup_folder_button`, `settings_pomodoro_auto_cycle_switch`, `settings_pomodoro_dnd_switch`, `settings_keep_screen_on_switch`, `settings_strict_focus_switch`, `settings_desktop_always_on_top_switch`, `settings_desktop_close_to_tray_switch`, `reopen_onboarding_button`
 
 ---
 
@@ -240,7 +244,15 @@
   - **番茄鐘修正**：音量 `Slider` 明確設定 `SliderDefaults.colors`（消除 5% 看似滿條錯誤）；「關聯任務」改為開啟強化版可搜尋 `ModalBottomSheet`（`pomodoro_task_picker_search`、`bind_task_free`、`bind_task_<id>`），統一循環次數文案為「每 N 次長休」。
   - **課表與統計重構**：`TimetableComponents` 統一時長標籤為中文格式（`StudyFormatters.formatDurationMinutes`）、週視圖操作列改為不截斷圖示鈕＋滑動提示並調整欄寬與 3 行標題；`AnalyticsScreen` 將時間／學期篩選收進頂部單行下拉晶片列（釋放底部空間）、`DailyFocusBarChartCard` 補上區間標題與 Y 軸刻度、`ExpressiveWavyProgressBar` 於 `<15%` 改用圓角線性進度條、`ManualFocusSessionDialog` 補上小標題與 2×3 等寬預設時長、`CourseCreditFocusCard` 支援點擊前往課表設定。
   - **設定與文案一致性**：`SyncCalendarSection` 新增 `PermissionsStatusCard` 合併通知／即時動態與日曆權限為單卡標準列表列；`SyncAppearanceSection` 色盤預覽改為圓角矩形方塊並統一全形括號；`StudyFormatters.formatDeviationSeconds` 改為「準時（0 秒）」。
+- **類型管理彈窗與單元測試修復（2026-12）**：將 `CategoryManagerBottomSheet` 新增／編輯表單整合進 `LazyColumn`（搭配 `weight(1f, fill = false)` 與點選編輯自動捲動至頂部），避免小螢幕或鍵盤開啟時類型清單高度被壓縮至 `0dp` 造成無法顯示與 `performScrollToNode` 卡死；同步修正 `StudyPlannerTest` 甘特圖捲動斷言與全學期刪除測試的跨測試課程清理，確保整套單元與 UI 測試可穩定執行通過。
+- **Kotlin Multiplatform Windows 桌面版（2026-12）**：
+  - **模組拆分**：共用資料層（Room KMP v9 + `sqlite-bundled`）、DataStore Core、純 Kotlin Domain、Repository、ViewModels、Theme、通用元件與完整五大分頁 Compose UI 已遷移至 `:shared`（`commonMain` / `jvmCommonMain` / `androidMain` / `desktopMain`）；Android 專屬 `CalendarContract`、Glance Widgets、Quick Settings Tile、Foreground Service + Live Updates、WorkManager 與 Robolectric 測試保留於 `:app`；Windows 入口實作於 `:desktopApp`。
+  - **平台橋接與資源**：`PlatformCapabilities` 與 `PlatformUiBridges` 抽象動態色彩、預測式返回、系統權限／勿擾、原生存取檔對話框（Android SAF / Desktop AWT `FileDialog` + `JFileChooser`）及分享（Android `FileProvider` / Desktop 剪貼簿與開啟圖片）；字型與空狀態圖檔改由 CMP `com.example.shared.resources.Res` 載入，並於 `:shared` 啟用 `androidResources { enable = true }` 確保 Android 資源正常打包。
+  - **桌面端功能（`:desktopApp`）**：實作 `DesktopAppContainer`（Windows `%LOCALAPPDATA%\StudyPlanner` SQLite + DataStore）、`DesktopPomodoroController`（壁鐘目標時間戳、超時通知、白噪音淡出、自動寫入專注紀錄）、`DesktopAudioPlayer`（`javax.sound.sampled` 白／粉／褐噪音與完成提示音）、`Main.kt`（1200×800 預設 / 480×640 最小視窗、`WideNavigationRail`、系統匣 `Tray` 即時倒數 tooltip 與快捷選單、Toast 通知、`desktopAlwaysOnTop`、`desktopCloseToTray` 與自訂 `icon.ico`／`icon.png`）。
+  - **設定與測試**：`SyncAppearanceSection` 加入桌面視窗選項（`settings_desktop_always_on_top_switch`、`settings_desktop_close_to_tray_switch`），`SyncScreen` 依 `PlatformCapabilities` 平衡雙欄排版並隱藏僅 Android 支援項目；新增 `DesktopSharedTests`、`DesktopPomodoroControllerTest`、`.github/workflows/android-ci.yml` 的 `desktop_check` Job 與 `.github/workflows/windows-release.yml`（`windows-latest` 打包 MSI/EXE）。
+  - **注意**：`TodayTimelineEntry` 與 `buildTodayTimelineEntries` 為跨模組 Android 測試而設為 `public`。
 
 ## 待處理後續事項
 1. **實體機／Release 混淆實測**：於正式環境測試 `./gradlew :app:assembleRelease`（含 R8 與上傳金鑰）驗證通知、WorkManager 與桌面小工具實際行為。
-2. **多語系與套件命名空間（依需求選做）**：若未來對外提供英文版或公開專案，可再規劃字串抽離至 `strings.xml` 及重構 `com.example` 套件路徑。
+2. **Windows 安裝檔實測**：推送 `v*` 標籤或手動觸發 `windows-release.yml` 於 `windows-latest` 產出 `.msi` 與 `.exe` 並於 Windows 實機確認系統匣通知與音訊輸出。
+3. **多語系與套件命名空間（依需求選做）**：若未來對外提供英文版或公開專案，可再規劃字串抽離至 `strings.xml` 及重構 `com.example` 套件路徑。

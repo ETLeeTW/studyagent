@@ -7,7 +7,7 @@
 
 ## 專案簡介
 
-**學程規劃（StudyPlanner）** 是一款以 **Kotlin + Jetpack Compose + Material 3 Expressive（官方 API）** 打造的 Android 學習時間與課業管理 App，支援單手與平板雙欄自適應排版，並完整以 **Room + DataStore + WorkManager** 在本機運作。
+**學程規劃（StudyPlanner）** 是一款以 **Kotlin Multiplatform + Compose Multiplatform + Material 3 Expressive（官方 API）** 打造的跨平台學習時間與課業管理應用（支援 **Android** 與 **Windows 桌面版**），支援單手、平板與寬螢幕桌面多欄自適應排版，並完整以 **Room KMP（`sqlite-bundled`）+ DataStore** 在本機運作。
 
 ### 核心功能一覽
 
@@ -31,48 +31,67 @@
 5. **設定、日曆雙向同步與備份還原**
    - 支援深淺主題模式、調色盤、動態色彩（Dynamic Color）、螢幕方向鎖定與螢幕常亮／嚴格專注／自動勿擾切換。
    - 支援 `CalendarContract` 本機日曆雙向同步、多日曆顯示篩選與完整／跨日曆重複清理。
-   - 支援完整 JSON 手動備份與定期本機自動備份（同日覆寫並保留最新 7 份）。
+   - 支援完整 JSON 手動備份與還原（Android 與 Windows 檔案互通），以及 Android 端定期本機自動備份（同日覆寫並保留最新 7 份）。
+6. **Windows 桌面版專屬體驗（Kotlin Multiplatform + Compose Multiplatform）**
+   - 完整保留五大分頁（時程、番茄鐘、課表、統計、設定），預設 `1200×800` 寬螢幕多欄介面搭配可展開側邊導覽列（`WideNavigationRail`），視窗縮小時自動切換底部導覽列。
+   - 支援 **系統匣駐留（System Tray）**：可於工作列即時顯示番茄鐘倒數、快速開始／暫停／重設、快速新增任務與顯示視窗。
+   - 支援 **Windows Toast 桌面通知**（專注／休息時間到與背景駐留提醒）、**視窗保持最上層**、**關閉視窗時縮至系統匣**，以及純本機 `javax.sound.sampled` 合成白／粉／褐噪音與提示音。
+   - 本機資料獨立儲存於 `%LOCALAPPDATA%\StudyPlanner`，可透過原生存取檔對話框進行 CSV、JSON 備份、ICS 與 PNG 匯出／匯入，並附帶 GitHub Actions `windows-latest` 自動化打包 `.msi` / `.exe` 安裝檔流程。
 
 ---
 
 ## 技術架構與目錄導覽
 
 ```text
-app/src/main/java/com/example/
-├── MainActivity.kt                  # 單一 Activity、Edge-to-Edge、方向設定與通知 Intent 導頁
-├── StudyPlannerApplication.kt       # 全域單例初始化（Room、DataStore、Repository、計時控制器）
-├── data/
-│   ├── local/                       # Room v9 資料庫、Entities（Task / Course / Session / Category / DistractionLog / TaskTemplate）、DAOs 與 Migration 1→9
-│   ├── model/                       # 列舉與狀態模型（分類、優先度、雙週重複、分心原因、番茄鐘模式、主題、偏好設定）
-│   ├── preferences/                 # DataStore 使用者偏好儲存庫
-│   ├── repository/                  # StudyRepository 單一資料來源（CRUD、復原、日曆同步、備份還原）
-│   ├── calendar/                    # CalendarContract 讀寫、專屬本機日曆去重與 WorkManager 背景日曆同步
-│   ├── backup/                      # WorkManager 定期本機 JSON 自動備份（同日覆寫＋保留最新 7 份）
-│   └── reminder/                    # WorkManager 任務到期提醒、通知快速完成與每週回顧排程（WeeklyRecapWorker）
-├── domain/                          # 純 Kotlin 商業邏輯（空檔計算、考前預測、分心分析、多學期比較、每週回顧 PNG、PNG/ICS 匯出、週報摘要、重複與衝突檢測）
-├── widget/                          # Jetpack Glance 桌面小工具（StudyPlannerWidget 互動操作 / TimetableWidget 課表預覽）
-├── ui/
-│   ├── StudyPlannerApp.kt           # 導覽列（手機 Bottom Bar / 寬螢幕 Navigation Rail）與 5 大分頁路由
-│   ├── components/                  # Expressive 分段清單、左滑刪除容器、三步驟新手引導（OnboardingWizard）、通用元件
-│   ├── schedule/                    # 今日整合時間軸（TodayTimelineSection）、清單、範本與編輯器、月曆與可拖曳縮放甘特圖
-│   ├── pomodoro/                    # 番茄鐘畫面、干擾紀錄對話框、自動勿擾切換（PomodoroDndHelper）、覆蓋與控制元件、前景服務與 Live Updates
-│   ├── timetable/                   # 課表網格／時間軸、雙向聯動課程詳情、學分與缺席追蹤、PNG/ICS 匯出與學期／課程表單
-│   ├── analytics/                   # 統計雙欄／滑動分頁主畫面、Canvas 圖表、考前預測／週回顧／分心／多學期比較卡
-│   ├── sync/                        # 設定、主題、日曆同步、專注行為設定（勿擾/常亮/嚴格專注）與 JSON 備份
-│   └── theme/                       # Material 3 色彩、Google Sans Flex＋繁中字體排版與 Expressive 動畫參數
-└── util/                            # 日期、時間與偏差格式工具
+StudyPlanner/
+├── shared/src/
+│   ├── commonMain/kotlin/com/example/
+│   │   ├── data/                    # Room v9 資料庫、Entities、DAOs、DataStore Core 與資料模型
+│   │   └── platform/                # PlatformCapabilities、PlatformStudyHooks（跨平台能力與橋接介面）
+│   ├── jvmCommonMain/kotlin/com/example/
+│   │   ├── data/repository/         # StudyRepository 單一資料來源（CRUD、復原、日曆同步、備份還原）
+│   │   ├── domain/                  # 純 Kotlin 商業邏輯（空檔計算、考前預測、分心分析、比較、PNG/ICS 匯出、週報摘要、重複與衝突檢測）
+│   │   ├── ui/                      # 完整五大分頁 Compose Multiplatform UI、ViewModels、Theme 與通用元件
+│   │   └── platform/                # 跨平台 UI 橋接 expect（檔案對話框、分享、權限狀態、PNG 渲染）
+│   ├── androidMain/                 # Android expect/actual 實作
+│   ├── desktopMain/                 # Desktop BundledSQLite Room、DataStore Core、AWT/Swing 原生檔案對話框
+│   └── desktopTest/                 # Desktop JVM Room / DataStore / 備份 / Domain 單元測試
+├── app/src/main/java/com/example/
+│   ├── MainActivity.kt              # Android 單一 Activity、Edge-to-Edge、方向設定與通知 Intent 導頁
+│   ├── StudyPlannerApplication.kt   # Android 全域單例與依賴註冊
+│   ├── data/calendar/               # CalendarContract 讀寫與背景日曆同步
+│   ├── data/backup/                 # WorkManager 定期本機 JSON 自動備份
+│   ├── data/reminder/               # WorkManager 任務到期提醒與每週回顧排程
+│   ├── widget/                      # Jetpack Glance 桌面小工具（StudyPlannerWidget / TimetableWidget）
+│   └── ui/pomodoro/                 # Android 前景服務、Live Updates、AlarmManager 與音訊實作
+├── desktopApp/
+│   ├── src/main/kotlin/com/example/desktop/  # DesktopAppContainer、DesktopPomodoroController、DesktopAudioPlayer、Main.kt（系統匣與視窗）
+│   ├── src/main/resources/                   # Windows icon.ico 與系統匣 icon.png
+│   └── src/test/kotlin/com/example/desktop/  # 桌面端番茄鐘控制器單元測試
+└── .github/workflows/
+    ├── android-ci.yml               # Android 測試／Debug APK 與 Desktop JVM 測試 CI
+    ├── android-release.yml          # Android 簽章 Release APK
+    └── windows-release.yml          # windows-latest 自動打包 MSI 與 EXE 安裝檔
 ```
 
 ---
 
 ## 開發環境與測試指令
 
-- **建置規格**：`compileSdk 37.1`、`targetSdk 37`、`minSdk 24`、Compose BOM `2026.12.00`（`MaterialExpressiveTheme` + `MotionScheme.expressive()`）、Room `2.7.0`（KSP）。
-- **離線執行全部 Robolectric 單元與介面測試**：
+- **建置規格**：Android `compileSdk 37.1`、`targetSdk 37`、`minSdk 24`、Compose BOM `2026.12.00`；Compose Multiplatform `1.13.0`、Room KMP `2.7.0`（KSP、`sqlite-bundled`）、Desktop JVM 17。
+- **編譯並執行桌面端單元測試（Linux / macOS / Windows）**：
+  ```bash
+  ./gradlew :shared:desktopTest :desktopApp:test :desktopApp:compileKotlin --console=plain
+  ```
+- **打包 Windows MSI / EXE 安裝檔（需於 Windows 環境或 CI 執行）**：
+  ```powershell
+  .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe
+  ```
+- **離線執行全部 Android Robolectric 單元與介面測試**：
   ```bash
   JAVA_TOOL_OPTIONS="-Drobolectric.offline=true -Drobolectric.dependency.dir=/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7" ./gradlew :app:testDebugUnitTest --console=plain
   ```
-- **執行單一測試**：於上述指令後方加上 `--tests "com.example.StudyPlannerTest.<測試名稱>"`。
+- **執行單一 Android 測試**：於上述指令後方加上 `--tests "com.example.StudyPlannerTest.<測試名稱>"`。
 - **專案注意事項**：
   - 請勿修改 `app/build.gradle.kts` 中的 `signingConfigs` / `signingConfig` 或簽章金鑰檔案。
   - 若變更 App 名稱，需同步更新 `app/src/main/res/values/strings.xml` 與根目錄 `metadata.json`。
@@ -167,6 +186,7 @@ app/src/main/java/com/example/
   - 修正番茄鐘背景音場音量滑桿色彩與滿度顯示問題；關聯任務改為支援搜尋與完整標題的可展開底部面板，並統一「每 N 次長休」措辭。
   - 課表統一使用中文時長格式、重排週視圖工具列防止「分享」截斷並補上橫向滑動提示；統計頁將篩選列移至頂部緊湊下拉列以釋放閱讀空間、為趨勢長條圖補上 Y 軸刻度、低進度改用一般線性條、優化補登專注紀錄彈窗排列，並讓學分卡片可直接點擊前往課表編輯。
   - 設定頁將通知與日曆權限合併為單張「系統權限狀態」列表卡片，並統一全站全形括號與調色盤辨識度。
+  - **類型管理視窗排版與測試穩定性修復**：將「管理排程類型」表單整合進可捲動清單並支援編輯自動捲動至頂部，改善窄螢幕與開啟鍵盤時的可視空間，並修正時程甘特圖捲動與學期刪除測試的資料隔離。
 - **全面 UI/UX 與核心功能擴充（2026-12，不含 AI 助理）**：
   - **今日時間軸、空檔檢視與間隔複習**：時程頁面新增「今日」統一時間軸，整合當日課表、待辦與空檔卡片（支援手動快速新增，已移除自動排程功能），並於任務編輯器新增「艾賓浩斯間隔複習」一鍵建立複習排程。
   - **番茄鐘專注與自動化升級**：支援自動切換系統勿擾模式（開始專注啟用、結束／暫停還原）、螢幕常亮、嚴格專注（切換至背景自動暫停提示）、綁定任務 48dp 快速完成按鈕與每日目標達標即時徽章／橫幅。
@@ -178,6 +198,12 @@ app/src/main/java/com/example/
   - 新增番茄鐘共享轉場與呼吸光暈、「被打斷」干擾紀錄（Room v9 `distraction_logs`）、考前複習預測與排程健康度、每週學習回顧 PNG 匯出／分享與週日通知、分心原因／時段分析及多學期課時趨勢比較。
   - 修復 `StudyPlannerEnhancementsTest` 整合測試與 `StudyPlannerTest` 舊版資料庫遷移測試（補齊 `MIGRATION_8_9`）。
 
+- **Kotlin Multiplatform Windows 桌面版（2026-12）**：
+  - 專案重構為 `:shared`（共用資料庫、領域邏輯、ViewModels、完整五大分頁 UI 與跨平台資源）、`:app`（Android 專屬功能）與 `:desktopApp`（Windows 桌面版）。
+  - Windows 版支援系統匣駐留、即時倒數提示、Toast 桌面通知、視窗保持最上層、關閉視窗縮至系統匣、本機合成專注白／粉／褐噪音與提示音、原生檔案對話框（CSV／JSON／ICS／PNG），以及 `windows-release.yml` 自動打包 `.msi` / `.exe` 安裝檔。
+  - 新增桌面端資料庫／備份／偏好設定測試（`DesktopSharedTests`）與桌面番茄鐘控制器測試（`DesktopPomodoroControllerTest`）。
+
 ## 待處理後續事項
 1. **Release 混淆實測**：於正式環境執行 `./gradlew :app:assembleRelease`（含 R8 與簽章金鑰）進行實機驗證。
-2. **多語系與套件命名空間（依需求選做）**：若未來規劃多語系或對外發布，可再視需求抽離介面字串至 `strings.xml` 及重構 `com.example` 套件路徑。
+2. **Windows 安裝檔實測**：推送 `v*` 標籤或手動觸發 `windows-release.yml` 產出 Windows `.msi` 與 `.exe` 安裝檔並於實機驗證。
+3. **多語系與套件命名空間（依需求選做）**：若未來規劃多語系或對外發布，可再視需求抽離介面字串至 `strings.xml` 及重構 `com.example` 套件路徑。

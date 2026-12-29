@@ -1,0 +1,72 @@
+name: Windows Desktop Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build_windows_installers:
+    name: Package Windows MSI & EXE
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Run desktop unit tests
+        run: .\gradlew.bat :shared:desktopTest :desktopApp:test --stacktrace
+
+      - name: Package MSI and EXE installers
+        run: .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe --stacktrace
+
+      - name: Upload Windows installers artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: study-planner-windows-installers
+          path: |
+            desktopApp/build/compose/binaries/main/msi/*.msi
+            desktopApp/build/compose/binaries/main/exe/*.exe
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Publish installers to GitHub Release (tags only)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+        shell: pwsh
+        run: |
+          $files = @()
+          $files += Get-ChildItem -Path "desktopApp/build/compose/binaries/main/msi/*.msi" -ErrorAction SilentlyContinue
+          $files += Get-ChildItem -Path "desktopApp/build/compose/binaries/main/exe/*.exe" -ErrorAction SilentlyContinue
+          if ($files.Count -eq 0) {
+            throw "No Windows installers found."
+          }
+          $paths = $files | ForEach-Object { $_.FullName }
+          gh release view $env:RELEASE_TAG 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:RELEASE_TAG $paths --clobber
+          } else {
+            gh release create $env:RELEASE_TAG $paths `
+              --target $env:GITHUB_SHA `
+              --title "StudyPlanner $env:RELEASE_TAG" `
+              --generate-notes
+          }

@@ -40,6 +40,7 @@ import androidx.glance.text.TextStyle
 import com.example.MainActivity
 import com.example.StudyPlannerApplication
 import com.example.data.local.StudyDatabase
+import com.example.data.local.getInstance
 import com.example.data.preferences.SyncPreferencesRepository
 import com.example.data.repository.StudyRepository
 import com.example.ui.pomodoro.PomodoroTimerStateStore

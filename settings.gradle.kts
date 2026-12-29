@@ -25,3 +25,5 @@ dependencyResolutionManagement {
 rootProject.name = "StudyPlanner"
 
 include(":app")
+include(":shared")
+include(":desktopApp")

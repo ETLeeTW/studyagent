@@ -9,13 +9,6 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
-enum class WhiteNoiseMode(val label: String) {
-  OFF("關閉"),
-  WHITE("白噪音"),
-  PINK("粉紅"),
-  BROWN("褐噪音"),
-}
-
 /**
  * Pure local noise & completion chime synthesizer using [AudioTrack] with zero streaming or
  * external media dependencies. Gracefully degrades on headless/Robolectric environments.

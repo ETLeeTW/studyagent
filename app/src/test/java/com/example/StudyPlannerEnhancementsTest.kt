@@ -28,6 +28,8 @@ import com.example.data.local.CourseScheduleEntity
 import com.example.data.local.DistractionLogEntity
 import com.example.data.local.PomodoroSessionEntity
 import com.example.data.local.StudyDatabase
+import com.example.data.local.getInstance
+import com.example.data.local.seedDefaultCategories
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.TaskCategoryEntity
 import com.example.data.local.TaskTemplateEntity
